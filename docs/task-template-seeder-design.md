@@ -9,7 +9,7 @@
 | 现有假设 | 会发生什么 | 设计决定 |
 | --- | --- | --- |
 | Scheduler 使用组、任务、日期、维度四元组 | 不同组在同一天渲染出相同 ID，仍会被登记两次 | 将唯一键整体迁移为 `(task_instance_id, as_of_date)` |
-| 运行参数都自动加入标识 | 只换行情来源也会产生第二条业务任务 | 由组模板的 `task_instance_id_template` 决定使用哪些参数 |
+| 运行参数都自动加入标识 | 只换行情来源也会产生第二条业务任务 | 由每个任务自己的 `tasks.<name>.task_instance_id_template` 决定使用哪些参数 |
 | 全组共用默认日历 | 同组股票和债券在不同市场假期选错上游 | 每个 Task 自己配置 `business_calendar`，组层不提供默认值 |
 | 永远为下一自然日 Seed | 休市时可能生成不需要的批次 | 组内的 Seeder Task 用当日实例求出目标日期和命令 |
 | 提交事件后立即返回成功 | 后续调度帧可能因冲突或环路拒绝整批 | 真实登记要等 Scheduler 给出批次结果，预览不登记 |
@@ -19,7 +19,7 @@
 
 ## 模板文件结构
 
-一个 `.lclcfg` 文件定义一个组。组保留 `task_group_id` 和 `task_instance_id_template`。每个参数在 `parameters.<name>` 下声明自己的 `type`，可以补充 `display_title` 和 `default`。省略显示名时采用参数名，省略默认值时要求调用者提供。禁止使用 `parameters.default.*` 设置公共类型或默认值。
+一个 `.lclcfg` 文件定义一个组。组用 `task_group_template_id` 标识模板，用 `task_group_id_template` 生成本次的 `task_group_id`。两个字段都必填。每个任务必须单独声明 `tasks.<name>.task_instance_id_template`。禁止在组层设置共用的 `task_instance_id_template`，各任务之间也不继承该字段。每个参数在 `parameters.<name>` 下声明自己的 `type`，可以补充 `display_title` 和 `default`。省略显示名时采用参数名，省略默认值时要求调用者提供。禁止使用 `parameters.default.*` 设置公共类型或默认值。
 
 每个 `tasks.<name>.<field>` 属于名为 `<name>` 的任务。Seeder 先按字段路径建立任务索引，再逐任务绑定日历、计算 ID 和求值。显示名用于展示与诊断，Seed 文件只保留有效键值。完整示例见[配置一个行情组](seed-handoff.md)。
 
@@ -27,7 +27,7 @@
 
 1. 调用者提供组模板引用、业务日期和键值参数。组模板声明参数名、类型和缺省值。先校验必需参数、未知键、类型与保留名冲突。运行参数是值，不作为待执行的表达式拼接进模板。
 2. 读取同一份配置及其来源信息。每次请求和每个任务的求值上下文独立，避免组合 A 的值、日历或缓存泄漏到组合 B。输入 `as_of_date` 为业务日期，不从系统时钟推断。
-3. 按组内任务逐项解析。组模板提供 ID 表达式，任务提供自己的日历、时间规则、依赖、命令和执行策略。将所有表达式求成具体值，再校验整个批次。
+3. 校验参数后，按业务日期和参数求值一次组 ID，供组内任务引用。组 ID 须为非空且非纯空白字符串。再逐项解析任务。每个任务提供自己的 ID 表达式、日历、时间规则、依赖、命令和执行策略。将所有表达式求成具体值，再校验整个批次。
 4. 预览返回按唯一键排序的定义、来源和诊断，不分配执行 ID，不改变调度时钟，不启动业务命令。导出复用同一解析路径，生成完整的 Seed 文件。导出成功只表示文件可用。
 5. Scheduler 显式读取文件，在当前依赖图上检查键、版本和环路。导入回执区分新增、无变化、换版、等待旧执行停止与拒绝，返回受影响的实例、版本和诊断。
 
@@ -35,12 +35,12 @@
 
 | 归属 | 字段及约束 |
 | --- | --- |
-| Task Group | 组名、参数声明、`task_instance_id_template`、任务集合。ID 模板采用 lclang f-string，可引用组内任务、业务日期与声明的运行参数。 |
-| Task | `task_id`、`business_calendar`、`initial_state`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
+| Task Group | 组模板 ID、组 ID 表达式、参数声明、任务集合。 |
+| Task | 由字段路径确定的 `task_id`、必填的 `task_instance_id_template`、`business_calendar`、`initial_state`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
 | Seed 请求 | `as_of_date`、组模板引用、运行参数键值。人工触发与自动触发走同一入口。 |
 | 规范化定义 | ID、日期、来源组和任务、已求值的执行参数、依赖目标、日历与配置来源。冻结输入，重跑沿用原定义。 |
 
-组内每个 Task 都能引用组模板声明的参数。示例 ID 表达式为 `f"{task_group_id}.{task_id}.{portfolio}"`。对于 `positions` 组、`load_equities` 任务和组合 A，业务日期为 2026-12-18 时得到键 `("positions.load_equities.A", 2026-12-18)`。换组合会改变 ID，换日期允许复用 ID。对同一天，两个不同组即使源文件、模板版本或任务名不同，也不能用相同的渲染结果表达两个独立逻辑任务。
+每个 Task 的 ID 模板采用 lclang f-string，可以引用本任务名、组名、业务日期和组模板声明的参数。例如，先用 `f"{task_group_template_id}.{portfolio}"` 生成组 ID，再用 `f"{task_group_id}.{task_id}"` 生成任务 ID。对于 `positions` 组、`load_equities` 任务和组合 A，业务日期为 2026-12-18 时得到键 `("positions.A.load_equities", 2026-12-18)`。换组合会改变 ID，换日期允许复用 ID。对同一天，两个不同组即使源文件、模板版本或任务名不同，也不能用相同的渲染结果表达两个独立逻辑任务。
 
 不自动给用户提供的 ID 增加组名前缀或业务维度。渲染必须得到非空、非纯空白字符串。保留原字符串并区分大小写。组、任务、维度、版本都保留为追溯属性。若 ID 表达式漏掉区分两份任务的参数，在同一批次的预览中列出两处来源。
 
@@ -60,20 +60,20 @@ Task 模板的 `initial_state` 只允许 Initialized（缺省）或 Paused。预
 
 ### 下一次 Seed
 
-组内可声明 `tasks.roll.business_calendar: "weekdays"`，并用 `tasks.roll.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
+组内可声明 `tasks.next_day_seeder.business_calendar: "weekdays"`，并用 `tasks.next_day_seeder.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
 
 维护期间允许 Seeder Task 延后到 Scheduler 恢复后运行。需要补执行的 Seeder Task 应避免设置会在维护期间过期的最晚启动时间。管理服务日后可以直接提交指定日期的请求。当前阶段没有维护窗口内独立执行的要求。
 
 ## 包边界和提交方式
 
 - `packages/contracts` 提供无服务依赖的任务定义、二元键、依赖树、批次与回执类型。Scheduler、Seeder 分别安装同版本的契约包，避免 Seeder 导入 Scheduler 的运行时实现。
-- `services/seeder` 提供独立 Python 包与命令入口。用 lclang 读取模板、创建独立 Frame、解析并验证实例。一次 CLI 调用完成一批请求后退出。有限流程依次加载、求值、校验、预览或导出，导出失败必须反映在退出状态中。
+- `services/seeder` 提供独立 Python 包与命令入口。通过 `lclang.cli` 注册 `seed`，使用 `--as-of` 指定日期、`-o` 传入模板路径和各个参数。组内 `seed_next` 生成的命令也遵循同一语法。用 lclang 读取模板、创建独立 Frame、解析并验证实例。一次 CLI 调用完成一批请求后退出。有限流程依次加载、求值、校验、预览或导出，导出失败必须反映在退出状态中。
 - `services/scheduler` 仍是实例状态的唯一写入方，处理批量校验、逻辑键冲突、拓扑检查、执行分配和派发。分离预览与登记，禁止 Seeder 直接修改调度器内部字典。
 - 继续使用 conda py314 创建的项目 venv，各包仅使用 `pyproject.toml`，无锁文件。Windows 先验收，路径、时间和命令参数使用跨平台接口。
 
 ### Seed 文件交接
 
-文件采用 UTF-8 JSON，保存格式版本、Seed 标识、业务日期、组模板及配置来源、运行参数、规范化定义与完整依赖。排序只用于稳定输出，保留 `argv` 和依赖声明顺序。每条定义都输出 `expected_exit_codes`，即使其值为 `null`。实际实例版本及执行 ID 由 Scheduler 分配，文件不能指定或覆盖它们。
+文件采用 UTF-8 JSON，保存格式版本、Seed 标识、业务日期、组模板 ID、求值后的组 ID、配置来源、运行参数、规范化定义与完整依赖。排序只用于稳定输出，保留 `argv` 和依赖声明顺序。每条定义都输出 `expected_exit_codes`，即使其值为 `null`。实际实例版本及执行 ID 由 Scheduler 分配，文件不能指定或覆盖它们。
 
 | 操作 | 输入 | 结果与副作用 |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ Seeder Task 正常完成只说明文件导出成功。要使下个日期的任�
 
 | 标识 | 示例 | 用途 |
 | --- | --- | --- |
-| 逻辑任务 | `("positions.load_equities.A", 2026-12-18)` | 控制、依赖求值、跨版本状态汇总 |
+| 逻辑任务 | `("positions.A.load_equities", 2026-12-18)` | 控制、依赖求值、跨版本状态汇总 |
 | 版本化实例 | 上述键加 `task_instance_version=0`、`1`、`2` | 每版定义冻结，初始为 0，按逻辑键递增 |
 | 单次执行 | 所属版本、执行 ID 和本版尝试序号 | 派发、退出、人工停止、迟到回报与追溯 |
 

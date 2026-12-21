@@ -1,66 +1,56 @@
-"""Share option semantics between the CLI and a scheduled Seeder Task."""
+"""Bind native lclang CLI options to one SeedRail request without evaluating parameter text."""
 
-import argparse
 import json
-from datetime import date
+from collections.abc import Sequence
 from pathlib import Path
 
+from lclang.cli.option_parser import parse_common_options
+from lclang.utils import parse_ymd
 from seedrail_contracts.seed_batches import ParameterValue
 
+from .template_inputs import SeedRequest
 
-def parse_parameters(items: list[str]) -> dict[str, ParameterValue]:
-    """Decode literal scalar arguments and reject repeated keys.
 
-    :param items: Entries in NAME=VALUE notation, with JSON or plain text values.
-    :returns: Literal values passed to lclang without evaluating user strings.
-    :raises ValueError: A key is empty, repeated or bound to a nonscalar value.
+def read_request(tokens: Sequence[str]) -> SeedRequest:
+    """Validate native options for both CLI calls and future Seeder Task commands.
+
+    The native parser keeps the last override for a repeated name. Use the
+    original option values so marked expressions remain literal data and
+    omitted business dates cannot silently become the host's current date.
+
+    :param tokens: Native lclang options following the seed command.
+    :returns: Bound request, with no destination for previews and dry runs.
+    :raises ValueError: An explicit date or template is missing, a path is
+        invalid or an override is not a supported scalar input.
+    :raises Exception: lclang rejects the option syntax or compact business date.
     """
-    result: dict[str, ParameterValue] = {}
-    for item in items:
-        name, separator, raw = item.partition("=")
-        if not separator or not name or name in result:
-            raise ValueError(f"Provide each parameter once as NAME=VALUE. Check {name!r}.")
+    options = parse_common_options(tokens)
+    if options.help_requested or options.as_of_text is None:
+        raise ValueError("Supply --as-of YYYYMMDD when seeding a template.")
+    values = options.overrides.copy()
+    template = values.pop("template", None)
+    output = values.pop("output", None)
+    if not isinstance(template, str) or not template.strip():
+        raise ValueError("Select a group file with -o template PATH.")
+    if output is not None and (not isinstance(output, str) or not output.strip()):
+        raise ValueError(f"Provide an output filename for {template}.")
+    parameters: dict[str, ParameterValue] = {}
+    for key, raw in values.items():
+        if key.startswith("logger."):
+            continue
+        name = key.removeprefix("parameters.")
+        if name == key or not name.isidentifier():
+            raise ValueError(f"Unknown seed override {key!r}. Use -o parameters.<name> VALUE.")
         try:
-            value = json.loads(raw)
+            value = json.loads(raw) if isinstance(raw, str) else raw
         except ValueError:
             value = raw
         if not isinstance(value, (str, int, float)):
             raise ValueError(f"Parameter {name!r} requires a string, number or boolean.")
-        result[name] = value
-    return result
-
-
-def build_parser(*, embedded: bool = False) -> argparse.ArgumentParser:
-    """Parse nested commands without exiting the host preview process.
-
-    :param embedded: Disable help and process exits for scheduled commands.
-    :returns: Parser for the installed seeder executable.
-    """
-    parser = argparse.ArgumentParser(
-        prog="seedrail-seeder",
-        allow_abbrev=False,
-        exit_on_error=not embedded,
-        add_help=not embedded,
-        description="Preview one group as JSON or export a Seed file. Errors return a nonzero status.",
+        parameters[name] = value
+    return SeedRequest(
+        template=Path(template),
+        as_of_date=parse_ymd(options.as_of_text),
+        parameters=parameters,
+        output=Path(output) if output and not options.dryrun else None,
     )
-    parser.add_argument(
-        "--template", required=True, type=Path, help="Required path to a trusted .lclcfg group."
-    )
-    parser.add_argument(
-        "--as-of-date",
-        required=True,
-        type=date.fromisoformat,
-        help="Required business date (YYYY-MM-DD).",
-    )
-    parser.add_argument(
-        "--param",
-        action="append",
-        default=[],
-        help="Repeat NAME=VALUE to override group defaults. Values are JSON scalars or plain text.",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="Optional JSON file to replace atomically. Omit for preview on stdout.",
-    )
-    return parser

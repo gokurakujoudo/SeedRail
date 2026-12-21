@@ -26,13 +26,17 @@ def test_import_friday_after_monday(tmp_path):
         request = make_request(tmp_path, text)
         target = tmp_path / f"{day}.json"
         args = [
-            "--template",
+            "seed",
+            "--as-of",
+            day.replace("-", ""),
+            "-o",
+            "template",
             str(request.template),
-            "--as-of-date",
-            day,
-            "--param",
-            "portfolio=A",
-            "--output",
+            "-o",
+            "parameters.portfolio",
+            "A",
+            "-o",
+            "output",
             str(target),
         ]
         assert run_command(args) == 0 and len(market.tasks) == index * 2
@@ -40,13 +44,13 @@ def test_import_friday_after_monday(tmp_path):
         frame = market.step_frame()
         assert not frame.rejected and not frame.dispatches
         assert all(item.task_instance_version == 0 for item in frame.receipts)
-    stock = market.tasks[InstanceKey("nav.stock.A", MONDAY)]
-    bond = market.tasks[InstanceKey("nav.bond.A", MONDAY)]
+    stock = market.tasks[InstanceKey("nav.A.stock", MONDAY)]
+    bond = market.tasks[InstanceKey("nav.A.bond", MONDAY)]
     assert stock.state == TaskState.WAIT_DEPENDENCY and bond.state == TaskState.PAUSED
     worker = WorkerSnapshot("funds", 1, {"equities", "nav"})
     at = market.now
     price = send_events(market, at, worker).dispatches[0]
-    assert price.key.task_instance_id == "pricing.prices.A"
+    assert price.key.task_instance_id == "pricing.A.prices"
     fx = InstanceKey("fx.backup", MONDAY)
     final = send_events(
         market,
@@ -62,4 +66,5 @@ def test_import_friday_after_monday(tmp_path):
         price.key,
         fx,
     ]
-    assert stock.source.task_group_id == "nav" and stock.spec.expected_exit_codes == (0, 2)
+    assert stock.source.task_group_template_id == "nav"
+    assert stock.source.task_group_id == "nav.A" and stock.spec.expected_exit_codes == (0, 2)

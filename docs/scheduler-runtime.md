@@ -35,11 +35,11 @@ conda run -n py314 python -m venv venv
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py
 ```
 
-测试统一通过 `run_tests.py` 启动。每套测试使用独立的 Python `TemporaryDirectory`。运行器复制被测包和测试目录，让子进程在临时目录中运行，将缓存、覆盖率和临时安装留在其中。退出上下文时自动清理，命令失败也会触发清理。请勿在工作区直接运行 pytest。
+测试统一通过 `run_tests.py` 启动。运行器使用 `lclang.cli`，由 Scheduler 的开发依赖提供。Scheduler 运行包仍可独立安装。每套测试使用独立的 Python `TemporaryDirectory`。运行器复制被测包和测试目录，让子进程在临时目录中运行，将缓存、覆盖率和临时安装留在其中。退出上下文时自动清理，命令失败也会触发清理。请勿在工作区直接运行 pytest。
 
-- 加 `--suite unit` 单跑单元测试。引擎语句和分支的覆盖率要求均为 100%，只统计单元测试的结果。
-- 加 `--suite integration` 回放跨模块业务流程。加 `--suite quality` 检查模块、类型、函数命名结构、文件长度和英文 reStructuredText 文档字段。语义和英文表达由代码审核确认。
-- 加 `--wheel` 在临时目录内构建并安装包再运行测试。首次构建可能需要下载构建依赖。
+- 加 `-o suite unit` 单跑单元测试。引擎语句和分支的覆盖率要求均为 100%，只统计单元测试的结果。
+- 加 `-o suite integration` 回放跨模块业务流程。加 `-o suite quality` 检查模块、类型、函数命名结构、文件长度和英文 reStructuredText 文档字段。语义和英文表达由代码审核确认。
+- 加 `-o wheel` 在临时目录内构建并安装包再运行测试。首次构建可能需要下载构建依赖。
 - 在其他系统上使用同一 Python 命令，按平台调整 venv 解释器路径。
 
 ## 从一个业务场景读代码

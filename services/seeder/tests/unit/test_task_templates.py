@@ -31,7 +31,7 @@ def test_render_market_calendars(tmp_path):
     assert stock.env == (("FUND", "A"),) and stock.cwd == "fund operations"
     price, fx = stock.depends.children
     assert (
-        price.target == InstanceKey("pricing.prices.A", FRIDAY)
+        price.target == InstanceKey("pricing.A.prices", FRIDAY)
         and price.required == TaskState.SUCCESS
     )
     assert fx.rule == DependencyRule.ANY and fx.children[1].target == InstanceKey(
@@ -60,7 +60,7 @@ def test_isolate_portfolios(tmp_path):
     a, b = asyncio.run(render_portfolios())
     assert a.tasks[0].argv == ("import", "exchange", "A", "2026-12-18")
     assert b.tasks[0].argv == ("import", literal, "B", "2026-12-18")
-    assert b.tasks[0].key.task_instance_id == "pricing.prices.B"
+    assert b.tasks[0].key.task_instance_id == "pricing.B.prices"
     assert a.seed_id != b.seed_id and a == asyncio.run(preview_seed(request))
 
 
@@ -68,9 +68,9 @@ def test_isolate_portfolios(tmp_path):
     "text,reason",
     [
         (PRICING.replace('"weekdays"', '"tokyo"'), "prices.*2026-12-18.*tokyo"),
-        (PRICING.replace('f"{task_group_id}.{task_id}.{portfolio}"', "42"), "string ID"),
-        (PRICING.replace('f"{task_group_id}.{task_id}.{portfolio}"', '"  "'), "nonblank"),
-        (ROLLOVER.replace("{task_id}.", ""), "prices.*roll.*both render"),
+        (PRICING.replace('f"{task_group_id}.{task_id}"', "42"), "string ID"),
+        (PRICING.replace('f"{task_group_id}.{task_id}"', '"  "'), "nonblank"),
+        (ROLLOVER.replace(".{task_id}", ""), "prices.*next_day_seeder.*both render"),
         (ROLLOVER.replace("seed_next(next_date", "seed_next(as_of_date"), "after 2026-12-18"),
         (
             PRICING.replace(
@@ -81,28 +81,28 @@ def test_isolate_portfolios(tmp_path):
         (
             PRICING.replace(
                 '["import", source, portfolio, f"{as_of_date}"]',
-                '["seedrail-seeder","--template","fund group.lclcfg","--as-of-date","2026-12-21"]',
+                '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261221"]',
             ),
             "seed_next",
         ),
         (
             PRICING.replace(
                 '["import", source, portfolio, f"{as_of_date}"]',
-                '["seedrail-seeder","--template","fund group.lclcfg","--as-of-date","2026-12-18","--output","x"]',
+                '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261218","-o","output","x"]',
             ),
             "advance",
         ),
         (
             PRICING.replace(
                 '["import", source, portfolio, f"{as_of_date}"]',
-                '["seedrail-seeder","--template","fund group.lclcfg","--as-of-date","2026-12-21","--output","x","--as-of-date","2026-12-18"]',
+                '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261221","-o","output","x","--as-of","20261218"]',
             ),
-            "advance",
+            "duplicate as-of",
         ),
         (
             PRICING.replace(
                 '["import", source, portfolio, f"{as_of_date}"]',
-                '["seedrail-seeder","--template","fund group.lclcfg","--as-of-date","2026-12-21","--output","x"]',
+                '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261221","-o","output","x"]',
             ),
             "portfolio",
         ),
@@ -111,7 +111,7 @@ def test_isolate_portfolios(tmp_path):
         (PRICING + 'tasks.prices.not_before: at_time(as_of_date,"09:00")\n', "time zone"),
         (
             PRICING
-            + 'tasks.prices.depends: {"task_instance_id":task_instance_id_template,"as_of_date":as_of_date}\n',
+            + 'tasks.prices.depends: {"task_instance_id":tasks.prices.task_instance_id_template,"as_of_date":as_of_date}\n',
             "cycle",
         ),
         (

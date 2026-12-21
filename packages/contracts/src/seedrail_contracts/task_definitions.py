@@ -53,7 +53,7 @@ TERMINAL_STATES = frozenset(
 class InstanceKey:
     """Identify one logical task across sources, versions and executions.
 
-    :param task_instance_id: Exact text rendered by the group expression.
+    :param task_instance_id: Exact text rendered by this task's ID expression.
     :param as_of_date: Business date independent of scheduler time.
     """
 

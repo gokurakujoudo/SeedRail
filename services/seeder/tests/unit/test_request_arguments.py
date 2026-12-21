@@ -1,31 +1,76 @@
-"""Check parameter types at the command boundary."""
+"""Check native CLI options at the business request boundary."""
 
 import asyncio
 
+import pytest
 from scenarios.template_scenario import PRICING, make_request
-from seedrail_seeder.request_arguments import build_parser, parse_parameters
+from seedrail_seeder.request_arguments import read_request
 from seedrail_seeder.task_templates import preview_seed
 
 
 def test_preserve_account_numbers():
-    """Keep leading zeroes and distinguish text account numbers from numeric limits.
+    """Distinguish text account numbers from numeric limits and literal expressions.
 
     :returns: None.
-    :raises AssertionError: Argument parsing silently changes the portfolio or limit.
+    :raises AssertionError: An override silently changes the account or evaluates source.
     """
-    args = build_parser(embedded=True).parse_args(
+    args = read_request(
         [
-            "--template=nav.lclcfg",
-            "--as-of-date=2026-12-18",
-            "--param",
-            'account="0012"',
-            "--param",
-            "limit=12",
-            "--param",
-            "close=false",
+            "-a",
+            "20261218",
+            "-o",
+            "template",
+            "nav.lclcfg",
+            "-o",
+            "parameters.account",
+            '"0012"',
+            "-o",
+            "parameters.limit",
+            "12",
+            "-o",
+            "parameters.close",
+            "false",
+            "-o",
+            "parameters.memo",
+            "LCL[2+2]",
+            "-o",
+            "logger.console_level",
+            "INFO",
+            "-o",
+            "parameters.validate",
         ]
     )
-    assert parse_parameters(args.param) == {"account": "0012", "limit": 12, "close": False}
+    assert args.parameters == {
+        "account": "0012",
+        "limit": 12,
+        "close": False,
+        "memo": "LCL[2+2]",
+        "validate": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "tokens,reason",
+    [
+        (["-a", "20261218"], "template"),
+        (["-a", "20261218", "-o", "template", "nav.lclcfg", "-o", "output"], "output filename"),
+        (
+            ["-a", "20261218", "-o", "template", "nav.lclcfg", "-o", "portfolio", "A"],
+            "Unknown seed override",
+        ),
+        (["--help"], "--as-of"),
+    ],
+)
+def test_reject_invalid_invocations(tokens, reason):
+    """Reject preview-only options and invalid destinations in a scheduled request.
+
+    :param tokens: Native options following the seed command.
+    :param reason: Expected diagnostic.
+    :returns: None.
+    :raises AssertionError: An incomplete invocation becomes a valid Seed request.
+    """
+    with pytest.raises(ValueError, match=reason):
+        read_request(tokens)
 
 
 def test_schedule_another_group(tmp_path):
@@ -37,8 +82,8 @@ def test_schedule_another_group(tmp_path):
     """
     text = PRICING.replace(
         '["import", source, portfolio, f"{as_of_date}"]',
-        '["seedrail-seeder","--template=nav.lclcfg",f"--as-of-date={as_of_date}","--output=nav.json"]',
+        '["seedrail-seeder","seed","--as-of","20261218","-o","template","nav.lclcfg","-o","output","nav.json"]',
     )
     request = make_request(tmp_path, text, portfolio="A")
     task = asyncio.run(preview_seed(request)).tasks[0]
-    assert task.argv[2] == "--as-of-date=2026-12-18" and not (tmp_path / "nav.json").exists()
+    assert task.argv[2:4] == ("--as-of", "20261218") and not (tmp_path / "nav.json").exists()

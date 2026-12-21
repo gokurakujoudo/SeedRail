@@ -39,6 +39,7 @@ class SeedRequest:
 class BoundTemplate:
     """Hold one immutable configuration with request-local inputs.
 
+    :param task_group_id: Group identity rendered once for this request.
     :param request: Invocation and target file.
     :param config: Parsed lclang configuration shared only within this request.
     :param group: Group declarations.
@@ -46,6 +47,7 @@ class BoundTemplate:
     :param calendars: Named date policies available to task sections.
     """
 
+    task_group_id: str
     request: SeedRequest
     config: Config
     group: GroupTemplate
@@ -89,7 +91,15 @@ def build_calendars(group: GroupTemplate) -> dict[str, BDCalendar]:
     return result
 
 
-HOST_NAMES = {"business_calendar", "task_id", "as_of_date", "seed_next", "at_time", "duration"}
+HOST_NAMES = {
+    "task_group_id",
+    "business_calendar",
+    "task_id",
+    "as_of_date",
+    "seed_next",
+    "at_time",
+    "duration",
+}
 PARAMETER_TYPES = {"str": str, "int": int, "bool": bool, "float": float}
 
 
@@ -111,8 +121,19 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
     group = await read_group(config)
     values = resolve_parameters(group, names, request.parameters)
+    async with config.to_frame(preset={**values, "as_of_date": request.as_of_date}) as frame:
+        group_id = await frame.get("task_group_id_template")
+    if not isinstance(group_id, str) or not group_id.strip():
+        raise ValueError(
+            f"Expected task_group_id_template to return a nonblank string in {request.template} for {request.as_of_date}. Received {group_id!r}."
+        )
     return BoundTemplate(
-        request=request, config=config, group=group, values=values, calendars=build_calendars(group)
+        task_group_id=group_id,
+        request=request,
+        config=config,
+        group=group,
+        values=values,
+        calendars=build_calendars(group),
     )
 
 
@@ -128,7 +149,9 @@ def resolve_parameters(
     :raises ValueError: A binding is unknown, missing, reserved or incompatible.
     """
     if unknown := parameters.keys() - group.parameters.keys():
-        raise ValueError(f"Unknown parameters for {group.task_group_id}: {sorted(unknown)}.")
+        raise ValueError(
+            f"Unknown parameters for {group.task_group_template_id}: {sorted(unknown)}."
+        )
     values: dict[str, ParameterValue] = {}
     for name, definition in group.parameters.items():
         if not name.isidentifier() or name in names | HOST_NAMES | {
@@ -136,10 +159,12 @@ def resolve_parameters(
             "calendars",
             "task_instance_id_template",
         }:
-            raise ValueError(f"Parameter {name!r} is reserved or invalid in {group.task_group_id}.")
+            raise ValueError(
+                f"Parameter {name!r} is reserved or invalid in {group.task_group_template_id}."
+            )
         if name not in parameters and "default" not in definition.model_fields_set:
             raise ValueError(
-                f"Missing parameter {name!r} ({definition.display_title}) for {group.task_group_id}. "
+                f"Missing parameter {name!r} ({definition.display_title}) for {group.task_group_template_id}. "
                 f"Provide a value of type {definition.type} or set parameters.{name}.default."
             )
         value = parameters.get(name, definition.default)
@@ -153,7 +178,7 @@ def resolve_parameters(
             )
         ):
             raise ValueError(
-                f"Parameter {name!r} for {group.task_group_id} requires {definition.type}. Check the supplied value and default."
+                f"Parameter {name!r} for {group.task_group_template_id} requires {definition.type}. Check the supplied value and default."
             )
         assert value is not None
         values[name] = value

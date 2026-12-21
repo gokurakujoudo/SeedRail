@@ -67,7 +67,9 @@ def test_replay_market_file(tmp_path):
         argv=("feed", "main"),
         expected_exit_codes=[0, 2],
     )
-    batch = SeedBatch(1, "morning", EXCHANGE.as_of_date, "quotes", "feed.lclcfg", (), (primary,))
+    batch = SeedBatch(
+        1, "morning", EXCHANGE.as_of_date, "quotes", "quotes.open", "feed.lclcfg", (), (primary,)
+    )
     file.write_text(encode_batch(batch), encoding="utf8")
     assert scheduler.import_seed(file, OPEN_TIME) is None
     first = send_events(scheduler, OPEN_TIME, LOCAL_WORKER)

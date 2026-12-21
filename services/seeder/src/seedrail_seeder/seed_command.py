@@ -1,12 +1,12 @@
 """Run a single preview or publish one validated Seed file for explicit import."""
 
 import asyncio
-import logging
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from lclang.cli import CliContext, CliEntrance, CliResult, ParameterDoc, cli, scan_commands
 from lclang.lang import define_frame
 from lclang.workflow import (
     ExecutionStatus,
@@ -19,7 +19,7 @@ from lclang.workflow import (
 )
 from seedrail_contracts.seed_batches import encode_batch
 
-from .request_arguments import build_parser, parse_parameters
+from .request_arguments import read_request
 from .task_templates import preview_seed
 from .template_inputs import SeedRequest
 
@@ -103,52 +103,60 @@ seed_workflow = define_workflow(
 )
 
 
-async def run_workflow(request: SeedRequest) -> int:
-    """Execute the two stages with a fresh frame and check the final status.
+@cli.command(
+    "seed",
+    "Preview a group or export JSON. Set --as-of YYYYMMDD and repeat -o parameters.NAME VALUE for group inputs.",
+    parameter_docs=(
+        ParameterDoc("template", str, True, "Trusted .lclcfg file containing one group template."),
+        ParameterDoc(
+            "output",
+            str,
+            False,
+            "Optional Seed JSON destination. Omit or use --dryrun to preview on stdout.",
+        ),
+    ),
+)
+async def seed_group(context: CliContext) -> CliResult:
+    """Adapt literal group overrides to the isolated preparation workflow.
 
-    :param request: CLI request and delivery mode.
-    :returns: Zero on complete delivery, one if either stage failed.
-    :raises Exception: The workflow cannot initialize or close its resources.
+    :param context: Invocation parsed and routed by the lclang CLI.
+    :returns: Native success or failure after both workflow stages close.
+    :raises Exception: Input binding or workflow initialization failed.
     """
+    params = context.raw_params
+    assert params.raw_argv is not None
+    request = read_request(params.raw_argv[2 + len(params.command) :])
     async with define_frame(preset={"seed_request": request}) as frame:
         result = await seed_workflow.execute(
             WorkflowExecutionContext(
                 request.output is None,
                 request.as_of_date,
-                False,
-                logging.getLogger("seedrail.seeder"),
+                params.verbose,
+                context.logger,
                 frame,
             )
         )
     if result.execution_status.status != ExecutionStatus.SUCCESS:
-        print(
-            f"Could not seed {request.template} for {request.as_of_date}. Check the failed step above.",
-            file=sys.stderr,
+        return CliResult.fail(
+            f"Could not seed {request.template} for {request.as_of_date}. Check the failed step above."
         )
-        return 1
-    return 0
+    return CliResult.success("")
 
 
 def run_command(argv: list[str] | None = None) -> int:
-    """Parse a single invocation and propagate validation or publication failures.
+    """Run the installed console entry through the lclang command group.
 
-    :param argv: Arguments without the executable name, defaulting to process arguments.
-    :returns: Zero for success and one for an invalid request or failed export.
-    :raises SystemExit: Help was requested or the command syntax is invalid.
+    :param argv: Command and options, defaulting to the process argument tail.
+    :returns: Native lclang process status, zero only for successful commands.
+    :raises Exception: Command discovery or CLI initialization failed.
     """
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    try:
-        return asyncio.run(
-            run_workflow(
-                SeedRequest(
-                    template=args.template,
-                    as_of_date=args.as_of_date,
-                    parameters=parse_parameters(args.param),
-                    output=args.output,
-                )
-            )
+    group = scan_commands(
+        sys.modules[__name__], "seedrail_seeder", "Create Seed files for explicit Scheduler import."
+    )
+    entrance = CliEntrance(group, version="0.0.2")
+    # lclang expects a Python script label even for a Windows console launcher.
+    return asyncio.run(
+        entrance.run(
+            [sys.executable, "seedrail-seeder.py", *(sys.argv[1:] if argv is None else argv)]
         )
-    except Exception as exc:
-        print(f"Cannot seed {args.template} for {args.as_of_date}. {exc}", file=sys.stderr)
-        return 1
+    )

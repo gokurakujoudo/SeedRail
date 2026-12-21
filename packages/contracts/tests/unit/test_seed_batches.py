@@ -16,7 +16,7 @@ CASH = TaskSpec(
     business_calendar="weekdays",
     tags=frozenset({"bank", "apac"}),
 )
-BATCH = SeedBatch(1, "bank-cutoff", DAY, "settlement", "bank.lclcfg", (), (CASH,))
+BATCH = SeedBatch(1, "bank-cutoff", DAY, "settlement", "settlement.CNY", "bank.lclcfg", (), (CASH,))
 
 
 @pytest.mark.parametrize(

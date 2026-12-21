@@ -27,12 +27,18 @@ def test_calendar_resolved_times_and_seeder_command_are_opaque():
     friday = datetime(2026, 12, 18, 17, tzinfo=zone)
     thursday = friday - DAY
     argv = (
-        "example-seeder",
-        "--task-group",
-        "positions",
-        "--as-of-date",
-        "2026-12-24",
-        "--portfolio",
+        "seedrail-seeder",
+        "seed",
+        "--as-of",
+        "20261224",
+        "-o",
+        "template",
+        "positions.lclcfg",
+        "-o",
+        "output",
+        "positions.json",
+        "-o",
+        "parameters.portfolio",
         "A",
     )
     scheduler = StepScheduler()

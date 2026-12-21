@@ -1,12 +1,14 @@
 """Run all SeedRail suites in disposable workspaces with test-owned settings."""
 
-import argparse
+import asyncio
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from lclang.cli import CliContext, CliResult, ParameterDoc, cli
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 SUITES = ("unit", "integration", "quality")
@@ -110,22 +112,48 @@ def run_suite(suite: str, wheel: bool) -> None:
     print(f"Removed {root}", flush=True)
 
 
-def run_tests() -> None:
-    """Select suites from the command line and run each in a separate directory.
+@cli.command(
+    "test",
+    "Run SeedRail suites inside disposable Python workspaces.",
+    parameter_docs=(
+        ParameterDoc(
+            "suite", str, False, "Choose unit, integration or quality. Omit to run all three."
+        ),
+        ParameterDoc(
+            "wheel",
+            bool,
+            False,
+            "Use -o wheel to build and test installed wheels instead of source.",
+            False,
+        ),
+    ),
+)
+async def run_tests(context: CliContext) -> CliResult:
+    """Select isolated suites through the native lclang command interface.
 
-    :returns: None.
+    :param context: Parsed framework flags, suite name and optional wheel mode.
+    :returns: The CLI result after cleanup or a diagnostic for invalid options.
     :raises OSError: Workspace setup, command execution or cleanup failed.
     :raises subprocess.CalledProcessError: A build, test or coverage check failed.
     :raises RuntimeError: A temporary workspace remains on disk.
-    :raises SystemExit: The caller requested help or supplied an invalid argument.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=SUITES)
-    parser.add_argument("--wheel", action="store_true", help="Build and install a temporary wheel.")
-    args = parser.parse_args()
-    for suite in (args.suite,) if args.suite else SUITES:
-        run_suite(suite, args.wheel)
+    suite = await context.frame.get("suite", None)
+    wheel = await context.frame.get("wheel", False)
+    unknown = context.raw_params.overrides.keys() - {"suite", "wheel"}
+    if (
+        unknown
+        or (suite is not None and suite not in SUITES)
+        or wheel not in (True, False, "true", "false")
+    ):
+        return CliResult.fail(
+            f"Choose -o suite unit, integration or quality and optionally -o wheel. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
+        )
+    if context.dryrun:
+        return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")
+    for name in (suite,) if suite else SUITES:
+        run_suite(name, wheel in (True, "true"))
+    return CliResult.success("")
 
 
 if __name__ == "__main__":
-    run_tests()
+    raise SystemExit(asyncio.run(run_tests.run()))

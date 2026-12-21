@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Literal
 
+from lclang.utils import to_ymd
 from lclang.utils.calendar import DayType
 from pydantic import BaseModel, ConfigDict, Field
 from seedrail_contracts.dependency_order import iterate_targets, order_tasks
@@ -21,7 +22,7 @@ from seedrail_contracts.task_definitions import (
     TaskState,
 )
 
-from .request_arguments import build_parser, parse_parameters
+from .request_arguments import read_request
 from .template_inputs import (
     BoundTemplate,
     SeedRequest,
@@ -138,19 +139,22 @@ def build_command(bound: BoundTemplate, day: date, output: object) -> list[str]:
         or not output.strip()
     ):
         raise ValueError(
-            f"Choose an output file and a date after {bound.request.as_of_date} for {bound.group.task_group_id}. Received {day!r}, {output!r}."
+            f"Choose an output file and a date after {bound.request.as_of_date} for {bound.task_group_id}. Received {day!r}, {output!r}."
         )
     command = [
         "seedrail-seeder",
-        "--template",
+        "seed",
+        "--as-of",
+        to_ymd(day),
+        "-o",
+        "template",
         str(bound.request.template.resolve()),
-        "--as-of-date",
-        day.isoformat(),
-        "--output",
+        "-o",
+        "output",
         output,
     ]
     for key, value in sorted(bound.values.items()):
-        command.extend(["--param", f"{key}={json.dumps(value, ensure_ascii=False)}"])
+        command.extend(["-o", f"parameters.{key}", json.dumps(value, ensure_ascii=False)])
     return command
 
 
@@ -166,6 +170,7 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
     preset: dict[str, object] = {
         **bound.values,
         "task_id": task_id,
+        "task_group_id": bound.task_group_id,
         "as_of_date": day,
         "at_time": make_instant,
         "duration": timedelta,
@@ -184,31 +189,33 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
             raise ValueError(f"Calendar {name!r} does not define {day}.")
         preset["business_calendar"] = calendar
         async with bound.config.to_frame(preset=preset) as frame:
-            field = "task_instance_id_template"
+            field = prefix + "task_instance_id_template"
             rendered = await frame.get(field)
             if not isinstance(rendered, str):
                 raise ValueError(f"Expected a string ID. Received {rendered!r}.")
             key = InstanceKey(rendered, day)
             fields: dict[str, object] = {}
             for local in bound.group.tasks[task_id]:
-                if local != "business_calendar":
+                if local not in {"business_calendar", "task_instance_id_template"}:
                     field = prefix + local
                     fields[local] = await frame.get(field)
         field = f"tasks.{task_id}"
         task = TaskTemplate.model_validate(fields)
         if Path(task.argv[0]).name.lower() in {"seedrail-seeder", "seedrail-seeder.exe"}:
-            options = build_parser(embedded=True).parse_args(task.argv[1:])
+            if task.argv[1:2] != ["seed"]:
+                raise ValueError("Use seedrail-seeder seed to export a template.")
+            options = read_request(task.argv[2:])
             if options.output is None or options.output.resolve() == options.template.resolve():
                 raise ValueError("Use seed_next with a separate output file.")
             if options.template.resolve() == bound.request.template.resolve():
                 if options.as_of_date <= day:
                     raise ValueError(f"Self-seeding must advance past {day}.")
                 names = {name.split(".")[0] for name in bound.config.definitions}
-                resolve_parameters(bound.group, names, parse_parameters(options.param))
+                resolve_parameters(bound.group, names, options.parameters)
         return task.build_definition(key, task_id, name)
     except Exception as exc:
         raise ValueError(
-            f"Cannot resolve {bound.group.task_group_id}.{task_id} for {day} using calendar {name!r}. Check {field}. {exc}"
+            f"Cannot resolve {bound.task_group_id}.{task_id} for {day} using calendar {name!r}. Check {field}. {exc}"
         ) from exc
 
 
@@ -225,7 +232,8 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
         for path in bound.config.definitions:
             owner, _, option = path.partition(".")
             if owner in bound.group.tasks and option in TaskTemplate.model_fields.keys() | {
-                "business_calendar"
+                "business_calendar",
+                "task_instance_id_template",
             }:
                 raise ValueError(f"Move {path} to tasks.{path} in {request.template}.")
         tasks = [await resolve_task(bound, name) for name in bound.group.tasks]
@@ -233,7 +241,8 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
             1,
             "preview",
             request.as_of_date,
-            bound.group.task_group_id,
+            bound.group.task_group_template_id,
+            bound.task_group_id,
             str(request.template.resolve()),
             tuple(bound.values.items()),
             tuple(tasks),

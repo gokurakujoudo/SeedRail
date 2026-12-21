@@ -24,14 +24,14 @@ class ParameterSpec(BaseModel):
 class GroupTemplate(BaseModel):
     """Describe the group owned by a single configuration file.
 
-    :param task_group_id: Name used by ID and command expressions.
+    :param task_group_template_id: Stable name of this template across group requests.
     :param tasks: Task names mapped to their local field names in declaration order.
     :param parameters: Named and individually typed scalar inputs.
     :param calendars: Named calendar definitions available for task selection.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    task_group_id: str = Field(pattern=r"\S")
+    task_group_template_id: str = Field(pattern=r"\S")
     tasks: dict[str, tuple[str, ...]] = Field(min_length=1)
     parameters: dict[str, ParameterSpec]
     calendars: dict[str, dict[str, str]]
@@ -48,7 +48,14 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
     sections: dict[str, dict[str, list[str]]] = {"parameters": {}, "tasks": {}}
     for path in config.definitions:
         root, _, suffix = path.partition(".")
-        if root not in sections and path not in {"task_group_id", "task_instance_id_template"}:
+        if path == "task_instance_id_template":
+            raise ValueError(
+                f"Move the task ID expression to tasks.<name>.task_instance_id_template for each task in {config.root_origin.name}."
+            )
+        if root not in sections and path not in {
+            "task_group_template_id",
+            "task_group_id_template",
+        }:
             continue
         if len(config.history[path]) > 1:
             raise ValueError(
@@ -66,6 +73,11 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
                 f"Shared settings are not supported. Replace {path} with a declaration for each named parameter."
             )
         sections[root].setdefault(name, []).append(field)
+    for task, fields in sections["tasks"].items():
+        if "task_instance_id_template" not in fields:
+            raise ValueError(
+                f"Define tasks.{task}.task_instance_id_template in {config.root_origin.name}. Each task needs its own ID expression."
+            )
     return sections["parameters"], sections["tasks"]
 
 
@@ -87,7 +99,7 @@ async def read_group(config: Config) -> GroupTemplate:
             declarations[name] = details
         return GroupTemplate.model_validate(
             {
-                "task_group_id": await frame.get("task_group_id"),
+                "task_group_template_id": await frame.get("task_group_template_id"),
                 "tasks": {name: tuple(fields) for name, fields in tasks.items()},
                 "parameters": declarations,
                 "calendars": await frame.get("calendars")

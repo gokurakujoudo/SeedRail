@@ -20,7 +20,8 @@ class SeedBatch:
     :param format_version: JSON layout revision.
     :param seed_id: Trace label, never used to deduplicate submissions.
     :param as_of_date: Business date of all definitions in this submission.
-    :param task_group_id: Source group name.
+    :param task_group_template_id: Stable group template name for audit.
+    :param task_group_id: Group identity rendered for this business date and request.
     :param template: Configuration reference used for evaluation.
     :param parameters: Supplied and defaulted request arguments.
     :param tasks: Fully resolved definitions, sorted by logical key.
@@ -29,6 +30,7 @@ class SeedBatch:
     format_version: int
     seed_id: str
     as_of_date: date
+    task_group_template_id: str
     task_group_id: str
     template: str
     parameters: tuple[tuple[str, ParameterValue], ...]
@@ -44,7 +46,15 @@ class SeedBatch:
         if (
             self.format_version != 1
             or not self.tasks
-            or not all(x.strip() for x in (self.seed_id, self.task_group_id, self.template))
+            or not all(
+                x.strip()
+                for x in (
+                    self.seed_id,
+                    self.task_group_template_id,
+                    self.task_group_id,
+                    self.template,
+                )
+            )
         ):
             raise ValueError(
                 f"Expected a nonempty version 1 seed with a group and source. Received {self.seed_id!r} from {self.template!r}, format {self.format_version}."
