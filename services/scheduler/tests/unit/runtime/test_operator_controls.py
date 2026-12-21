@@ -123,11 +123,11 @@ def test_cancel_scheduled_retry_before_forcing_run():
     scheduler = StepScheduler()
     scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, retries=1, retry_delay=MINUTE))
     scheduler.step_frame()
-    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2), FORCE, MARK)
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2), FORCE)
     blocked = scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
     assert "Stop execution 2" in blocked.rejected[0]
-    assert "first waiting execution" in blocked.rejected[1]
+    assert len(blocked.rejected) == 1
     assert scheduler.executions[2].state == TaskState.WAIT_TIME
     assert scheduler.executions[2].manual_action is None
     assert ledger.active_id == 2 and ledger.phase == TaskState.WAIT_TIME
@@ -139,6 +139,55 @@ def test_cancel_scheduled_retry_before_forcing_run():
     assert replacement.dispatches[0].execution_id == 3
     assert ledger.attempts == [1, 2, 3] and ledger.retry_at is None
     assert not scheduler.advance_clock(CUTOFF + 2 * MINUTE)
+
+
+@pytest.mark.parametrize("waiting_state", [TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY])
+def test_release_waiting_retry(waiting_state):
+    """Release a retry before its scheduled time or while the bank file is missing.
+
+    :param waiting_state: Condition holding the second execution in the queue.
+    :returns: None.
+    :raises AssertionError: Release creates another attempt or resets the retry budget.
+    """
+    scheduler = StepScheduler()
+    ledger = TaskSpec(
+        BALANCE, TaskDependency(make_settlement_key("statement")), retries=1, retry_delay=MINUTE
+    )
+    scheduler.post_events(CUTOFF, CASH_WORKER, ledger)
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, MARK)
+    (first,) = scheduler.step_frame().dispatches
+    scheduler.post_events(
+        CUTOFF, ExecutionStarted(first.execution_id), ExecutionFinished(first.execution_id, 2)
+    )
+    scheduler.step_frame()
+    if waiting_state == TaskState.WAIT_DEPENDENCY:
+        scheduler.advance_clock(CUTOFF + MINUTE)
+    task = scheduler.tasks[BALANCE]
+    pending = scheduler.executions[task.active_id]
+    assert pending.attempt == 2 and pending.state == waiting_state
+    assert pending.manual_action is None
+    release_time = scheduler.now + timedelta(seconds=10)
+    scheduler.post_events(release_time, MARK, MARK)
+    frame = scheduler.step_frame()
+    assert len(frame.rejected) == 1 and "Ready" in frame.rejected[0]
+    (released,) = frame.dispatches
+    assert released.execution_id == pending.execution_id
+    assert released.attempt == pending.attempt and released.queued_at == pending.queued_at
+    assert (
+        released.state == TaskState.READY and released.manual_action == ControlAction.MARK_AS_READY
+    )
+    assert released.inputs == () and task.decision is None and task.retry_at is None
+    assert task.retries_used == 1 and frame.next_at is None
+    scheduler.post_events(
+        release_time,
+        ExecutionStarted(released.execution_id),
+        ExecutionFinished(released.execution_id, 3),
+    )
+    assert not scheduler.step_frame().dispatches
+    assert task.state == TaskState.FAILURE and task.active_id is None
+    assert task.attempts == [first.execution_id, pending.execution_id]
+    assert scheduler.get_next_time() is None
 
 
 def test_expire_retry_without_worker_confirmation():
@@ -182,6 +231,9 @@ def test_resume_window_after_manual_failure():
         retry_delay=MINUTE,
     )
     scheduler.post_events(CUTOFF, CASH_WORKER, ledger, MARK)
+    initial = scheduler.step_frame()
+    assert not initial.dispatches and "Initialized" in initial.rejected[0]
+    scheduler.post_events(CUTOFF, MARK)
     assert scheduler.step_frame().dispatches[0].manual_action == ControlAction.MARK_AS_READY
     scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 1))
     assert scheduler.step_frame().next_at == opening

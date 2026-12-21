@@ -86,3 +86,51 @@ def test_correct_snapshot_after_market_close():
     assert scheduler.executions[initial_id].outcome == TaskState.CANCELLED
     assert scheduler.tasks[publication].state == TaskState.SUCCESS
     assert scheduler.get_next_time() is None
+
+
+def test_publish_snapshot_from_expedited_retry():
+    """Publish only after the third price import succeeds on a reconnected worker.
+
+    :returns: None.
+    :raises AssertionError: Early release changes the retry identity or publication evidence.
+    """
+    scheduler = StepScheduler()
+    worker = WorkerSnapshot("quotes", 1)
+    feed = TaskSpec(EXCHANGE, retries=2, retry_delay=5 * MINUTE)
+    report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
+    mark = TaskControl(EXCHANGE, ControlAction.MARK_AS_READY)
+    opening = send_events(scheduler, OPEN_TIME, worker, feed, report)
+    first = opening.dispatches[0].execution_id
+    task = scheduler.tasks[EXCHANGE]
+    send_events(scheduler, OPEN_TIME, ExecutionStarted(first), ExecutionFinished(first, 1))
+    second = task.active_id
+    early = send_events(scheduler, OPEN_TIME + MINUTE, mark)
+    assert early.dispatches[0].execution_id == second
+    send_events(scheduler, early.at, ExecutionStarted(second), ExecutionFinished(second, 2))
+    third = task.active_id
+    assert task.state == TaskState.WAIT_TIME and task.retries_used == 2
+    assert scheduler.executions[third].manual_action is None
+    queued = send_events(
+        scheduler, early.at + MINUTE, WorkerSnapshot("quotes", 1, online=False), mark
+    )
+    assert not queued.dispatches and task.state == TaskState.READY
+    assert scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_DEPENDENCY
+    assert not scheduler.advance_clock(OPEN_TIME + 7 * MINUTE)
+    resumed = send_events(scheduler, scheduler.now, worker)
+    assert list_dispatches(resumed) == [EXCHANGE]
+    assert resumed.dispatches[0].execution_id == third
+    release = send_events(
+        scheduler, scheduler.now, ExecutionStarted(third), ExecutionFinished(third, 0)
+    )
+    assert task.attempts == [first, second, third] and task.result_id == third
+    assert list_dispatches(release) == [SNAPSHOT]
+    snapshot = release.dispatches[0]
+    assert snapshot.inputs[0].execution_id == third
+    send_events(
+        scheduler,
+        scheduler.now,
+        ExecutionStarted(snapshot.execution_id),
+        ExecutionFinished(snapshot.execution_id, 0),
+    )
+    assert scheduler.tasks[SNAPSHOT].state == TaskState.SUCCESS
+    assert scheduler.get_next_time() is None

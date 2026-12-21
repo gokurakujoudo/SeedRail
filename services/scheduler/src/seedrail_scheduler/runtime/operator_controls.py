@@ -17,9 +17,9 @@ STOP_ACTIONS = {
 def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     """Apply a manual start or a confirmed stop to one logical task.
 
-    Mark as Ready promotes the existing waiting attempt. Only Force Rerun
-    allocates another execution. Both bypass the start window and dependency
-    tree once. Worker matching and timeouts still apply.
+    Mark as Ready promotes any attempt waiting for time or dependencies,
+    including an automatic retry. Only Force Rerun allocates another execution.
+    Both bypass the start window and dependency tree for one attempt.
 
     :param runtime: Scheduler processing the current frame.
     :param event: Requested action and target instance.
@@ -53,14 +53,10 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
                 f"{message} No waiting execution remains. Use Force Rerun for a completed run."
             )
             return
-        if active.attempt != 1 or task.phase not in (
-            TaskState.INITIALIZED,
-            TaskState.WAIT_TIME,
-            TaskState.WAIT_DEPENDENCY,
-        ):
+        if active.state not in (TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY):
             rejected.append(
-                f"{message} Only the first waiting execution can be marked ready. "
-                f"Current execution={active.execution_id}."
+                f"{message} Mark as Ready requires WaitTime or WaitDependency. "
+                f"Current execution={active.execution_id}, state={active.state}."
             )
             return
     else:
