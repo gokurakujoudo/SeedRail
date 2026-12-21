@@ -4,7 +4,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
-from .task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState, normalize_instant
+from .task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
+from .worker_events import DispatchExpired as DispatchExpired
+from .worker_events import ExecutionAccepted as ExecutionAccepted
+from .worker_events import ExecutionFinished as ExecutionFinished
+from .worker_events import ExecutionStarted as ExecutionStarted
+from .worker_events import WorkerSnapshot as WorkerSnapshot
 
 
 class DependencyVerdict(StrEnum):
@@ -17,7 +22,13 @@ class DependencyVerdict(StrEnum):
 
 @dataclass(frozen=True)
 class DependencyEvidence:
-    """Capture the upstream attempt and state observed during evaluation."""
+    """Capture the upstream attempt and state observed during evaluation.
+
+    :param key: Upstream task evaluated for this condition.
+    :param execution_id: Execution supporting its result, if any.
+    :param state: Observed upstream state, absent before registration.
+    :param required: Requested terminal state or the default success rule.
+    """
 
     key: InstanceKey
     execution_id: int | None
@@ -27,7 +38,13 @@ class DependencyEvidence:
 
 @dataclass(frozen=True)
 class DependencyDecision:
-    """Explain a verdict and identify the attempts that support it."""
+    """Explain a verdict and identify the attempts that support it.
+
+    :param verdict: Whether this condition permits dispatch.
+    :param evidence: Observed inputs supporting the decision.
+    :param settled: Whether every nested leaf is terminal.
+    :param reason: Explanation for the operator.
+    """
 
     verdict: DependencyVerdict
     evidence: tuple[DependencyEvidence, ...] = ()
@@ -37,7 +54,24 @@ class DependencyDecision:
 
 @dataclass(frozen=True)
 class TaskExecution:
-    """Preserve one attempt and the evidence used at dispatch."""
+    """Preserve one attempt and the evidence used at dispatch.
+
+    :param execution_id: Unique identifier assigned when the attempt is queued.
+    :param key: Logical task that owns the attempt.
+    :param attempt: One-based number within the task history.
+    :param worker: Worker that reserved a slot, if dispatched.
+    :param dispatched_at: Time the scheduler reserved the slot.
+    :param inputs: Dependency evidence frozen at dispatch.
+    :param queued_at: Time the scheduler created this attempt.
+    :param manual_action: Operator override applied to this attempt.
+    :param accepted_at: Receipt time reported by the worker.
+    :param started_at: Actual start time, if known.
+    :param finished_at: Time the scheduler closed this attempt.
+    :param outcome: Terminal result of this attempt alone.
+    :param exit_code: Original process status, if available.
+    :param error: Failure description for infrastructure errors.
+    :param state: Current phase or the attempt's own terminal outcome.
+    """
 
     execution_id: int
     key: InstanceKey
@@ -66,7 +100,11 @@ class TaskExecution:
 
 @dataclass(frozen=True)
 class TaskResult:
-    """Record the best outcome and its execution ID when available."""
+    """Record the best outcome and its execution ID when available.
+
+    :param state: Selected result for dependency checks.
+    :param execution_id: Supporting execution ID, absent for an operator withdrawal.
+    """
 
     state: TaskState
     execution_id: int | None
@@ -74,16 +112,32 @@ class TaskResult:
     def get_priority(self) -> int:
         """Rank a completed result for the same logical task.
 
-        :returns: Two for success, one for cancellation or a skip, and zero otherwise.
+        :returns: Two for success, one for an operator decision and zero otherwise.
         """
-        return {TaskState.SUCCESS: 2, TaskState.CANCELLED: 1, TaskState.SKIPPED: 1}.get(
-            self.state, 0
-        )
+        return {
+            TaskState.SUCCESS: 2,
+            TaskState.CANCELLED: 1,
+            TaskState.SKIPPED: 1,
+            TaskState.ABOLISHED: 1,
+        }.get(self.state, 0)
 
 
 @dataclass
 class TaskInstance:
-    """Keep the best completed result separate from the current scheduling phase."""
+    """Keep the best completed result separate from the current scheduling phase.
+
+    :param spec: Resolved definition for this business task.
+    :param state: State visible to downstream tasks.
+    :param decision: Most recent dependency verdict, if evaluated.
+    :param retry_at: Earliest time an automatic retry may start.
+    :param retries_used: Retries consumed since seed or the last forced run.
+    :param active_id: Only open execution, if any.
+    :param result_id: Execution supporting the visible result, if any.
+    :param attempts: Execution IDs in creation order.
+    :param abolished_through: Last attempt number covered by a withdrawal, initially zero.
+    :param phase: Scheduling phase of the most recent attempt or withdrawal.
+    :param best_result: Highest-ranked valid result, even while hidden by a new attempt.
+    """
 
     spec: TaskSpec
     state: TaskState = TaskState.INITIALIZED
@@ -92,7 +146,8 @@ class TaskInstance:
     retries_used: int = 0
     active_id: int | None = None
     result_id: int | None = None
-    attempts: list[int] = field(default_factory=list)
+    attempts: list[int] = field(default_factory=list[int])
+    abolished_through: int = field(init=False, default=0)
     phase: TaskState = field(init=False)
     best_result: TaskResult | None = field(init=False, default=None)
 
@@ -110,6 +165,8 @@ class TaskInstance:
 
         Waiting and active work mask all previous outcomes. A terminal phase
         publishes the highest-ranked result, taking the latest on a tie.
+        Abolishing a success withdraws all successes through the current
+        attempt number. The operator decision competes with future outcomes.
 
         :param phase: Scheduling progress, including any delay before a retry.
         :param completed: Attempt closed by this event, if any.
@@ -124,9 +181,13 @@ class TaskInstance:
                 f"Expected a terminal result for this task, received {completed.outcome} "
                 f"for {completed.key}."
             )
+        if phase == TaskState.ABOLISHED:
+            self.abolished_through = len(self.attempts)
+            self.best_result = None
         self.phase = phase
         outcome = completed.outcome if completed else phase
         if outcome in TERMINAL_STATES:
+            assert outcome is not None
             candidate = TaskResult(outcome, completed.execution_id if completed else None)
             if (
                 self.best_result is None
@@ -135,87 +196,9 @@ class TaskInstance:
                 self.best_result = candidate
         self.state, self.result_id = phase, None
         if phase in TERMINAL_STATES:
+            assert self.best_result is not None
             self.state = self.best_result.state
             self.result_id = self.best_result.execution_id
-
-
-@dataclass(frozen=True)
-class WorkerSnapshot:
-    """Advertise routing tags, available service and total worker capacity."""
-
-    name: str
-    capacity: int
-    tags: frozenset[str] = frozenset()
-    online: bool = True
-
-    def __post_init__(self):
-        """Validate the worker and copy its routing tags.
-
-        :returns: None.
-        :raises ValueError: The name is empty or capacity is negative.
-        """
-        if not self.name or self.capacity < 0:
-            raise ValueError(
-                f"Provide a worker name and a nonnegative capacity. "
-                f"Received name={self.name!r}, capacity={self.capacity}."
-            )
-        object.__setattr__(self, "tags", frozenset(self.tags))
-
-
-@dataclass(frozen=True)
-class ExecutionAccepted:
-    """Confirm receipt without claiming that a process has started."""
-
-    execution_id: int
-
-
-@dataclass(frozen=True)
-class ExecutionStarted:
-    """Report a process start, optionally with the actual start time."""
-
-    execution_id: int
-    actual_start: datetime | None = None
-
-    def __post_init__(self):
-        """Normalize the worker's actual start time when the report arrives late.
-
-        :returns: None.
-        :raises ValueError: The reported start time lacks a UTC offset.
-        """
-        if self.actual_start is not None:
-            object.__setattr__(
-                self,
-                "actual_start",
-                normalize_instant(self.actual_start, f"the start of execution {self.execution_id}"),
-            )
-
-
-@dataclass(frozen=True)
-class DispatchExpired:
-    """Confirm that the command never started before its deadline."""
-
-    execution_id: int
-
-
-@dataclass(frozen=True)
-class ExecutionFinished:
-    """Report a process exit code or an execution error."""
-
-    execution_id: int
-    exit_code: int | None = None
-    error: str | None = None
-
-    def __post_init__(self):
-        """Check that the worker supplied exactly one kind of result.
-
-        :returns: None.
-        :raises ValueError: The worker supplied both result fields or neither.
-        """
-        if (self.exit_code is None) == (self.error is None):
-            raise ValueError(
-                f"Report either an exit code or an error for execution {self.execution_id}. "
-                f"Received exit_code={self.exit_code!r}, error={self.error!r}."
-            )
 
 
 class ControlAction(StrEnum):
@@ -230,7 +213,11 @@ class ControlAction(StrEnum):
 
 @dataclass(frozen=True)
 class TaskControl:
-    """Target a logical task as it stands after worker reports in the same frame."""
+    """Target a logical task as it stands after worker reports in the same frame.
+
+    :param key: Logical instance selected by the operator.
+    :param action: Action to apply after worker reports.
+    """
 
     key: InstanceKey
     action: ControlAction

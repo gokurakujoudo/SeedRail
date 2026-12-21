@@ -51,7 +51,13 @@ TERMINAL_STATES = frozenset(
 
 @dataclass(frozen=True, order=True, init=False)
 class InstanceKey:
-    """Identify a task by group, task, business date and business dimensions."""
+    """Identify a task by group, task, business date and business dimensions.
+
+    :param task_group_id: Originating task group.
+    :param task_id: Task within its group.
+    :param as_of_date: Business date.
+    :param locator: Sorted dimensions that identify the partition.
+    """
 
     task_group_id: str
     task_id: str
@@ -96,12 +102,16 @@ class DependencyRule(StrEnum):
 
 @dataclass(frozen=True)
 class TaskDependency:
-    """Require a particular upstream result or accept success and skips by default."""
+    """Require a particular upstream result or accept success and skips by default.
+
+    :param target: Upstream logical key.
+    :param required: Exact terminal state or the default success rule.
+    """
 
     target: InstanceKey
     required: TaskState | None = None  # By default, a skipped task also satisfies the dependency.
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Check the terminal state requested for this upstream task.
 
         :returns: None.
@@ -115,20 +125,25 @@ class TaskDependency:
 
 @dataclass(frozen=True)
 class DependencyGroup:
-    """Combine nested conditions with a single counting rule."""
+    """Combine nested conditions with a single counting rule.
+
+    :param rule: Condition used to combine the children.
+    :param children: Ordered child conditions.
+    :param n: Threshold for a counting rule.
+    """
 
     rule: DependencyRule
     children: tuple[TaskDependency | DependencyGroup, ...]
     n: int | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze the candidates and check the threshold against their count.
 
         :returns: None.
         :raises ValueError: The rule, candidate count or threshold is invalid.
         """
         object.__setattr__(self, "children", tuple(self.children))
-        if not self.children or not isinstance(self.rule, DependencyRule):
+        if not self.children or type(self.rule) is not DependencyRule:
             raise ValueError(
                 f"Choose a dependency rule and at least one candidate. "
                 f"Received rule={self.rule!r}, candidates={len(self.children)}."
@@ -146,7 +161,20 @@ class DependencyGroup:
 
 @dataclass(frozen=True)
 class TaskSpec:
-    """Hold the resolved schedule, command and retry policy for one task."""
+    """Hold the resolved schedule, command and retry policy for one task.
+
+    :param key: Business instance to register.
+    :param depends: Dependency tree, if any.
+    :param not_before: First permitted start instant.
+    :param deadline: Last permitted start instant.
+    :param priority: Dispatch precedence, highest first.
+    :param tags: Worker labels required by this task.
+    :param retries: Automatic retries allowed per run.
+    :param retry_delay: Minimum wait before a retry.
+    :param timeout: Maximum duration from actual start.
+    :param argv: Resolved command and arguments.
+    :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
+    """
 
     key: InstanceKey
     depends: TaskDependency | DependencyGroup | None = None
@@ -158,16 +186,29 @@ class TaskSpec:
     retry_delay: timedelta = timedelta()
     timeout: timedelta | None = None
     argv: tuple[str, ...] = ()
+    expected_exit_codes: list[int] | tuple[int, ...] | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze mutable inputs and normalize both inclusive time bounds to UTC.
+
+        Omitted and empty policies accept any normal exit. Store a sorted
+        tuple so order and duplicates cannot cause conflicting seeds.
 
         :returns: None.
         :raises ValueError: A timestamp lacks an offset, the window is reversed,
-            the retry policy is negative or the timeout is nonpositive.
+            the retry policy is negative, the timeout is nonpositive or the
+            exit policy contains values other than integers.
         """
         object.__setattr__(self, "tags", frozenset(self.tags))
         object.__setattr__(self, "argv", tuple(self.argv))
+        codes = self.expected_exit_codes
+        if codes is not None:
+            if type(codes) not in (list, tuple) or any(type(code) is not int for code in codes):
+                raise ValueError(
+                    f"Cannot schedule {self.key}. Set expected_exit_codes to a list of "
+                    f"integers or None. Received {codes!r}."
+                )
+            object.__setattr__(self, "expected_exit_codes", tuple(sorted(set(codes))) or None)
         for name in ("not_before", "deadline"):
             if (value := getattr(self, name)) is not None:
                 object.__setattr__(self, name, normalize_instant(value, f"{name} on {self.key}"))

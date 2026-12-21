@@ -31,7 +31,7 @@ def iterate_targets(expr: TaskDependency | DependencyGroup | None) -> Iterator[I
 class InstanceGraph:
     """Index registered tasks and unresolved edges in stable topological order."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Create empty task indexes.
 
         :returns: None.
@@ -52,7 +52,7 @@ class InstanceGraph:
         :returns: Keys added by this batch.
         :raises ValueError: Definitions conflict or the combined graph has a cycle.
         """
-        pending = {}
+        pending: dict[InstanceKey, TaskInstance] = {}
         for spec in specs:
             previous = self.tasks.get(spec.key) or pending.get(spec.key)
             if previous is None:
@@ -66,7 +66,7 @@ class InstanceGraph:
 
         edges = {k: frozenset(iterate_targets(t.spec.depends)) for k, t in pending.items()}
         combined = self.upstream | edges
-        sorter = TopologicalSorter()
+        sorter: TopologicalSorter[InstanceKey] = TopologicalSorter()
         for key in sorted(combined):
             sorter.add(key, *sorted(combined[key]))
         try:

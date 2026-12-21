@@ -96,7 +96,7 @@ def test_publish_snapshot_from_expedited_retry():
     """
     scheduler = StepScheduler()
     worker = WorkerSnapshot("quotes", 1)
-    feed = TaskSpec(EXCHANGE, retries=2, retry_delay=5 * MINUTE)
+    feed = TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=2, retry_delay=5 * MINUTE)
     report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
     mark = TaskControl(EXCHANGE, ControlAction.MARK_AS_READY)
     opening = send_events(scheduler, OPEN_TIME, worker, feed, report)
@@ -143,7 +143,7 @@ def test_renew_retries_for_each_price_correction():
     :raises AssertionError: A retry disappears, starts early or publishes unconfirmed prices.
     """
     scheduler = StepScheduler()
-    feed = TaskSpec(EXCHANGE, retries=2, retry_delay=MINUTE)
+    feed = TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=2, retry_delay=MINUTE)
     report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
     frame = send_events(scheduler, OPEN_TIME, WorkerSnapshot("quotes", 1), feed, report)
     task = scheduler.tasks[EXCHANGE]

@@ -113,7 +113,7 @@ def test_wait_after_retry_exhaustion(recover):
         OPEN_TIME,
         LOCAL_WORKER,
         report,
-        TaskSpec(upstream, retries=1, retry_delay=5 * MINUTE),
+        TaskSpec(upstream, expected_exit_codes=[0], retries=1, retry_delay=5 * MINUTE),
     )
     first_id = scheduler.tasks[upstream].active_id
     snapshot_id = scheduler.tasks[SNAPSHOT].active_id

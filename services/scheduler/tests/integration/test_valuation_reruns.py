@@ -28,7 +28,10 @@ def test_publish_prices_after_refresh():
     """
     scheduler = StepScheduler()
     send_events(
-        scheduler, OPEN_TIME, LOCAL_WORKER, TaskSpec(EXCHANGE, retries=1, retry_delay=MINUTE)
+        scheduler,
+        OPEN_TIME,
+        LOCAL_WORKER,
+        TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=1, retry_delay=MINUTE),
     )
     feed = scheduler.tasks[EXCHANGE]
     send_events(scheduler, OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))

@@ -32,7 +32,7 @@ def build_feed_timeline():
     leaves = (TaskDependency(EXCHANGE), TaskDependency(VENDOR))
     return (
         TaskSpec(EXCHANGE),
-        TaskSpec(VENDOR),
+        TaskSpec(VENDOR, expected_exit_codes=[0]),
         TaskSpec(SNAPSHOT, DependencyGroup(DependencyRule.ANY, leaves)),
         TaskSpec(ALERT, DependencyGroup(DependencyRule.EXACTLY_N, leaves, 1)),
     )

@@ -84,3 +84,30 @@ def test_invalid_settlement_policy():
         TaskSpec(BALANCE, retry_delay=-MINUTE)
     with pytest.raises(ValueError, match="roll_balance.*0:00:00"):
         TaskSpec(BALANCE, timeout=timedelta())
+
+
+@pytest.mark.parametrize("codes", [0, "0", [True], [0, 1.5], ["1"], [None], {0}])
+def test_reject_invalid_exit_codes(codes):
+    """Reject ambiguous exit policies for the overnight reconciliation.
+
+    :param codes: Invalid policy supplied by the configuration layer.
+    :returns: None.
+    :raises AssertionError: A malformed policy passes or the ledger context is missing.
+    """
+    with pytest.raises(ValueError, match="roll_balance.*expected_exit_codes"):
+        TaskSpec(BALANCE, expected_exit_codes=codes)
+
+
+def test_freeze_exit_codes():
+    """Keep the import policy fixed when a caller edits the source list.
+
+    :returns: None.
+    :raises AssertionError: A changed input alters the registered policy.
+    """
+    codes = [2, 0, 2]
+    spec = TaskSpec(BALANCE, expected_exit_codes=codes)
+    codes.clear()
+    assert spec.expected_exit_codes == (0, 2)
+    assert spec == TaskSpec(BALANCE, expected_exit_codes=[0, 2])
+    assert TaskSpec(BALANCE).expected_exit_codes is None
+    assert TaskSpec(BALANCE, expected_exit_codes=[]) == TaskSpec(BALANCE)

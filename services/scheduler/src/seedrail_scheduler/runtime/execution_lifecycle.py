@@ -7,10 +7,6 @@ from datetime import datetime, timedelta
 
 from seedrail_scheduler.dependencies.instance_graph import InstanceGraph
 from seedrail_scheduler.domain.execution_records import (
-    DispatchExpired,
-    ExecutionAccepted,
-    ExecutionFinished,
-    ExecutionStarted,
     SchedulerEvent,
     TaskExecution,
     TaskInstance,
@@ -28,7 +24,7 @@ from seedrail_scheduler.domain.task_definitions import (
 class ExecutionLifecycle:
     """Track execution history, task transitions and worker reservations."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Create an empty runtime with no scheduled work or reserved capacity.
 
         :returns: None.
@@ -43,7 +39,7 @@ class ExecutionLifecycle:
         self._times: list[datetime] = []
         self._events: dict[datetime, list[SchedulerEvent | TaskWakeup]] = {}
         self.now: datetime | None = None
-        self._frame: SchedulerFrame
+        self.current_frame: SchedulerFrame
 
     def post_events(self, at: datetime, *events: SchedulerEvent) -> None:
         """Group pending events by delivery time.
@@ -59,9 +55,9 @@ class ExecutionLifecycle:
                 f"Cannot post events at {at}. The scheduler has already reached {self.now}."
             )
         for event in events:
-            self._queue_event(at, event)
+            self.queue_event(at, event)
 
-    def _queue_event(self, at: datetime, event: SchedulerEvent | TaskWakeup) -> None:
+    def queue_event(self, at: datetime, event: SchedulerEvent | TaskWakeup) -> None:
         """Append an event without duplicating its entry in the time heap.
 
         :param at: Normalized UTC event time.
@@ -115,20 +111,20 @@ class ExecutionLifecycle:
         """
         spec = task.spec
         self._dirty.add(spec.key)
-        if not task.retry_at and spec.not_before and spec.not_before > self.now:
-            self._queue_event(spec.not_before, TaskWakeup(spec.key, "not_before"))
+        if not task.retry_at and spec.not_before and spec.not_before > self.current_frame.at:
+            self.queue_event(spec.not_before, TaskWakeup(spec.key, "not_before"))
         # Wake just after the inclusive deadline.
         if (
             spec.deadline
-            and spec.deadline >= self.now
+            and spec.deadline >= self.current_frame.at
             and spec.deadline.replace(tzinfo=None) < datetime.max
         ):
-            self._queue_event(
+            self.queue_event(
                 spec.deadline + timedelta.resolution,
                 TaskWakeup(spec.key, "deadline", attempt=len(task.attempts)),
             )
 
-    def _change_state(
+    def change_state(
         self,
         task: TaskInstance,
         phase: TaskState,
@@ -155,7 +151,7 @@ class ExecutionLifecycle:
                     f"The latest outcome was {phase}. The best result remains {task.state} "
                     f"for {key}."
                 )
-            self._frame.changes.append(StateChange(key, before, task.state, reason))
+            self.current_frame.changes.append(StateChange(key, before, task.state, reason))
         if phase == TaskState.READY:
             self._ready.add(key)
         else:
@@ -175,76 +171,15 @@ class ExecutionLifecycle:
                 f"Cannot queue {task.spec.key}. Stop execution {task.active_id} first."
             )
         eid = len(self.executions) + 1
-        execution = TaskExecution(eid, task.spec.key, len(task.attempts) + 1, queued_at=self.now)
+        execution = TaskExecution(
+            eid, task.spec.key, len(task.attempts) + 1, queued_at=self.current_frame.at
+        )
         self.executions[eid] = execution
         task.attempts.append(eid)
         task.active_id = eid
         return execution
 
-    def _record_feedback(
-        self, event: ExecutionAccepted | ExecutionStarted | ExecutionFinished | DispatchExpired
-    ) -> None:
-        """Update the active attempt, ignoring repeated and superseded reports.
-
-        :param event: Worker report for an execution ID.
-        :returns: None. Inconsistent reports appear in the frame diagnostics.
-        """
-        eid = event.execution_id
-        execution = self.executions.get(eid)
-        if execution is None:
-            self._frame.rejected.append(
-                f"Cannot apply {type(event).__name__}. Execution {eid} is unknown."
-            )
-            return
-        task = self.tasks[execution.key]
-        if task.active_id != eid:
-            return  # Ignore duplicate reports for a closed attempt.
-        if execution.dispatched_at is None:
-            self._frame.rejected.append(
-                f"Cannot apply {type(event).__name__} to execution {eid} before dispatch."
-            )
-            return
-        deadline = None if execution.manual_action else task.spec.deadline
-        if isinstance(event, ExecutionAccepted):
-            if not execution.accepted_at and not execution.started_at:
-                self.executions[eid] = replace(execution, accepted_at=self.now)
-        elif isinstance(event, ExecutionStarted):
-            if execution.started_at:
-                return
-            start = event.actual_start or self.now
-            if not execution.dispatched_at <= start <= self.now:
-                self._frame.rejected.append(
-                    f"Execution {eid} reported a start at {start}. Expected a time between {execution.dispatched_at} and {self.now}."
-                )
-                return
-            self.executions[eid] = replace(execution, started_at=start)
-            if deadline and start > deadline:
-                self._frame.reconcile.append(eid)
-                self._frame.warnings.append(
-                    f"Execution {eid} started at {start}, after its deadline of {deadline}. Check the worker clock."
-                )
-            self._change_state(task, TaskState.RUNNING, f"Execution {eid} started at {start}.")
-            if task.spec.timeout:
-                end = start + task.spec.timeout
-                self._queue_event(max(self.now, end), TaskWakeup(task.spec.key, "timeout", eid))
-        elif isinstance(event, DispatchExpired):
-            if execution.started_at or not deadline or self.now <= deadline:
-                self._frame.rejected.append(
-                    f"Cannot expire execution {eid} at {self.now}. Deadline={deadline}, started_at={execution.started_at}."
-                )
-                return
-            self._finish_execution(task, TaskState.OVERDUE)
-        elif event.error is not None:
-            self._finish_execution(task, TaskState.ERROR, error=event.error)
-        elif not execution.started_at:
-            self._frame.rejected.append(
-                f"Cannot record exit code {event.exit_code} for execution {eid} before the worker confirms a start."
-            )
-        else:
-            outcome = TaskState.SUCCESS if event.exit_code == 0 else TaskState.FAILURE
-            self._finish_execution(task, outcome, exit_code=event.exit_code)
-
-    def _finish_execution(
+    def finish_execution(
         self,
         task: TaskInstance,
         outcome: TaskState,
@@ -261,11 +196,16 @@ class ExecutionLifecycle:
         :returns: None. Each closed execution contributes to the aggregate result.
         """
         eid = task.active_id
+        assert eid is not None
         execution = self.executions[eid]
         completed = self.executions[eid] = replace(
-            execution, finished_at=self.now, outcome=outcome, exit_code=exit_code, error=error
+            execution,
+            finished_at=self.current_frame.at,
+            outcome=outcome,
+            exit_code=exit_code,
+            error=error,
         )
-        self._frame.completed.append(completed)
+        self.current_frame.completed.append(completed)
         if execution.worker is not None:
             self._slots[execution.worker].remove(eid)
         task.retry_at = None
@@ -274,15 +214,17 @@ class ExecutionLifecycle:
         if outcome in (TaskState.FAILURE, TaskState.ERROR) and task.retries_used < spec.retries:
             self.queue_execution(task)
             task.retries_used += 1
-            task.retry_at = max(self.now + spec.retry_delay, spec.not_before or self.now)
-            self._change_state(
+            task.retry_at = max(
+                self.current_frame.at + spec.retry_delay, spec.not_before or self.current_frame.at
+            )
+            self.change_state(
                 task,
                 TaskState.WAIT_TIME,
                 f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}.",
                 completed,
             )
-            if task.retry_at > self.now:
-                self._queue_event(task.retry_at, TaskWakeup(spec.key, "retry_at"))
+            if task.retry_at > self.current_frame.at:
+                self.queue_event(task.retry_at, TaskWakeup(spec.key, "retry_at"))
             self._activate_task(task)
             return
-        self._change_state(task, outcome, error or outcome.value, completed)
+        self.change_state(task, outcome, error or outcome.value, completed)

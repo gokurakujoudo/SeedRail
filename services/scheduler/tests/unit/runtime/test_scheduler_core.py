@@ -82,7 +82,7 @@ def test_incremental_matches_full_scan(seed):
         if parents:
             threshold = n if rule in (DependencyRule.EXACTLY_N, DependencyRule.AT_LEAST_N) else None
             expr = DependencyGroup(rule, tuple(map(TaskDependency, parents)), threshold)
-        specs.append(TaskSpec(k, expr))
+        specs.append(TaskSpec(k, expr, expected_exit_codes=[0]))
     rng.shuffle(specs)
     scheduler = StepScheduler()
     scheduler.post_events(OPEN_TIME, WorkerSnapshot("sim", len(keys)), *specs)
@@ -141,8 +141,9 @@ def test_nested_any_stays_waiting_then_recovers_with_no_polling():
     a, b, x, y = map(make_settlement_key, range(4))
     scheduler = StepScheduler()
     expr = DependencyGroup(DependencyRule.ANY, (TaskDependency(a), TaskDependency(b)))
+    upstream = TaskSpec(a, expected_exit_codes=[0])
     scheduler.post_events(
-        OPEN_TIME, LOCAL_WORKER, TaskSpec(a), TaskSpec(x, expr), TaskSpec(y, TaskDependency(a))
+        OPEN_TIME, LOCAL_WORKER, upstream, TaskSpec(x, expr), TaskSpec(y, TaskDependency(a))
     )
     scheduler.step_frame()
     scheduler.post_events(OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 1))
@@ -277,7 +278,8 @@ def test_cancel_settlement_during_retry_creation(cancel_first):
     """
     scheduler = StepScheduler()
     key = make_settlement_key("bank")
-    scheduler.post_events(OPEN_TIME, LOCAL_WORKER, TaskSpec(key, retries=1, retry_delay=DAY))
+    ledger = TaskSpec(key, expected_exit_codes=[0], retries=1, retry_delay=DAY)
+    scheduler.post_events(OPEN_TIME, LOCAL_WORKER, ledger)
     scheduler.step_frame()
     scheduler.post_events(OPEN_TIME, ExecutionStarted(1))
     scheduler.step_frame()

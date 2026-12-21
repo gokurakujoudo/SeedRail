@@ -35,7 +35,7 @@ def evaluate_dependencies(
     if isinstance(expr, TaskDependency):
         task = tasks.get(expr.target)
         state = task.state if task else None
-        evidence = (
+        evidence: tuple[DependencyEvidence, ...] = (
             DependencyEvidence(expr.target, task.result_id if task else None, state, expr.required),
         )
         if state not in TERMINAL_STATES:

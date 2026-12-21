@@ -6,6 +6,7 @@ from datetime import datetime
 
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
 from seedrail_scheduler.domain.execution_records import (
+    DependencyEvidence,
     DependencyVerdict,
     DispatchExpired,
     ExecutionAccepted,
@@ -19,6 +20,7 @@ from seedrail_scheduler.domain.execution_records import (
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, TaskWakeup
 from seedrail_scheduler.domain.task_definitions import (
     TERMINAL_STATES,
+    InstanceKey,
     TaskSpec,
     TaskState,
     normalize_instant,
@@ -26,6 +28,7 @@ from seedrail_scheduler.domain.task_definitions import (
 
 from .execution_lifecycle import ExecutionLifecycle
 from .operator_controls import apply_control
+from .worker_feedback import record_feedback
 
 
 class StepScheduler(ExecutionLifecycle):
@@ -41,7 +44,7 @@ class StepScheduler(ExecutionLifecycle):
         at = normalize_instant(at, "the target scheduler time")
         if self.now and at < self.now:
             raise ValueError(f"Cannot move the clock back to {at}. The current time is {self.now}.")
-        frames = []
+        frames: list[SchedulerFrame] = []
         while (next_at := self.get_next_time()) is not None and next_at <= at:
             frames.append(self.step_frame())
         self.now = at
@@ -52,7 +55,7 @@ class StepScheduler(ExecutionLifecycle):
 
         :returns: Ordered frames, excluding intervals with no activity.
         """
-        frames = []
+        frames: list[SchedulerFrame] = []
         while self.get_next_time() is not None:
             frames.append(self.step_frame())
         return frames
@@ -71,12 +74,12 @@ class StepScheduler(ExecutionLifecycle):
         at = heapq.heappop(self._times)
         events = [e for e in self._events.pop(at) if self._check_event_liveness(e, at)]
         self.now = at
-        frame = self._frame = SchedulerFrame(at, tuple(events))
+        frame = self.current_frame = SchedulerFrame(at, tuple(events))
         try:
             added = self.graph.register_instances(e for e in events if isinstance(e, TaskSpec))
         except ValueError as exc:
             frame.rejected.append(str(exc))
-            added = set()
+            added = set[InstanceKey]()
         for key in sorted(added):
             self.queue_execution(self.tasks[key])
             self._activate_task(self.tasks[key])
@@ -117,25 +120,28 @@ class StepScheduler(ExecutionLifecycle):
             case TaskWakeup(key, "timeout", eid):
                 task = self.tasks[key]
                 if task.active_id == eid:
-                    self._finish_execution(
+                    self.finish_execution(
                         task,
                         TaskState.ERROR,
                         error=f"Execution {eid} timed out after {task.spec.timeout}.",
                     )
             case TaskWakeup(key, "deadline") if self.tasks[key].active_id is not None:
                 task = self.tasks[key]
+                assert task.active_id is not None
                 execution = self.executions[task.active_id]
                 if not execution.manual_action and task.phase != TaskState.RUNNING:
                     if execution.dispatched_at is None:
                         self._dirty.add(key)
                     else:
-                        self._frame.reconcile.append(task.active_id)
+                        self.current_frame.reconcile.append(task.active_id)
             case TaskWakeup(key):
                 self._dirty.add(key)
             case TaskControl():
                 apply_control(self, event)
             case _:
-                self._record_feedback(event)
+                # Registration consumed every TaskSpec before this event pass.
+                assert not isinstance(event, TaskSpec)
+                record_feedback(self, event)
 
     def _evaluate_task(self, task: TaskInstance) -> None:
         """Check the start window before evaluating dependency conditions.
@@ -145,16 +151,17 @@ class StepScheduler(ExecutionLifecycle):
         """
         if task.phase in TERMINAL_STATES:
             return
+        assert task.active_id is not None
         pending = self.executions[task.active_id]
         if pending.manual_action or pending.dispatched_at:
             return
         spec = task.spec
-        if spec.deadline and self.now > spec.deadline:
-            self._finish_execution(task, TaskState.OVERDUE)
+        if spec.deadline and self.current_frame.at > spec.deadline:
+            self.finish_execution(task, TaskState.OVERDUE)
             return
         earliest = task.retry_at or spec.not_before
-        if earliest and self.now < earliest:
-            self._change_state(
+        if earliest and self.current_frame.at < earliest:
+            self.change_state(
                 task,
                 TaskState.WAIT_TIME,
                 f"Retry at {earliest}." if task.retry_at else f"Wait until {earliest}.",
@@ -162,11 +169,11 @@ class StepScheduler(ExecutionLifecycle):
             return
         task.retry_at = None
         decision = evaluate_dependencies(spec.depends, self.tasks)
-        task.decision = self._frame.evaluations[spec.key] = decision
+        task.decision = self.current_frame.evaluations[spec.key] = decision
         if decision.verdict == DependencyVerdict.SATISFIED:
-            self._change_state(task, TaskState.READY, decision.verdict)
+            self.change_state(task, TaskState.READY, decision.verdict)
         else:
-            self._change_state(task, TaskState.WAIT_DEPENDENCY, decision.verdict)
+            self.change_state(task, TaskState.WAIT_DEPENDENCY, decision.verdict)
 
     def _dispatch_tasks(self) -> None:
         """Reserve compatible worker slots by descending priority and task key.
@@ -185,18 +192,23 @@ class StepScheduler(ExecutionLifecycle):
             name = next((n for n in available if task.spec.tags <= self.workers[n].tags), None)
             if name is None:
                 continue
+            assert task.active_id is not None
             pending = self.executions[task.active_id]
             eid = pending.execution_id
+            inputs: tuple[DependencyEvidence, ...] = ()
+            if not pending.manual_action:
+                assert task.decision is not None
+                inputs = task.decision.evidence
             execution = replace(
                 pending,
                 worker=name,
-                dispatched_at=self.now,
-                inputs=() if pending.manual_action else task.decision.evidence,
+                dispatched_at=self.current_frame.at,
+                inputs=inputs,
             )
             self.executions[eid] = execution
             self._ready.remove(key)
             self._slots[name].add(eid)
-            self._frame.dispatches.append(execution)
+            self.current_frame.dispatches.append(execution)
             if len(self._slots[name]) >= self.workers[name].capacity:
                 available.remove(name)
                 if not available:

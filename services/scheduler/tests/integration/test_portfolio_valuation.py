@@ -55,9 +55,11 @@ def test_publish_fund_valuation(recover):
         WorkerSnapshot("books", 1, {"positions", "nav"}),
         TaskSpec(publication, TaskDependency(valuation), tags={"nav"}),
         TaskSpec(valuation, inputs, tags={"nav"}, deadline=cutoff),
-        TaskSpec(holdings, tags={"positions"}, retries=1, retry_delay=5 * MINUTE),
+        TaskSpec(
+            holdings, expected_exit_codes=[0], tags={"positions"}, retries=1, retry_delay=5 * MINUTE
+        ),
         TaskSpec(EXCHANGE, tags={"prices"}),
-        TaskSpec(VENDOR, tags={"prices"}),
+        TaskSpec(VENDOR, expected_exit_codes=[0], tags={"prices"}),
     )
     assert opening.occupied == {"books": 1, "market": 2}
     ids = {e.key: e.execution_id for e in opening.dispatches}
