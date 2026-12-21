@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seedrail-scheduler"
+version = "0.0.1"
+requires-python = ">=3.14"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.4", "ruff>=0.12", "coverage>=7.11"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

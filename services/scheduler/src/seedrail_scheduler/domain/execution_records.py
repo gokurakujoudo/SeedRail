@@ -1,0 +1,174 @@
+"""Record dependency evidence, task attempts and simulated worker events."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+
+from .task_definitions import InstanceKey, TaskSpec, TaskState, normalize_instant
+
+
+class DependencyVerdict(StrEnum):
+    """Describe whether the dependency tree can release a task."""
+
+    SATISFIED = "SATISFIED"
+    WAITING = "WAITING"
+    IMPOSSIBLE = "IMPOSSIBLE"
+
+
+@dataclass(frozen=True)
+class DependencyEvidence:
+    """Capture the upstream attempt and state observed during evaluation."""
+
+    key: InstanceKey
+    execution_id: int | None
+    state: TaskState | None
+    required: TaskState | None
+
+
+@dataclass(frozen=True)
+class DependencyDecision:
+    """Explain a verdict and identify the attempts that support it."""
+
+    verdict: DependencyVerdict
+    evidence: tuple[DependencyEvidence, ...] = ()
+    settled: bool = True  # EXACTLY_N must wait for every leaf in a nested group.
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class TaskExecution:
+    """Preserve one attempt and the evidence used at dispatch."""
+
+    execution_id: int
+    key: InstanceKey
+    attempt: int
+    worker: str
+    dispatched_at: datetime
+    inputs: tuple[DependencyEvidence, ...]
+    accepted_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    outcome: TaskState | None = None
+    exit_code: int | None = None
+    error: str | None = None
+
+
+@dataclass
+class TaskInstance:
+    """Track mutable scheduling state for a single logical task."""
+
+    spec: TaskSpec
+    state: TaskState = TaskState.INITIALIZED
+    decision: DependencyDecision | None = None
+    retry_at: datetime | None = None
+    retries_used: int = 0
+    active_id: int | None = None
+    result_id: int | None = None
+    attempts: list[int] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class WorkerSnapshot:
+    """Advertise routing tags, available service and total worker capacity."""
+
+    name: str
+    capacity: int
+    tags: frozenset[str] = frozenset()
+    online: bool = True
+
+    def __post_init__(self):
+        """Validate the worker and copy its routing tags.
+
+        :returns: None.
+        :raises ValueError: The name is empty or capacity is negative.
+        """
+        if not self.name or self.capacity < 0:
+            raise ValueError(
+                f"Provide a worker name and a nonnegative capacity. "
+                f"Received name={self.name!r}, capacity={self.capacity}."
+            )
+        object.__setattr__(self, "tags", frozenset(self.tags))
+
+
+@dataclass(frozen=True)
+class ExecutionAccepted:
+    """Confirm receipt without claiming that a process has started."""
+
+    execution_id: int
+
+
+@dataclass(frozen=True)
+class ExecutionStarted:
+    """Report a process start, optionally with the actual start time."""
+
+    execution_id: int
+    actual_start: datetime | None = None
+
+    def __post_init__(self):
+        """Normalize the worker's actual start time when the report arrives late.
+
+        :returns: None.
+        :raises ValueError: The reported start time lacks a UTC offset.
+        """
+        if self.actual_start is not None:
+            object.__setattr__(
+                self,
+                "actual_start",
+                normalize_instant(self.actual_start, f"the start of execution {self.execution_id}"),
+            )
+
+
+@dataclass(frozen=True)
+class DispatchExpired:
+    """Confirm that the command never started before its deadline."""
+
+    execution_id: int
+
+
+@dataclass(frozen=True)
+class ExecutionFinished:
+    """Report a process exit code or an execution error."""
+
+    execution_id: int
+    exit_code: int | None = None
+    error: str | None = None
+
+    def __post_init__(self):
+        """Check that the worker supplied exactly one kind of result.
+
+        :returns: None.
+        :raises ValueError: The worker supplied both result fields or neither.
+        """
+        if (self.exit_code is None) == (self.error is None):
+            raise ValueError(
+                f"Report either an exit code or an error for execution {self.execution_id}. "
+                f"Received exit_code={self.exit_code!r}, error={self.error!r}."
+            )
+
+
+class ControlAction(StrEnum):
+    """Enumerate supported operator actions."""
+
+    SKIP = "skip"
+    CANCEL = "cancel"
+    ABOLISH = "abolish"
+    RERUN = "rerun"
+
+
+@dataclass(frozen=True)
+class TaskControl:
+    """Apply an operator action to one logical task."""
+
+    key: InstanceKey
+    action: ControlAction
+
+
+type SchedulerEvent = (
+    TaskSpec
+    | WorkerSnapshot
+    | ExecutionAccepted
+    | ExecutionStarted
+    | ExecutionFinished
+    | DispatchExpired
+    | TaskControl
+)

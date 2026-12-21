@@ -1,0 +1,207 @@
+"""Exercise worker and operator mistakes during overnight cash settlement."""
+
+from datetime import timedelta
+
+import pytest
+from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
+from scenarios.settlement_scenario import DAY, LOCAL_WORKER, OPEN_TIME, make_settlement_key
+from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
+    DispatchExpired,
+    ExecutionAccepted,
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+    WorkerSnapshot,
+)
+from seedrail_scheduler.domain.task_definitions import TaskSpec, TaskState
+from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+
+
+def test_inconsistent_worker_reports():
+    """Keep the cash slot reserved when the worker sends impossible timestamps.
+
+    :returns: None.
+    :raises AssertionError: An invalid report changes the reservation or history.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, deadline=CUTOFF))
+    scheduler.step_frame()
+    scheduler.post_events(
+        CUTOFF,
+        ExecutionStarted(1, CUTOFF - MINUTE),
+        ExecutionStarted(1, CUTOFF + MINUTE),
+        ExecutionFinished(1, 0),
+        DispatchExpired(1),
+    )
+    frame = scheduler.step_frame()
+    assert len(frame.rejected) == 4
+    assert all("execution 1" in message.lower() for message in frame.rejected)
+    assert str(CUTOFF - MINUTE) in frame.rejected[0]
+    assert str(CUTOFF + MINUTE) in frame.rejected[1]
+    assert "exit code 0" in frame.rejected[2]
+    assert str(CUTOFF) in frame.rejected[3]
+    assert frame.occupied == {"cash-desk": 1}
+    assert scheduler.executions[1].started_at is None
+
+
+@pytest.mark.parametrize("on_time", [True, False])
+def test_start_report_at_expiry(on_time):
+    """Reconcile a late process without ever dispatching a second cash transfer.
+
+    :param on_time: Whether the worker started exactly at the cutoff.
+    :returns: None.
+    :raises AssertionError: The scheduler loses a running transfer or misreports lateness.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, deadline=CUTOFF))
+    scheduler.step_frame()
+    arrival = CUTOFF + timedelta.resolution
+    scheduler.post_events(arrival, ExecutionStarted(1, CUTOFF if on_time else arrival))
+    frame = scheduler.step_frame()
+    assert scheduler.tasks[BALANCE].state == TaskState.RUNNING
+    assert not frame.dispatches and not frame.rejected
+    assert frame.reconcile == ([] if on_time else [1])
+    if on_time:
+        assert not frame.warnings
+    else:
+        assert str(arrival) in frame.warnings[0] and str(CUTOFF) in frame.warnings[0]
+    scheduler.post_events(arrival + MINUTE, ExecutionFinished(1, 0))
+    assert scheduler.step_frame().completed[0].outcome == TaskState.SUCCESS
+
+
+def test_retry_ignores_previous_timeout():
+    """Wait for the actual retry time when a failed import left a timer behind.
+
+    :returns: None.
+    :raises AssertionError: A stale timeout interrupts the next attempt.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(
+        CUTOFF, CASH_WORKER, TaskSpec(BALANCE, timeout=MINUTE, retries=1, retry_delay=3 * MINUTE)
+    )
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2))
+    due = CUTOFF + 3 * MINUTE
+    assert scheduler.step_frame().next_at == due
+    assert not scheduler.advance_clock(due - timedelta.resolution)
+    assert scheduler.step_frame().dispatches[0].attempt == 2
+    assert not scheduler.advance_clock(due + timedelta.resolution)
+
+
+def test_rerun_of_missing_ledger():
+    """Explain which ledger the operator must register before a rerun.
+
+    :returns: None.
+    :raises AssertionError: The diagnostic loses the action or the desk.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    (message,) = scheduler.step_frame().rejected
+    assert "rerun" in message and "FX" in message and "roll_balance" in message
+    assert not scheduler.tasks
+
+
+def test_pending_deadline_reconciliation_and_duplicate_expiry():
+    """Keep a pending slot until the worker confirms the missed deadline.
+
+    :returns: None.
+    :raises AssertionError: The observed schedule differs from the expected outcome.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(
+        OPEN_TIME,
+        WorkerSnapshot("sim", 1),
+        TaskSpec(make_settlement_key(0), deadline=OPEN_TIME),
+        TaskSpec(make_settlement_key(1)),
+    )
+    assert scheduler.step_frame().dispatches[0].key == make_settlement_key(0)
+    scheduler.post_events(OPEN_TIME, ExecutionAccepted(1))
+    assert scheduler.step_frame().occupied["sim"] == 1
+    expiry = scheduler.step_frame()
+    assert expiry.reconcile == [1]
+    assert not expiry.dispatches
+    scheduler.post_events(expiry.at, DispatchExpired(1), DispatchExpired(1))
+    frame = scheduler.step_frame()
+    assert len(frame.completed) == 1
+    assert scheduler.tasks[make_settlement_key(0)].state == TaskState.OVERDUE
+    assert [d.key for d in frame.dispatches] == [make_settlement_key(1)]
+
+
+def test_stale_timeout_is_discarded_on_success_and_rerun():
+    """Ignore abandoned timers and prefer completion over a simultaneous timeout.
+
+    :returns: None.
+    :raises AssertionError: The observed schedule differs from the expected outcome.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(OPEN_TIME, LOCAL_WORKER, TaskSpec(make_settlement_key(0), timeout=DAY))
+    scheduler.step_frame()
+    scheduler.post_events(OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
+    assert scheduler.step_frame().next_at is None
+    scheduler.post_events(OPEN_TIME, TaskControl(make_settlement_key(0), ControlAction.RERUN))
+    assert scheduler.step_frame().dispatches[0].execution_id == 2
+    scheduler.post_events(OPEN_TIME, ExecutionStarted(2))
+    scheduler.post_events(OPEN_TIME + DAY, ExecutionFinished(2, 0))
+    frames = scheduler.run_timeline()
+    assert len(frames) == 2
+    assert scheduler.executions[2].outcome == TaskState.SUCCESS
+
+
+def test_timeout_then_worker_error():
+    """Retry a balance load once and retain the worker's startup error.
+
+    :returns: None.
+    :raises AssertionError: Timeout handling loses or duplicates an attempt.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, retries=1, timeout=MINUTE))
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionStarted(1))
+    scheduler.step_frame()
+    frame = scheduler.step_frame()
+    assert frame.at == CUTOFF + MINUTE
+    assert "timed out" in frame.completed[0].error
+    assert frame.dispatches[0].attempt == 2
+    scheduler.post_events(frame.at, ExecutionFinished(2, error="The ledger is offline."))
+    assert scheduler.step_frame().completed[0].outcome == TaskState.ERROR
+    assert scheduler.tasks[BALANCE].result_id == 2
+
+
+def test_operator_cancellation_and_stale_receipts():
+    """Cancel a reserved load once and preserve the operator's final decision.
+
+    :returns: None.
+    :raises AssertionError: A stale message changes the ledger result.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE))
+    scheduler.step_frame()
+    scheduler.post_events(
+        CUTOFF, ExecutionAccepted(1), ExecutionAccepted(1), TaskControl(BALANCE, ControlAction.SKIP)
+    )
+    assert "skip" in scheduler.step_frame().rejected[0]
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.CANCEL))
+    assert scheduler.step_frame().completed[0].outcome == TaskState.CANCELLED
+    scheduler.post_events(
+        CUTOFF,
+        ExecutionFinished(99, 0),
+        ExecutionFinished(1, 0),
+        TaskControl(BALANCE, ControlAction.CANCEL),
+    )
+    assert len(scheduler.step_frame().rejected) == 2
+    assert scheduler.tasks[BALANCE].state == TaskState.CANCELLED
+
+
+def test_abolish_pending_balance():
+    """Prevent a retired desk from rerunning its cancelled settlement window.
+
+    :returns: None.
+    :raises AssertionError: An abolished instance returns to the queue.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, TaskSpec(BALANCE), TaskControl(BALANCE, ControlAction.ABOLISH))
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    assert "Abolished" in scheduler.step_frame().rejected[0]
+    assert scheduler.tasks[BALANCE].state == TaskState.ABOLISHED

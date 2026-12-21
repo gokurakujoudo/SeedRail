@@ -1,0 +1,123 @@
+"""Replay Monday fund valuation from Friday's positions through publication."""
+
+import pytest
+from scenarios.pricing_scenario import (
+    EXCHANGE,
+    FRIDAY,
+    MINUTE,
+    MONDAY,
+    OPEN_TIME,
+    VENDOR,
+    list_dispatches,
+    send_events,
+)
+from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
+    DependencyVerdict,
+    ExecutionAccepted,
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+    WorkerSnapshot,
+)
+from seedrail_scheduler.domain.task_definitions import (
+    DependencyGroup,
+    DependencyRule,
+    InstanceKey,
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
+from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+
+
+@pytest.mark.parametrize("recover", [True, False], ids=["corrected-holdings", "missed-cutoff"])
+def test_publish_fund_valuation(recover):
+    """Publish a fund valuation only after prices and corrected holdings are available.
+
+    :param recover: Whether Friday's ledger is corrected before Monday's cutoff.
+    :returns: None.
+    :raises AssertionError: Dispatch order, worker reservations or audit history diverge.
+    """
+    fund = {"portfolio": "balanced-fund"}
+    holdings = InstanceKey("positions", "load_close", FRIDAY, fund)
+    valuation = InstanceKey("nav", "calculate_nav", MONDAY, fund)
+    publication = InstanceKey("nav", "publish_nav", MONDAY, fund)
+    prices = DependencyGroup(DependencyRule.ANY, (TaskDependency(EXCHANGE), TaskDependency(VENDOR)))
+    inputs = DependencyGroup(DependencyRule.ALL, (TaskDependency(holdings), prices))
+    cutoff = OPEN_TIME + 60 * MINUTE
+
+    scheduler = StepScheduler()
+    opening = send_events(
+        scheduler,
+        OPEN_TIME,
+        WorkerSnapshot("market", 2, {"prices"}),
+        WorkerSnapshot("books", 1, {"positions", "nav"}),
+        TaskSpec(publication, TaskDependency(valuation), tags={"nav"}),
+        TaskSpec(valuation, inputs, tags={"nav"}, deadline=cutoff),
+        TaskSpec(holdings, tags={"positions"}, retries=1, retry_delay=5 * MINUTE),
+        TaskSpec(EXCHANGE, tags={"prices"}),
+        TaskSpec(VENDOR, tags={"prices"}),
+    )
+    assert opening.occupied == {"books": 1, "market": 2}
+    ids = {e.key: e.execution_id for e in opening.dispatches}
+    assert set(ids) == {EXCHANGE, VENDOR, holdings}
+    send_events(scheduler, OPEN_TIME, *(ExecutionStarted(eid) for eid in ids.values()))
+    first = send_events(
+        scheduler,
+        OPEN_TIME + MINUTE,
+        ExecutionFinished(ids[EXCHANGE], 0),
+        ExecutionFinished(ids[holdings], 2),
+    )
+    assert not first.dispatches
+    assert scheduler.tasks[valuation].decision.verdict == DependencyVerdict.WAITING
+    send_events(scheduler, OPEN_TIME + 2 * MINUTE, ExecutionFinished(ids[VENDOR], 1))
+    retry = scheduler.step_frame()
+    assert retry.at == OPEN_TIME + 6 * MINUTE and list_dispatches(retry) == [holdings]
+    second = retry.dispatches[0].execution_id
+    failed = send_events(
+        scheduler, retry.at, ExecutionStarted(second), ExecutionFinished(second, 2)
+    )
+    assert failed.evaluations[valuation].verdict == DependencyVerdict.IMPOSSIBLE
+    assert scheduler.tasks[valuation].state == TaskState.WAIT_DEPENDENCY
+
+    correction_time = OPEN_TIME + (20 if recover else 65) * MINUTE
+    repair = send_events(scheduler, correction_time, TaskControl(holdings, ControlAction.RERUN))
+    corrected = repair.dispatches[0].execution_id
+    result = send_events(
+        scheduler,
+        correction_time,
+        ExecutionStarted(corrected),
+        ExecutionFinished(corrected, 0),
+        ExecutionFinished(corrected, 0),
+    )
+    if not recover:
+        assert scheduler.tasks[valuation].state == TaskState.OVERDUE
+        assert scheduler.tasks[publication].decision.verdict == DependencyVerdict.IMPOSSIBLE
+        assert not result.dispatches and not scheduler.tasks[publication].attempts
+    else:
+        assert list_dispatches(result) == [valuation]
+        (calculation,) = result.dispatches
+        assert calculation.worker == "books"
+        assert [e.execution_id for e in calculation.inputs] == [corrected, ids[EXCHANGE]]
+        send_events(scheduler, correction_time, ExecutionAccepted(calculation.execution_id))
+        assert scheduler.tasks[valuation].state == TaskState.READY
+        publish = send_events(
+            scheduler,
+            correction_time + MINUTE,
+            ExecutionStarted(calculation.execution_id),
+            ExecutionFinished(calculation.execution_id, 0),
+        )
+        assert list_dispatches(publish) == [publication]
+        (release,) = publish.dispatches
+        assert release.inputs[0].execution_id == calculation.execution_id
+        send_events(
+            scheduler,
+            correction_time + 2 * MINUTE,
+            ExecutionStarted(release.execution_id),
+            ExecutionFinished(release.execution_id, 0),
+        )
+        assert scheduler.tasks[publication].state == TaskState.SUCCESS
+    assert scheduler.executions[second].exit_code == 2
+    assert scheduler.get_next_time() is None
+    assert all(task.active_id is None for task in scheduler.tasks.values())

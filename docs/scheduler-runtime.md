@@ -1,0 +1,71 @@
+# SeedRail 0.0.1 调度引擎
+
+Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。0.0.1 先实现后半段，输入是已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
+
+## 在 Windows 上验证
+
+从仓库根目录使用 conda 的 py314 创建项目 venv。已创建环境时可跳过第一条命令。
+
+```powershell
+conda run -n py314 python -m venv venv
+.\venv\Scripts\python.exe -m pip install -e "./services/scheduler[dev]"
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py
+```
+
+测试统一通过 `run_tests.py` 启动。每套测试使用独立的 Python `TemporaryDirectory`。运行器复制被测包和测试目录，让子进程在临时目录中运行，将缓存、覆盖率和临时安装留在其中。退出上下文时自动清理，命令失败也会触发清理。请勿在工作区直接运行 pytest。
+
+- 加 `--suite unit` 单跑单元测试。引擎语句和分支的覆盖率要求均为 100%，只统计单元测试的结果。
+- 加 `--suite integration` 回放跨模块业务流程。加 `--suite quality` 检查模块、类型、函数命名结构、文件长度和英文 reStructuredText 文档字段。语义和英文表达由代码审核确认。
+- 加 `--wheel` 在临时目录内构建并安装包再运行测试。首次构建可能需要下载构建依赖。
+- 在其他系统上使用同一 Python 命令，按平台调整 venv 解释器路径。
+
+## 从一个业务场景读代码
+
+先看 [组合估值集成测试](../services/scheduler/tests/integration/test_portfolio_valuation.py)。星期一计算基金净值需要上周五持仓成功，且交易所和供应商至少有一份行情成功。持仓失败后自动重试一次，重试耗尽后运营人员可以修正数据再重跑。
+
+| 逻辑时间 | 输入 | 调度结果 |
+| --- | --- | --- |
+| 09:00 | 登记持仓、两份行情、估值和发布 | 三个上游占用执行槽位 |
+| 09:01 | 交易所行情成功，持仓失败 | 估值仍为 WaitDependency，等待重试 |
+| 09:02 | 供应商行情失败 | 交易所已满足 ANY |
+| 09:06 | 持仓重试失败 | 估值保留 WaitDependency，记录 IMPOSSIBLE 和上游证据 |
+| 09:20 修复分支 | 人工重跑成功，重复投递成功回报 | 仅派发一次估值，随后发布净值，保留实际采用的两次上游执行标识 |
+| 10:05 超期分支 | 10:00 截止后才完成修复 | 估值已 Overdue，发布继续等待，两个任务都不派发 |
+
+## 模块与测试
+
+源码位于 `services/scheduler/src/seedrail_scheduler`。每个模块在 `services/scheduler/tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、Git 配置仓库或本机业务数据。
+
+| 子包 | 模块 | 负责内容 |
+| --- | --- | --- |
+| domain | task_definitions | 业务键、时间窗口、依赖表达式和重试策略 |
+| domain | execution_records、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
+| dependencies | instance_graph | 按批校验、拓扑排序、上下游索引和延迟绑定 |
+| dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
+| runtime | execution_lifecycle | 事件队列、状态变更、执行回报和人工操作 |
+| runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
+
+`StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
+
+`InstanceKey` 由任务组、任务、业务日期和排序后的业务维度构成。模板版本不参与依赖匹配。每次尝试有独立的执行标识。下游只按逻辑实例和状态判定，执行标识用于追溯。命令只允许返回退出码和输出流日志。引擎在本阶段模拟退出码和执行错误，日志采集留给 Worker，业务数据不会经由依赖关系传递。
+
+## 依赖判定
+
+默认成功或跳过均可满足叶节点，指定目标状态时精确匹配。待绑定、执行中和可自动重试的上游仍有机会满足条件。
+
+| 规则 | SATISFIED | WAITING | IMPOSSIBLE |
+| --- | --- | --- | --- |
+| ALL | 全部满足 | 尚有等待项且无失败项 | 有条件已无法满足 |
+| ANY | 至少一项满足 | 尚无满足项，仍有候选 | 所有候选都无法满足 |
+| AT_LEAST_N | 已达 N 项 | 当前不足，剩余候选足够 | 即使全部剩余候选满足也不足 N |
+| EXACTLY_N | 全部叶节点已终止且恰好 N 项满足 | 仍有叶节点未终止 | 全部叶节点已终止且数量不符 |
+
+拓扑顺序只决定检查顺序。ANY 可以在第二份行情仍运行时放行。EXACTLY_N 要等所有叶节点终止，同时成功的两份行情不会短暂触发单一来源告警。IMPOSSIBLE 保留等待状态，在关联上游变化或超过截止时间时重新处理。
+
+启动窗口两端都包含等号。派发时预留容量，收到实际启动回报才进入 Running。派发后跨过截止时间且尚未收到启动回报时先请求核对，直到确认未启动才判为 Overdue。模拟取消事件表示执行端确认已停止。
+
+## 0.0.2 的输入边界
+
+Seeder 每次接收 `as_of_date`、Task Group 模板和运行时键值参数。组模板声明可用的参数键，组内 Task 可以引用。每个 Task 模板单独配置 `business_calendar`，所有日期时间参数均为基于业务日期和该日历的 lclang 表达式。组层不设置默认日历。
+
+各任务组通过自己的 Seeder Task 定义后续生成规则。它依据当日运行实例构造下一次所需业务日期的命令。维护期间可以暂停，Scheduler 重启后再执行。Management 也可指定业务日期直接发起 Seed。0.0.1 的[日历交接用例](../services/scheduler/tests/integration/test_calendar_handoff.py)只验证已解析的时间和命令，表达式求值与生成逻辑在下一阶段实现。
