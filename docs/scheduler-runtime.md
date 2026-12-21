@@ -1,6 +1,6 @@
-# SeedRail 调度引擎 · 0.0.2 开发版
+# SeedRail 调度引擎 · 0.0.2
 
-Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。当前分支已实现调度部分，输入是已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
+Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
 
 ## 任务状态总图
 
@@ -31,7 +31,7 @@ Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿�
 
 ```powershell
 conda run -n py314 python -m venv venv
-.\venv\Scripts\python.exe -m pip install -e "./services/scheduler[dev]"
+.\venv\Scripts\python.exe -m pip install -e ./packages/contracts -e ./services/seeder -e "./services/scheduler[dev]"
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py
 ```
 
@@ -57,22 +57,23 @@ conda run -n py314 python -m venv venv
 
 ## 模块与测试
 
-源码位于 `services/scheduler/src/seedrail_scheduler`。每个模块在 `services/scheduler/tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、Git 配置仓库或本机业务数据。
+三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、Git 配置仓库或本机业务数据。
 
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |
-| domain | task_definitions | 业务键、时间窗口、依赖表达式和重试策略 |
+| seedrail_contracts | task_definitions、dependency_order、seed_batches | 业务键、时间窗口、依赖表达式和重试策略 |
 | domain | execution_records、worker_events、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
 | dependencies | instance_graph | 按批校验、拓扑排序、上下游索引和延迟绑定 |
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
 | runtime | execution_lifecycle | 事件队列、状态变更、关闭执行与重试 |
 | runtime | worker_feedback | 接收、启动、退出码、异常和超期回报 |
 | runtime | operator_controls、pause_controls、manual_runs | 人工运行、暂停、恢复、停止、跳过和废弃 |
+| runtime | version_switch | 校验文件、排队、请求停止旧执行、激活新版本及返回回执 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
 
 `StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
 
-`InstanceKey` 由任务组、任务、业务日期和排序后的业务维度构成。模板版本不参与依赖匹配。每次尝试有独立的执行标识。下游只按逻辑实例和状态判定，执行标识用于追溯。命令只允许返回退出码和输出流日志。引擎在本阶段模拟退出码和执行错误，日志采集留给 Worker，业务数据不会经由依赖关系传递。
+`InstanceKey` 只含渲染后的 `task_instance_id` 与 `as_of_date`。模板版本不参与依赖匹配。每次尝试有独立的执行标识。下游只按逻辑实例和状态判定，执行标识用于追溯。命令只允许返回退出码和输出流日志。引擎在本阶段模拟退出码和执行错误，日志采集留给 Worker，业务数据不会经由依赖关系传递。
 
 ## 重试和任务实例状态
 
@@ -99,7 +100,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 | Mark as Ready | Paused、WaitTime 或 WaitDependency，包括自动重试 | 将原执行标记为 Ready，跳过依赖和启动时间检查，保留执行 ID、创建时间、尝试序号和已用重试次数 |
 | Force Rerun | 任务实例处于任意终态，无需派发历史 | 保留原执行，新建一条执行，忽略依赖和启动时间，直接进入 Ready，恢复完整的自动重试次数 |
 | Skip | 未派发且尚未结束 | 关闭当前执行并记为 Skipped，默认可满足依赖 |
-| Abolish | 实例当前为 Success | 撤销该实例截至当前的全部成功结果，保留每次执行的原状态，实例变为 Abolished |
+| Abolish | 实例当前为 Success | 撤销该实例跨所有版本截至当前的全部成功结果，保留每次执行的原状态，实例变为 Abolished |
 | Cancel | 任意未结束的执行 | 关闭当前执行并释放已占用的容量，保留历史记录 |
 
 ### 暂停与恢复
@@ -133,11 +134,15 @@ Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 
 
 [人工估值集成测试](../services/scheduler/tests/integration/test_manual_valuation.py) 从行情缺失且尚未到点开始，验证提前放行、重复请求被拒绝、停止确认、截止后强制重跑、等待 Worker 恢复、旧回报迟到和最终发布。
 
-## 模拟换版停止
+## 整批换版和停止确认
 
 `ExecutionSuperseded(execution_id)` 表示旧执行已因新版覆盖而停止。它是调度器内部的停止确认，使用执行 ID 定位。未派发且未暂停的执行记 Abolished，**Paused 即使未派发也记 Error**。已派发的执行须确认停止后记 Error。记录包含英文原因 `superseded by a new task instance version`、执行 ID 和任务键。任何换版停止都不重试。若同一帧已收到有效的自然完成回报，保留完成结果，仍不重试。重复确认不会修改历史。
 
-当前模拟器只处理停止确认。版本分配、发出停止请求、替换依赖图和激活新定义属于待审设计。换版时关闭一条执行不会撤销以前的成功。
+`frame.stop_requests` 列出本帧需要向执行端请求停止的执行 ID。同帧已自然结束的执行不再发出请求。已派发的旧执行在确认之前占用容量，暂停其计时器并禁止重试。若未收到有效完成或停止确认，Scheduler 不主动推断它已停止。
+
+同批新增和变更在所有旧执行结束后一起激活，创建首次执行，重新检查未派发的普通下游。等待期间每个被替换的上游均返回 WAITING，即使它已经自然完成。ANY 仍可使用另一份行情。无关批次照常登记，同一键的新文件排队，轮到时与当时的定义比较。
+
+`scheduler.versions[key]` 按版本保留原定义、来源、执行 ID 和结果。当前版本继承此前最佳有效结果。每次关闭执行时按处理顺序更新结果，同档采用后处理的结果。下游证据的 `task_instance_version` 指向采用的版本。换版关闭一条执行不会撤销此前的成功。
 
 ## 废弃和历史证据
 
@@ -176,6 +181,6 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 
 启动窗口两端都包含等号。派发时预留容量，收到实际启动回报才进入 Running。派发后跨过截止时间且尚未收到启动回报时先请求核对，直到确认未启动才判为 Overdue。模拟取消事件表示执行端确认已停止。
 
-## 下一阶段的输入边界
+## 文件交接
 
-[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明按 `(task_instance_id, as_of_date)` 识别任务、由 CLI 导出 Seed 文件、Scheduler 显式导入和按版本汇总结果的方案。版本从 0 递增，换版停止旧执行，各版本历史结果共同参与有效状态判断。两张图描述当前已实现的单版本运行时。模板解析、Seeder、实例键迁移和完整换版流程尚未实施。
+参见 [Task Template 和 Seeder 使用说明](seed-handoff.md)及[设计与验收](task-template-seeder-design.md)。依赖关系调整安排在不运行任务的维护窗口，在新业务日首次 Seed 时生效。已经 Seed 的旧日期沿用原依赖。

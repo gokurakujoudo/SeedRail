@@ -4,6 +4,13 @@ import heapq
 from dataclasses import replace
 from datetime import datetime
 
+from seedrail_contracts.seed_batches import SeedBatch
+from seedrail_contracts.task_definitions import (
+    TERMINAL_STATES,
+    TaskSpec,
+    TaskState,
+    normalize_instant,
+)
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
 from seedrail_scheduler.domain.execution_records import (
     DependencyEvidence,
@@ -19,20 +26,13 @@ from seedrail_scheduler.domain.execution_records import (
     WorkerSnapshot,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, TaskWakeup
-from seedrail_scheduler.domain.task_definitions import (
-    TERMINAL_STATES,
-    InstanceKey,
-    TaskSpec,
-    TaskState,
-    normalize_instant,
-)
 
-from .execution_lifecycle import ExecutionLifecycle
 from .operator_controls import apply_control
+from .version_switch import VersionRequest, VersionScheduler
 from .worker_feedback import record_feedback
 
 
-class StepScheduler(ExecutionLifecycle):
+class StepScheduler(VersionScheduler):
     """Run deterministic scheduling decisions on a caller-controlled clock."""
 
     def advance_clock(self, at: datetime) -> list[SchedulerFrame]:
@@ -77,17 +77,11 @@ class StepScheduler(ExecutionLifecycle):
         events = [e for e in self._events.pop(at) if self._check_event_liveness(e, at)]
         self.now = at
         frame = self.current_frame = SchedulerFrame(at, tuple(events))
-        # A natural exit still wins, but cannot retry an obsolete version.
-        self._superseded = {e.execution_id for e in events if isinstance(e, ExecutionSuperseded)}
-        try:
-            added = self.graph.register_instances(e for e in events if isinstance(e, TaskSpec))
-        except ValueError as exc:
-            frame.rejected.append(str(exc))
-            added = set[InstanceKey]()
-        for key in sorted(added):
-            self.queue_execution(self.tasks[key])
-            self.activate_task(self.tasks[key])
-            self._dirty.update(self.graph.downstream.get(key, ()))
+        direct = tuple(e for e in events if isinstance(e, TaskSpec))
+        if direct:
+            self._waiting.append(VersionRequest(direct, None))
+        self._waiting.extend(VersionRequest(e.tasks, e) for e in events if isinstance(e, SeedBatch))
+        self.process_requests()
 
         # A completion takes precedence over a simultaneous timeout.
         for kind in (
@@ -100,6 +94,8 @@ class StepScheduler(ExecutionLifecycle):
             TaskControl,
             TaskWakeup,
         ):
+            if kind is TaskControl:
+                self.complete_requests()
             for event in events:
                 if isinstance(event, kind):
                     self._apply_event(event)
@@ -109,6 +105,10 @@ class StepScheduler(ExecutionLifecycle):
                 self._dirty.discard(key)
                 self._evaluate_task(self.tasks[key])
         self._dispatch_tasks()
+        # Do not ask the host to stop an attempt that finished in this frame.
+        frame.stop_requests = [
+            eid for eid in frame.stop_requests if self.executions[eid].outcome is None
+        ]
         frame.occupied = {name: len(self._slots[name]) for name in sorted(self.workers)}
         frame.next_at = self.get_next_time()
         return frame
@@ -119,6 +119,11 @@ class StepScheduler(ExecutionLifecycle):
         :param event: Worker snapshot, timer, control or execution report.
         :returns: None. The current frame records any rejected input.
         """
+        if isinstance(event, TaskWakeup) and (
+            event.key in self.switching
+            or event.task_instance_version != self.tasks[event.key].task_instance_version
+        ):
+            return
         match event:
             case WorkerSnapshot():
                 self.workers[event.name] = event
@@ -145,7 +150,7 @@ class StepScheduler(ExecutionLifecycle):
                 apply_control(self, event)
             case _:
                 # Registration consumed every TaskSpec before this event pass.
-                assert not isinstance(event, TaskSpec)
+                assert not isinstance(event, (TaskSpec, SeedBatch))
                 record_feedback(self, event)
 
     def _evaluate_task(self, task: TaskInstance) -> None:
@@ -173,7 +178,7 @@ class StepScheduler(ExecutionLifecycle):
             )
             return
         task.retry_at = None
-        decision = evaluate_dependencies(spec.depends, self.tasks)
+        decision = evaluate_dependencies(spec.depends, self.tasks, self.switching)
         task.decision = self.current_frame.evaluations[spec.key] = decision
         if decision.verdict == DependencyVerdict.SATISFIED:
             self.change_state(task, TaskState.READY, decision.verdict)

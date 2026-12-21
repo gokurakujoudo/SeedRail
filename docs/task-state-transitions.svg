@@ -1,5 +1,5 @@
 <svg viewBox="0 0 1280 1320" role="img" aria-labelledby="rail-states-title rail-states-desc" xmlns="http://www.w3.org/2000/svg">
-<title id="rail-states-title">SeedRail · 任务状态总图</title><desc id="rail-states-desc">每个 TaskInstance 同时最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</desc>
+<title id="rail-states-title">SeedRail · 任务状态总图</title><desc id="rail-states-desc">同一逻辑任务跨版本最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</desc>
 <defs>
 <style>text{fill:#273343;font:16px "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
 .heading{font-size:26px;font-weight:700}.no,.accent{font-weight:700;fill:#00533e}.no{font-size:20px}
@@ -9,8 +9,8 @@
 .back{stroke-dasharray:6 5}.manual{stroke:#00533e;stroke-width:2.5}.rule{stroke:#cedcd6}
 .terminal{fill:#f6f9f7;stroke:#61747a}.tag{font-weight:650;font-size:16px}
 </style><marker id="states0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#475e65"/></marker><marker id="states1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#00533e"/></marker></defs>
-<rect width="1280" height="1320" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">01</text><text x="116" y="54" class="heading" text-anchor="start">任务状态总图</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2 · 设计</text>
-<text x="40" y="90" class="note" text-anchor="start">每个 TaskInstance 同时最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</text><line class="rule" x1="40" y1="112" x2="1240" y2="112"/>
+<rect width="1280" height="1320" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">01</text><text x="116" y="54" class="heading" text-anchor="start">任务状态总图</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2</text>
+<text x="40" y="90" class="note" text-anchor="start">同一逻辑任务跨版本最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</text><line class="rule" x1="40" y1="112" x2="1240" y2="112"/>
 <path class="edge " d="M236 220H356" marker-end="url(#states0)"/>
 <rect x="252" y="188" width="88" height="24" fill="#fff"/><text x="296" y="205" class="small" text-anchor="middle">首次检查</text>
 <path class="edge " d="M596 220H756" marker-end="url(#states0)"/>
@@ -31,7 +31,7 @@
 <rect x="308" y="476" width="160" height="24" fill="#fff"/><text x="388" y="493" class="accent" text-anchor="middle">Mark as Ready</text>
 <path class="edge manual" d="M644 448H896Q904 448 904 440V264" marker-end="url(#states1)"/>
 <rect x="676" y="456" width="160" height="24" fill="#fff"/><text x="756" y="473" class="accent" text-anchor="middle">Mark as Ready</text>
-<g><rect x="40" y="176" width="196" height="88" rx="8" class="box "/><text x="138" y="216" class="name" text-anchor="middle">Initialized</text><text x="138" y="241" class="small" text-anchor="middle">Seed 同步创建首次执行</text></g>
+<g><rect x="40" y="176" width="196" height="88" rx="8" class="box "/><text x="138" y="216" class="name" text-anchor="middle">Initialized</text><text x="138" y="241" class="small" text-anchor="middle">激活时创建首次执行</text></g>
 <g><rect x="356" y="176" width="240" height="88" rx="8" class="box check"/><text x="476" y="216" class="name" text-anchor="middle">检查时间与依赖</text><text x="476" y="241" class="small" text-anchor="middle">先检查截止时间</text></g>
 <g><rect x="756" y="176" width="216" height="88" rx="8" class="box focus"/><text x="864" y="216" class="name accent" text-anchor="middle">Ready</text><text x="864" y="241" class="small" text-anchor="middle">等待容量或已派发待启动</text></g>
 <g><rect x="1056" y="176" width="184" height="88" rx="8" class="box "/><text x="1148" y="216" class="name" text-anchor="middle">Running</text><text x="1148" y="241" class="small" text-anchor="middle">开始计算运行时长</text></g>

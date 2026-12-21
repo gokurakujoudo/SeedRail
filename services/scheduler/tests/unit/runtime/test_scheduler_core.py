@@ -6,6 +6,13 @@ from time import perf_counter
 
 import pytest
 from scenarios.settlement_scenario import DAY, LOCAL_WORKER, OPEN_TIME, make_settlement_key
+from seedrail_contracts.task_definitions import (
+    DependencyGroup,
+    DependencyRule,
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -13,13 +20,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
     WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    DependencyGroup,
-    DependencyRule,
-    TaskDependency,
-    TaskSpec,
-    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -188,7 +188,7 @@ def test_partition_batch_cycle():
         TaskSpec(tax),
     )
     frame = scheduler.step_frame()
-    assert "cycle" in frame.rejected[0] and debit.task_id in frame.rejected[0]
+    assert "cycle" in frame.rejected[0] and debit.task_instance_id in frame.rejected[0]
     assert not scheduler.tasks and not scheduler.graph.order and not scheduler.executions
 
 

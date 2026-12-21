@@ -1,7 +1,7 @@
 """Validate operator requests against the current attempt before changing the queue."""
 
+from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskControl
-from seedrail_scheduler.domain.task_definitions import TaskState
 
 from .execution_lifecycle import ExecutionLifecycle
 from .manual_runs import request_run
@@ -27,6 +27,9 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     task = runtime.tasks.get(event.key)
     action = event.action
     rejected = runtime.current_frame.rejected
+    if event.key in runtime.switching:
+        rejected.append(f"Cannot {action} {event.key} while its version is changing.")
+        return
     if task is None:
         rejected.append(f"Cannot {action} {event.key}. The task has not been registered.")
         return

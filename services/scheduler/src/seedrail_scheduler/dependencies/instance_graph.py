@@ -1,31 +1,12 @@
-"""Maintain the task graph and validate registration batches."""
+"""Stage immutable revisions and atomically replace live dependency indexes."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
-from graphlib import CycleError, TopologicalSorter
+from collections.abc import Iterable
 
-from seedrail_scheduler.domain.execution_records import (
-    TaskInstance,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    DependencyGroup,
-    InstanceKey,
-    TaskDependency,
-    TaskSpec,
-)
-
-
-def iterate_targets(expr: TaskDependency | DependencyGroup | None) -> Iterator[InstanceKey]:
-    """Walk the dependency tree in declaration order.
-
-    :param expr: A leaf, a group or no dependencies.
-    :yields: Each referenced instance key, including unresolved targets.
-    """
-    if isinstance(expr, TaskDependency):
-        yield expr.target
-    elif isinstance(expr, DependencyGroup):
-        for child in expr.children:
-            yield from iterate_targets(child)
+from seedrail_contracts.dependency_order import iterate_targets, order_tasks
+from seedrail_contracts.seed_batches import SeedBatch
+from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
+from seedrail_scheduler.domain.execution_records import TaskInstance
 
 
 class InstanceGraph:
@@ -42,45 +23,65 @@ class InstanceGraph:
         self.order: tuple[InstanceKey, ...] = ()
         self.rank: dict[InstanceKey, int] = {}
 
-    def register_instances(self, specs: Iterable[TaskSpec]) -> set[InstanceKey]:
-        """Check the entire batch for cycles before updating the graph.
+        self.versions: dict[InstanceKey, list[TaskInstance]] = defaultdict(list)
 
-        Repeated identical definitions have no effect. Missing parents stay
-        indexed so a later registration can resolve their edges.
+    def plan_changes(self, specs: Iterable[TaskSpec]) -> dict[InstanceKey, TaskSpec]:
+        """Validate the complete candidate graph before touching active attempts.
 
-        :param specs: Resolved task definitions in any order.
-        :returns: Keys added by this batch.
-        :raises ValueError: Definitions conflict or the combined graph has a cycle.
+        :param specs: Definitions from one submission.
+        :returns: New or materially changed definitions in key order.
+        :raises ValueError: The batch conflicts internally or would introduce a cycle.
         """
-        pending: dict[InstanceKey, TaskInstance] = {}
+        submitted: dict[InstanceKey, TaskSpec] = {}
         for spec in specs:
-            previous = self.tasks.get(spec.key) or pending.get(spec.key)
-            if previous is None:
-                pending[spec.key] = TaskInstance(spec)
-            elif previous.spec != spec:
+            if submitted.setdefault(spec.key, spec) != spec:
                 raise ValueError(
-                    f"Cannot register {spec.key}. Another definition already uses this key."
+                    f"Cannot register {spec.key}. Another definition in this batch already uses this key."
                 )
-        if not pending:
-            return set()
+        changes = {
+            key: spec
+            for key, spec in sorted(submitted.items())
+            if key not in self.tasks or self.tasks[key].spec != spec
+        }
+        if changes:
+            order_tasks(self.upstream | collect_edges(changes))
+        return changes
 
-        edges = {k: frozenset(iterate_targets(t.spec.depends)) for k, t in pending.items()}
-        combined = self.upstream | edges
-        sorter: TopologicalSorter[InstanceKey] = TopologicalSorter()
-        for key in sorted(combined):
-            sorter.add(key, *sorted(combined[key]))
-        try:
-            order = tuple(key for key in sorter.static_order() if key in combined)
-        except CycleError as exc:
-            raise ValueError(
-                f"Cannot register this batch. These tasks form a cycle. {exc.args[1]}"
-            ) from exc
+    def activate_changes(
+        self, changes: dict[InstanceKey, TaskSpec], source: SeedBatch | None
+    ) -> None:
+        """Publish a validated batch once all displaced executions have closed.
 
-        self.tasks.update(pending)
+        :param changes: Keys and definitions reserved by the scheduler.
+        :param source: Original file for audit, absent for direct scheduler inputs.
+        :returns: None. Past definitions and their attempts remain in version order.
+        :raises ValueError: The candidate graph is cyclic.
+        """
+        combined = self.upstream | collect_edges(changes)
+        order = order_tasks(combined)
+        for key, spec in changes.items():
+            history = self.versions[key]
+            task = TaskInstance(spec, task_instance_version=len(history), source=source)
+            if history:
+                # Only one version can execute, so completion order also breaks all ties.
+                task.best_result = history[-1].best_result
+            history.append(task)
+            self.tasks[key] = task
         self.upstream = combined
         self.order = order
         self.rank = {key: i for i, key in enumerate(order)}
-        for key, parents in edges.items():
+        self.downstream.clear()
+        for key, parents in combined.items():
             for parent in parents:
                 self.downstream[parent].add(key)
-        return set(pending)
+
+
+def collect_edges(
+    changes: dict[InstanceKey, TaskSpec],
+) -> dict[InstanceKey, frozenset[InstanceKey]]:
+    """Index all parents of a set of resolved definitions.
+
+    :param changes: Candidate definitions by key.
+    :returns: A detached set of logical targets for each key.
+    """
+    return {key: frozenset(iterate_targets(spec.depends)) for key, spec in changes.items()}

@@ -5,6 +5,12 @@ from collections import defaultdict
 from dataclasses import replace
 from datetime import datetime, timedelta
 
+from seedrail_contracts.task_definitions import (
+    TERMINAL_STATES,
+    InstanceKey,
+    TaskState,
+    normalize_instant,
+)
 from seedrail_scheduler.dependencies.instance_graph import InstanceGraph
 from seedrail_scheduler.domain.execution_records import (
     SchedulerEvent,
@@ -13,12 +19,6 @@ from seedrail_scheduler.domain.execution_records import (
     WorkerSnapshot,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, StateChange, TaskWakeup
-from seedrail_scheduler.domain.task_definitions import (
-    TERMINAL_STATES,
-    InstanceKey,
-    TaskState,
-    normalize_instant,
-)
 
 
 class ExecutionLifecycle:
@@ -35,7 +35,7 @@ class ExecutionLifecycle:
         self.workers: dict[str, WorkerSnapshot] = {}
         self._slots: dict[str, set[int]] = defaultdict(set)
         self._ready: set[InstanceKey] = set()
-        self._superseded: set[int] = set()
+        self.switching: frozenset[InstanceKey] = frozenset()
         self._dirty: set[InstanceKey] = set()
         self._times: list[datetime] = []
         self._events: dict[datetime, list[SchedulerEvent | TaskWakeup]] = {}
@@ -86,7 +86,11 @@ class ExecutionLifecycle:
         if not isinstance(event, TaskWakeup):
             return True
         task = self.tasks[event.key]
-        if task.phase == TaskState.PAUSED:
+        if (
+            event.key in self.switching
+            or task.task_instance_version != event.task_instance_version
+            or task.phase == TaskState.PAUSED
+        ):
             return False
         if task.phase in TERMINAL_STATES or task.phase == TaskState.RUNNING:
             return event.reason == "timeout" and task.active_id == event.execution_id
@@ -96,7 +100,7 @@ class ExecutionLifecycle:
             return task.retry_at == at
         if event.reason == "timeout":
             return False
-        return event.attempt == len(task.attempts)
+        return event.execution_id == task.active_id
 
     def get_next_time(self) -> datetime | None:
         """Find the earliest pending work and discard obsolete timer buckets.
@@ -126,7 +130,15 @@ class ExecutionLifecycle:
         earliest = task.retry_at or spec.not_before
         if earliest and earliest > self.current_frame.at:
             reason = "retry_at" if task.retry_at else "not_before"
-            self.queue_event(earliest, TaskWakeup(spec.key, reason, attempt=len(task.attempts)))
+            self.queue_event(
+                earliest,
+                TaskWakeup(
+                    spec.key,
+                    reason,
+                    execution_id=task.active_id,
+                    task_instance_version=task.task_instance_version,
+                ),
+            )
         # Wake just after the inclusive deadline.
         if (
             spec.deadline
@@ -135,7 +147,12 @@ class ExecutionLifecycle:
         ):
             self.queue_event(
                 spec.deadline + timedelta.resolution,
-                TaskWakeup(spec.key, "deadline", attempt=len(task.attempts)),
+                TaskWakeup(
+                    spec.key,
+                    "deadline",
+                    execution_id=task.active_id,
+                    task_instance_version=task.task_instance_version,
+                ),
             )
 
     def change_state(
@@ -189,6 +206,7 @@ class ExecutionLifecycle:
             eid,
             task.spec.key,
             len(task.attempts) + 1,
+            task_instance_version=task.task_instance_version,
             queued_at=self.current_frame.at,
             state=TaskState.INITIALIZED if task.attempts else task.spec.initial_state,
         )
@@ -230,7 +248,7 @@ class ExecutionLifecycle:
         task.active_id = None
         spec = task.spec
         if (
-            eid not in self._superseded
+            spec.key not in self.switching
             and outcome in (TaskState.FAILURE, TaskState.ERROR)
             and task.retries_used < spec.retries
         ):

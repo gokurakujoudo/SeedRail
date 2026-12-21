@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
-from .task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
+from seedrail_contracts.seed_batches import SeedBatch
+from seedrail_contracts.task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
+
 from .worker_events import DispatchExpired as DispatchExpired
 from .worker_events import ExecutionAccepted as ExecutionAccepted
 from .worker_events import ExecutionFinished as ExecutionFinished
@@ -27,6 +29,7 @@ class DependencyEvidence:
     :param key: Upstream task evaluated for this condition.
     :param execution_id: Execution supporting its result, if any.
     :param state: Observed upstream state, absent before registration.
+    :param task_instance_version: Version that supplied the observed state.
     :param required: Requested terminal state or the default success rule.
     """
 
@@ -34,6 +37,7 @@ class DependencyEvidence:
     execution_id: int | None
     state: TaskState | None
     required: TaskState | None
+    task_instance_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -58,7 +62,8 @@ class TaskExecution:
 
     :param execution_id: Unique identifier assigned when the attempt is queued.
     :param key: Logical task that owns the attempt.
-    :param attempt: One-based number within the task history.
+    :param attempt: One-based number within this version.
+    :param task_instance_version: Immutable definition version used by this attempt.
     :param worker: Worker that reserved a slot, if dispatched.
     :param dispatched_at: Time the scheduler reserved the slot.
     :param inputs: Dependency evidence frozen at dispatch.
@@ -88,6 +93,7 @@ class TaskExecution:
     exit_code: int | None = None
     error: str | None = None
     state: TaskState = TaskState.INITIALIZED
+    task_instance_version: int = 0
 
     def __post_init__(self) -> None:
         """Show the attempt's own terminal state even if an earlier result ranks higher.
@@ -102,12 +108,14 @@ class TaskExecution:
 class TaskResult:
     """Record the best outcome and its execution ID when available.
 
+    :param task_instance_version: Source version of this outcome.
     :param state: Selected result for dependency checks.
     :param execution_id: Supporting execution ID, absent for an operator withdrawal.
     """
 
     state: TaskState
     execution_id: int | None
+    task_instance_version: int = 0
 
     def get_priority(self) -> int:
         """Rank a completed result for the same logical task.
@@ -128,6 +136,8 @@ class TaskResult:
 class TaskInstance:
     """Keep the best completed result separate from the current scheduling phase.
 
+    :param task_instance_version: Zero-based version of this definition.
+    :param source: Request that introduced this version.
     :param spec: Resolved definition for this business task.
     :param state: State visible to downstream tasks.
     :param decision: Most recent dependency verdict, if evaluated.
@@ -149,6 +159,8 @@ class TaskInstance:
     active_id: int | None = None
     result_id: int | None = None
     attempts: list[int] = field(default_factory=list[int])
+    task_instance_version: int = 0
+    source: SeedBatch | None = None
     abolished_through: int = field(init=False, default=0)
     phase: TaskState = field(init=False)
     best_result: TaskResult | None = field(init=False, default=None)
@@ -162,7 +174,7 @@ class TaskInstance:
             self.state = self.spec.initial_state
         self.phase = self.state
         if self.state in TERMINAL_STATES:
-            self.best_result = TaskResult(self.state, self.result_id)
+            self.best_result = TaskResult(self.state, self.result_id, self.task_instance_version)
 
     def update_phase(self, phase: TaskState, completed: TaskExecution | None = None) -> None:
         """Advance the current attempt and keep the best completed execution as evidence.
@@ -179,12 +191,14 @@ class TaskInstance:
         :raises ValueError: The supplied execution belongs to another task or is still open.
         """
         if completed is not None and (
-            completed.key != self.spec.key or completed.outcome not in TERMINAL_STATES
+            completed.key != self.spec.key
+            or completed.task_instance_version != self.task_instance_version
+            or completed.outcome not in TERMINAL_STATES
         ):
             raise ValueError(
                 f"Cannot use execution {completed.execution_id} for {self.spec.key}. "
                 f"Expected a terminal result for this task, received {completed.outcome} "
-                f"for {completed.key}."
+                f"for {completed.key} version {completed.task_instance_version}. Expected version {self.task_instance_version}."
             )
         if phase == TaskState.ABOLISHED and completed is None:
             self.abolished_through = len(self.attempts)
@@ -193,7 +207,9 @@ class TaskInstance:
         outcome = completed.outcome if completed else phase
         if outcome in TERMINAL_STATES:
             assert outcome is not None
-            candidate = TaskResult(outcome, completed.execution_id if completed else None)
+            candidate = TaskResult(
+                outcome, completed.execution_id if completed else None, self.task_instance_version
+            )
             if (
                 self.best_result is None
                 or candidate.get_priority() >= self.best_result.get_priority()
@@ -259,6 +275,7 @@ class ExecutionSuperseded:
 
 type SchedulerEvent = (
     TaskSpec
+    | SeedBatch
     | WorkerSnapshot
     | ExecutionAccepted
     | ExecutionStarted

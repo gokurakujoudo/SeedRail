@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import (
     DispatchExpired,
     ExecutionAccepted,
@@ -10,7 +11,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionSuperseded,
 )
 from seedrail_scheduler.domain.frame_events import TaskWakeup
-from seedrail_scheduler.domain.task_definitions import TaskState
 
 from .execution_lifecycle import ExecutionLifecycle
 
@@ -43,6 +43,9 @@ def record_feedback(
     if task.active_id != eid:
         return  # Ignore duplicate reports for a closed attempt.
     if isinstance(event, ExecutionSuperseded):
+        if execution.key not in runtime.switching:
+            runtime.current_frame.rejected.append(f"Execution {eid} has no pending version change.")
+            return
         outcome = (
             TaskState.ERROR
             if execution.state == TaskState.PAUSED or execution.dispatched_at is not None
@@ -82,7 +85,8 @@ def record_feedback(
         if task.spec.timeout:
             end = start + task.spec.timeout
             runtime.queue_event(
-                max(runtime.current_frame.at, end), TaskWakeup(task.spec.key, "timeout", eid)
+                max(runtime.current_frame.at, end),
+                TaskWakeup(task.spec.key, "timeout", eid, task.task_instance_version),
             )
     elif isinstance(event, DispatchExpired):
         if execution.started_at or not deadline or runtime.current_frame.at <= deadline:

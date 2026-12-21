@@ -9,6 +9,14 @@ from scenarios.pricing_scenario import (
     VENDOR,
     send_events,
 )
+from seedrail_contracts.task_definitions import (
+    DependencyGroup,
+    DependencyRule,
+    InstanceKey,
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -16,14 +24,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
     WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    DependencyGroup,
-    DependencyRule,
-    InstanceKey,
-    TaskDependency,
-    TaskSpec,
-    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -36,10 +36,10 @@ def test_withdraw_prices_before_publication():
         blocks a valid alternative feed or exposes a later failure as the task result.
     """
     scheduler = StepScheduler()
-    signed = InstanceKey("pricing", "sign_report", MONDAY)
-    report = InstanceKey("pricing", "publish_report", MONDAY)
-    alert = InstanceKey("pricing", "import_failure_alert", MONDAY)
-    fallback = InstanceKey("pricing", "backup_report", MONDAY)
+    signed = InstanceKey("pricing.sign_report", MONDAY)
+    report = InstanceKey("pricing.publish_report", MONDAY)
+    alert = InstanceKey("pricing.import_failure_alert", MONDAY)
+    fallback = InstanceKey("pricing.backup_report", MONDAY)
     prices = TaskDependency(EXCHANGE)
     either = DependencyGroup(DependencyRule.ANY, (prices, TaskDependency(VENDOR)))
     desk = WorkerSnapshot("valuation", 2, {"valuation"})

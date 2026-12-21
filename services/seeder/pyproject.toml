@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seedrail-seeder"
+version = "0.0.2"
+requires-python = ">=3.14"
+dependencies = ["seedrail-contracts==0.0.2", "lclang==1.1.4", "pydantic>=2.12,<3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+seedrail-seeder = "seedrail_seeder.seed_command:run_command"

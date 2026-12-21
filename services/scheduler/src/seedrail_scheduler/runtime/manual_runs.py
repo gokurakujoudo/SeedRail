@@ -2,8 +2,8 @@
 
 from dataclasses import replace
 
+from seedrail_contracts.task_definitions import TERMINAL_STATES, TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskInstance
-from seedrail_scheduler.domain.task_definitions import TERMINAL_STATES, TaskState
 
 from .execution_lifecycle import ExecutionLifecycle
 

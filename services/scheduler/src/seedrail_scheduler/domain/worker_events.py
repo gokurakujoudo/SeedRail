@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from .task_definitions import normalize_instant
+from seedrail_contracts.task_definitions import normalize_instant
 
 
 @dataclass(frozen=True)

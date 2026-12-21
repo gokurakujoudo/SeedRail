@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
+from seedrail_contracts.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DispatchExpired,
@@ -11,7 +12,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
 )
-from seedrail_scheduler.domain.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 

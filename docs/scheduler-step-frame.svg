@@ -9,7 +9,7 @@
 .back{stroke-dasharray:6 5}.manual{stroke:#00533e;stroke-width:2.5}.rule{stroke:#cedcd6}
 .terminal{fill:#f6f9f7;stroke:#61747a}.tag{font-weight:650;font-size:16px}
 </style><marker id="frame0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#475e65"/></marker><marker id="frame1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#00533e"/></marker></defs>
-<rect width="1280" height="1080" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">02</text><text x="116" y="54" class="heading" text-anchor="start">Scheduler 单帧处理流程</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2 · 设计</text>
+<rect width="1280" height="1080" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">02</text><text x="116" y="54" class="heading" text-anchor="start">Scheduler 单帧处理流程</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2</text>
 <text x="40" y="90" class="note" text-anchor="start">每帧处理一个逻辑时刻。先收齐本帧输入，再按事件类型推进状态。所有受影响的实例稳定后，才分配 Worker。</text><line class="rule" x1="40" y1="112" x2="1240" y2="112"/>
 <path class="edge " d="M276 184V216" marker-end="url(#frame0)"/>
 <path class="edge " d="M276 296V344" marker-end="url(#frame0)"/>
@@ -23,10 +23,10 @@
 <path class="edge " d="M276 936V960" marker-end="url(#frame0)"/>
 <rect x="92" y="136" width="368" height="48" rx="20" class="box"/><text x="276" y="166" class="tag" text-anchor="middle">取最近有效时刻 t，合并同刻输入</text>
 <text x="604" y="155" class="tag" text-anchor="start">过滤失效计时器，固定本帧事件集合</text><text x="604" y="182" class="small" text-anchor="start">没有有效事件时不创建帧。取出后才到达的同刻事件进入下一帧。</text>
-<g><rect x="92" y="216" width="368" height="80" rx="8" class="box "/><text x="276" y="252" class="name" text-anchor="middle">01　登记实例</text><text x="276" y="277" class="small" text-anchor="middle">整批校验 → 拓扑排序 → 创建首次执行</text></g>
-<text x="604" y="251" class="tag" text-anchor="start">重复定义不增建执行。冲突或环路使本批注册整体失败。</text><text x="604" y="278" class="small" text-anchor="start">登记为 Initialized 或 Paused。失败时保留已有实例，继续处理其事件。</text>
-<g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理回报和换版停止确认</text><text x="276" y="405" class="small" text-anchor="middle">容量 → 接收 → 启动 → 完成 → 超期确认 → 覆盖</text></g>
-<text x="604" y="379" class="tag" text-anchor="start">按执行 ID 定位。完成回报先于同刻的超时。</text><text x="604" y="406" class="small" text-anchor="start">关闭执行时释放容量。确认被换版覆盖的旧执行不得重试，Paused 被覆盖记为 Error。</text>
+<g><rect x="92" y="216" width="368" height="80" rx="8" class="box "/><text x="276" y="252" class="name" text-anchor="middle">01　校验导入批次</text><text x="276" y="277" class="small" text-anchor="middle">比较定义 → 校验候选图 → 登记或请求停止</text></g>
+<text x="604" y="251" class="tag" text-anchor="start">相同定义保持原状。批内冲突或环路使整批导入失败。</text><text x="604" y="278" class="small" text-anchor="start">无需等待时整批激活。否则冻结新定义，已派发的旧执行保留槽位，等待确认。</text>
+<g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理回报和换版停止确认</text><text x="276" y="405" class="small" text-anchor="middle">容量 → 接收 → 启动 → 完成 → 超期 → 停止确认</text></g>
+<text x="604" y="379" class="tag" text-anchor="start">按执行 ID 处理回报。自然完成优先于同帧停止确认和超时。</text><text x="604" y="406" class="small" text-anchor="start">旧执行全部结束后整批换图，按初态创建首次执行。再处理排队的导入请求。</text>
 <g><rect x="92" y="472" width="368" height="80" rx="8" class="box focus"/><text x="276" y="508" class="name accent" text-anchor="middle">03　处理人工操作和计时器</text><text x="276" y="533" class="small" text-anchor="middle">先按提交顺序操作实例，再检查有效计时器</text></g>
 <text x="604" y="507" class="tag" text-anchor="start">以此刻的实例为准。操作后重新核对计时器所属的执行。</text><text x="604" y="534" class="small" text-anchor="start">Pause 使原计时器失效。Resume 恢复原时间，先进入 WaitTime，本帧继续判断。</text>
 <g><rect x="92" y="600" width="368" height="80" rx="8" class="box "/><text x="276" y="636" class="name" text-anchor="middle">04　按拓扑顺序重新求值</text><text x="276" y="661" class="small" text-anchor="middle">只处理新增、变化和受影响的实例</text></g>

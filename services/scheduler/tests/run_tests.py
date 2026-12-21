@@ -1,4 +1,4 @@
-"""Run the scheduler suites in disposable workspaces with test-owned settings."""
+"""Run all SeedRail suites in disposable workspaces with test-owned settings."""
 
 import argparse
 import os
@@ -40,17 +40,29 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
     """Copy local scenarios and supply either source modules or an installed wheel.
 
     :param root: Empty workspace for this suite.
-    :param wheel: Build and install the scheduler from a disposable source copy.
+    :param wheel: Build and install the three packages from a disposable source copy.
     :returns: None.
     :raises OSError: Project files cannot be copied or Python cannot start.
-    :raises subprocess.CalledProcessError: Building or installing the package failed.
+    :raises subprocess.CalledProcessError: Building or installing a package failed.
+    :raises RuntimeError: Installed package metadata is incomplete.
     """
     ignore = shutil.ignore_patterns("__pycache__", "*.egg-info", ".pytest_cache")
     shutil.copytree(SERVICE_ROOT / "tests", root / "tests", ignore=ignore)
-    project = root / "package" if wheel else root
-    shutil.copytree(SERVICE_ROOT / "src", project / "src", ignore=ignore)
+    projects = (
+        SERVICE_ROOT.parents[1] / "packages/contracts",
+        SERVICE_ROOT.parent / "seeder",
+        SERVICE_ROOT,
+    )
+    build_paths: list[str] = []
+    for package in projects:
+        if package != SERVICE_ROOT:
+            shutil.copytree(package / "tests", root / "tests", ignore=ignore, dirs_exist_ok=True)
+        project = root / package.name if wheel else root
+        shutil.copytree(package / "src", project / "src", ignore=ignore, dirs_exist_ok=True)
+        if wheel:
+            shutil.copyfile(package / "pyproject.toml", project / "pyproject.toml")
+            build_paths.append(f"./{package.name}")
     if wheel:
-        shutil.copyfile(SERVICE_ROOT / "pyproject.toml", project / "pyproject.toml")
         run_module(
             root,
             "pip",
@@ -58,11 +70,18 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
             "--disable-pip-version-check",
             "--no-cache-dir",
             "--no-deps",
+            "--no-build-isolation",
+            "--no-index",
             "--no-compile",
             "--target",
             "src",
-            "./package",
+            *build_paths,
         )
+        metadata = list((root / "src").glob("seedrail_*.dist-info/METADATA"))
+        if len(metadata) != len(projects):
+            raise RuntimeError(
+                f"Expected {len(projects)} SeedRail packages in {root}. Found {metadata}."
+            )
 
 
 def run_suite(suite: str, wheel: bool) -> None:
@@ -80,7 +99,7 @@ def run_suite(suite: str, wheel: bool) -> None:
         print(f"Running {suite} in {root}", flush=True)
         prepare_workspace(root, wheel)
         config = "tests/pyproject.toml"
-        args = ("-c", config, "-q", "-s", f"tests/{suite}")
+        args = ("-c", config, "-q", f"tests/{suite}")
         if suite == "unit":
             run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
             run_module(root, "coverage", "report", "--rcfile", config)

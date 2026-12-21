@@ -1,7 +1,7 @@
 """Hold and resume an existing attempt without changing its original schedule."""
 
+from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskInstance
-from seedrail_scheduler.domain.task_definitions import TaskState
 
 from .execution_lifecycle import ExecutionLifecycle
 

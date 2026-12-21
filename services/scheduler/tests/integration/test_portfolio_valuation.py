@@ -11,6 +11,14 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
+from seedrail_contracts.task_definitions import (
+    DependencyGroup,
+    DependencyRule,
+    InstanceKey,
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -19,14 +27,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
     WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    DependencyGroup,
-    DependencyRule,
-    InstanceKey,
-    TaskDependency,
-    TaskSpec,
-    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -39,10 +39,10 @@ def test_publish_fund_valuation(recover):
     :returns: None.
     :raises AssertionError: Dispatch order, worker reservations or audit history diverge.
     """
-    fund = {"portfolio": "balanced-fund"}
-    holdings = InstanceKey("positions", "load_close", FRIDAY, fund)
-    valuation = InstanceKey("nav", "calculate_nav", MONDAY, fund)
-    publication = InstanceKey("nav", "publish_nav", MONDAY, fund)
+    fund = "balanced-fund"
+    holdings = InstanceKey(f"positions.load_close.{fund}", FRIDAY)
+    valuation = InstanceKey(f"nav.calculate_nav.{fund}", MONDAY)
+    publication = InstanceKey(f"nav.publish_nav.{fund}", MONDAY)
     prices = DependencyGroup(DependencyRule.ANY, (TaskDependency(EXCHANGE), TaskDependency(VENDOR)))
     inputs = DependencyGroup(DependencyRule.ALL, (TaskDependency(holdings), prices))
     cutoff = OPEN_TIME + 60 * MINUTE

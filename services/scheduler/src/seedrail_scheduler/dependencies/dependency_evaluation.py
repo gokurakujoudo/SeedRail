@@ -2,13 +2,7 @@
 
 from collections.abc import Mapping
 
-from seedrail_scheduler.domain.execution_records import (
-    DependencyDecision,
-    DependencyEvidence,
-    DependencyVerdict,
-    TaskInstance,
-)
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     TERMINAL_STATES,
     DependencyGroup,
     DependencyRule,
@@ -16,10 +10,18 @@ from seedrail_scheduler.domain.task_definitions import (
     TaskDependency,
     TaskState,
 )
+from seedrail_scheduler.domain.execution_records import (
+    DependencyDecision,
+    DependencyEvidence,
+    DependencyVerdict,
+    TaskInstance,
+)
 
 
 def evaluate_dependencies(
-    expr: TaskDependency | DependencyGroup | None, tasks: Mapping[InstanceKey, TaskInstance]
+    expr: TaskDependency | DependencyGroup | None,
+    tasks: Mapping[InstanceKey, TaskInstance],
+    switching: frozenset[InstanceKey] = frozenset(),
 ) -> DependencyDecision:
     """Decide whether current upstream states allow dispatch.
 
@@ -27,16 +29,36 @@ def evaluate_dependencies(
     group already matches. Missing parents can still arrive.
 
     :param expr: Release condition or no dependencies.
+    :param switching: Keys temporarily unavailable during an atomic replacement.
     :param tasks: Current instances indexed by logical key.
     :returns: Verdict, upstream evidence, settlement flag and explanation.
     """
     if expr is None:
         return DependencyDecision(DependencyVerdict.SATISFIED)
     if isinstance(expr, TaskDependency):
+        if expr.target in switching:
+            return DependencyDecision(
+                DependencyVerdict.WAITING,
+                (DependencyEvidence(expr.target, None, None, expr.required),),
+                False,
+                f"Upstream task {expr.target} is changing versions.",
+            )
         task = tasks.get(expr.target)
         state = task.state if task else None
         evidence: tuple[DependencyEvidence, ...] = (
-            DependencyEvidence(expr.target, task.result_id if task else None, state, expr.required),
+            DependencyEvidence(
+                expr.target,
+                task.result_id if task else None,
+                state,
+                expr.required,
+                (
+                    task.best_result.task_instance_version
+                    if task.best_result and state in TERMINAL_STATES
+                    else task.task_instance_version
+                )
+                if task
+                else None,
+            ),
         )
         if state not in TERMINAL_STATES:
             return DependencyDecision(
@@ -60,7 +82,7 @@ def evaluate_dependencies(
             reason=f"Upstream task {expr.target} ended in {state}. Expected {expr.required or 'Success or Skipped'}.",
         )
 
-    results = [evaluate_dependencies(child, tasks) for child in expr.children]
+    results = [evaluate_dependencies(child, tasks, switching) for child in expr.children]
     hits = [d for d in results if d.verdict == DependencyVerdict.SATISFIED]
     waiting = [d for d in results if d.verdict == DependencyVerdict.WAITING]
     settled = all(d.settled for d in results)

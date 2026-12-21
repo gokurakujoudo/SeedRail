@@ -17,6 +17,12 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
+from seedrail_contracts.task_definitions import (
+    InstanceKey,
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -24,12 +30,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
     TaskControl,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    InstanceKey,
-    TaskDependency,
-    TaskSpec,
-    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -106,7 +106,7 @@ def test_wait_after_retry_exhaustion(recover):
     :raises AssertionError: The observed schedule differs from the expected outcome.
     """
     scheduler = StepScheduler()
-    upstream = InstanceKey("holdings", "load", FRIDAY, {"portfolio": "A"})
+    upstream = InstanceKey("holdings.load.A", FRIDAY)
     report = TaskSpec(SNAPSHOT, TaskDependency(upstream), deadline=OPEN_TIME + 60 * MINUTE)
     send_events(
         scheduler,

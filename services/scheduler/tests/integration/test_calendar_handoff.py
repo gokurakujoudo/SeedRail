@@ -3,7 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 
 from scenarios.settlement_scenario import DAY, LOCAL_WORKER
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     InstanceKey,
     TaskSpec,
 )
@@ -20,7 +20,7 @@ def test_calendar_resolved_times_and_seeder_command_are_opaque():
     group = "positions"
     as_of_date = date(2026, 12, 21)
     a, b, seed = (
-        InstanceKey(group, name, as_of_date, {"portfolio": "A"})
+        InstanceKey(f"{group}.{name}.A", as_of_date)
         for name in ["load_equities", "load_bonds", "seed_next_date"]
     )
     zone = timezone(timedelta(hours=8))

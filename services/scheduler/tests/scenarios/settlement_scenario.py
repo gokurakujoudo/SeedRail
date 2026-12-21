@@ -2,11 +2,11 @@
 
 from datetime import UTC, datetime, timedelta
 
+from seedrail_contracts.task_definitions import (
+    InstanceKey,
+)
 from seedrail_scheduler.domain.execution_records import (
     WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    InstanceKey,
 )
 
 OPEN_TIME = datetime(2026, 12, 18, 9, tzinfo=UTC)
@@ -20,4 +20,4 @@ def make_settlement_key(index):
     :param index: Settlement partition.
     :returns: Logical key for the fixture date.
     """
-    return InstanceKey("settlement", f"settle_{index}", OPEN_TIME.date())
+    return InstanceKey(f"settlement.settle_{index}", OPEN_TIME.date())

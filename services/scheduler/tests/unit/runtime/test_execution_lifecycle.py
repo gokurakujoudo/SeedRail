@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
 from scenarios.settlement_scenario import DAY, LOCAL_WORKER, OPEN_TIME, make_settlement_key
+from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DispatchExpired,
@@ -15,7 +16,6 @@ from seedrail_scheduler.domain.execution_records import (
     TaskControl,
     WorkerSnapshot,
 )
-from seedrail_scheduler.domain.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
@@ -267,14 +267,20 @@ def test_close_superseded_import(stage, expected):
     if stage in ("running", "returned"):
         scheduler.post_events(CUTOFF, ExecutionStarted(1))
         scheduler.step_frame()
-    scheduler.post_events(CUTOFF + MINUTE, ExecutionSuperseded(1), ExecutionSuperseded(1))
+    scheduler.post_events(
+        CUTOFF + MINUTE,
+        TaskSpec(BALANCE, priority=9, initial_state=TaskState.PAUSED),
+        ExecutionSuperseded(1),
+        ExecutionSuperseded(1),
+    )
     if stage == "returned":
         scheduler.post_events(CUTOFF + MINUTE, ExecutionFinished(1, 3))
     frame = scheduler.step_frame()
     (closed,) = frame.completed
     assert closed.outcome == expected and not frame.dispatches and not frame.rejected
     assert not any(frame.occupied.values()) and frame.next_at is None
-    assert scheduler.tasks[BALANCE].attempts == [1]
+    assert scheduler.versions[BALANCE][0].attempts == [1]
+    assert scheduler.tasks[BALANCE].attempts == [2]
     if stage == "returned":
         assert closed.exit_code == 3 and closed.error is None
     else:

@@ -3,11 +3,11 @@
 from datetime import timedelta
 
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF
+from seedrail_contracts.task_definitions import InstanceKey, TaskDependency, TaskSpec
 from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
 )
-from seedrail_scheduler.domain.task_definitions import InstanceKey, TaskDependency, TaskSpec
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
@@ -18,7 +18,7 @@ def test_daily_balance_chain_from_opening_ledger():
     :raises AssertionError: The chain skips a day or uses another desk's result.
     """
     keys = [
-        InstanceKey("settlement", "roll_balance", CUTOFF.date() - timedelta(days=i), {"desk": "FX"})
+        InstanceKey("settlement.roll_balance.FX", CUTOFF.date() - timedelta(days=i))
         for i in (3, 2, 1, 0)
     ]
     scheduler = StepScheduler()

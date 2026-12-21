@@ -1,11 +1,9 @@
 """Validate business keys, dependency groups and time windows."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from scenarios.cash_scenario import BALANCE, CUTOFF, MINUTE
-from scenarios.report_scenario import FRIDAY, MONDAY, make_report_key
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     DependencyGroup,
     DependencyRule,
     InstanceKey,
@@ -14,21 +12,24 @@ from seedrail_scheduler.domain.task_definitions import (
     TaskState,
 )
 
+FRIDAY = date(2026, 12, 18)
+MONDAY = date(2026, 12, 21)
+CUTOFF = datetime(2026, 12, 21, 10, tzinfo=UTC)
+MINUTE = timedelta(minutes=1)
+BALANCE = InstanceKey("settlement.roll_balance.FX", MONDAY)
+PRICES = InstanceKey("reports.daily_prices", MONDAY)
 
-def test_locator_is_frozen_and_canonical():
-    """Keep portfolio identity stable when the caller edits the original locator.
+
+def test_distinguish_business_dates():
+    """Preserve the rendered portfolio ID and separate trading dates.
 
     :returns: None.
-    :raises AssertionError: The observed dependency result differs from the expected outcome.
+    :raises AssertionError: IDs or dates silently collapse.
     """
-    values = {"market": "CN", "portfolio": "A"}
-    original = InstanceKey("positions", "load_holdings", FRIDAY, values)
-    values["portfolio"] = "B"
-    assert original == make_report_key(
-        "load_holdings", "positions", FRIDAY, portfolio="A", market="CN"
-    )
-    assert original != InstanceKey("positions", "load_holdings", FRIDAY, values)
-    assert original != make_report_key("load_holdings", "positions", MONDAY, **values)
+    original = InstanceKey("positions.load.A", FRIDAY)
+    assert original != InstanceKey("positions.load.a", FRIDAY)
+    assert original != InstanceKey("positions.load.A", MONDAY)
+    assert original != InstanceKey(" positions.load.A", FRIDAY)
 
 
 @pytest.mark.parametrize(
@@ -50,7 +51,7 @@ def test_invalid_threshold(rule, n):
     :raises AssertionError: The observed dependency result differs from the expected outcome.
     """
     with pytest.raises(ValueError):
-        DependencyGroup(rule, (TaskDependency(make_report_key("daily_prices")),), n)
+        DependencyGroup(rule, (TaskDependency(PRICES),), n)
 
 
 def test_invalid_time_and_empty_group():
@@ -62,10 +63,10 @@ def test_invalid_time_and_empty_group():
     with pytest.raises(ValueError):
         DependencyGroup(DependencyRule.ANY, ())
     with pytest.raises(ValueError, match="time zone"):
-        TaskSpec(make_report_key("daily_prices"), not_before=datetime(2026, 1, 1))
+        TaskSpec(PRICES, not_before=datetime(2026, 1, 1))
     with pytest.raises(ValueError):
         TaskSpec(
-            make_report_key("daily_prices"),
+            PRICES,
             not_before=datetime(2026, 1, 2, tzinfo=UTC),
             deadline=datetime(2026, 1, 1, tzinfo=UTC),
         )
@@ -77,8 +78,8 @@ def test_invalid_settlement_policy():
     :returns: None.
     :raises AssertionError: A diagnostic omits its business context.
     """
-    with pytest.raises(ValueError, match="settlement.*task=''"):
-        InstanceKey("settlement", "", CUTOFF.date())
+    with pytest.raises(ValueError, match="task_instance_id"):
+        InstanceKey("  ", CUTOFF.date())
     with pytest.raises(ValueError, match="roll_balance.*retries=-1"):
         TaskSpec(BALANCE, retries=-1)
     with pytest.raises(ValueError, match="roll_balance.*retry_delay=-1"):

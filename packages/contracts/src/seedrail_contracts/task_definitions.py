@@ -1,7 +1,6 @@
 """Define immutable task inputs and logical business identities."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
@@ -50,46 +49,31 @@ TERMINAL_STATES = frozenset(
 )
 
 
-@dataclass(frozen=True, order=True, init=False)
+@dataclass(frozen=True, order=True)
 class InstanceKey:
-    """Identify a task by group, task, business date and business dimensions.
+    """Identify one logical task across sources, versions and executions.
 
-    :param task_group_id: Originating task group.
-    :param task_id: Task within its group.
-    :param as_of_date: Business date.
-    :param locator: Sorted dimensions that identify the partition.
+    :param task_instance_id: Exact text rendered by the group expression.
+    :param as_of_date: Business date independent of scheduler time.
     """
 
-    task_group_id: str
-    task_id: str
+    task_instance_id: str
     as_of_date: date
-    locator: tuple[tuple[str, str], ...]
 
-    def __init__(
-        self,
-        task_group_id: str,
-        task_id: str,
-        as_of_date: date,
-        locator: Mapping[str, str] | None = None,
-    ):
-        """Identify one task across registration batches and execution attempts.
+    def __post_init__(self) -> None:
+        """Reject blank identifiers and timestamps used in place of business dates.
 
-        :param task_group_id: Stable group identifier.
-        :param task_id: Task identifier within the group.
-        :param as_of_date: Business date, independent of the scheduler clock.
-        :param locator: Business dimensions copied in sorted key order.
         :returns: None.
-        :raises ValueError: An identifier is empty or the business date is invalid.
+        :raises ValueError: The identifier or business date is invalid.
         """
-        if not task_group_id or not task_id or type(as_of_date) is not date:
+        if (
+            type(self.task_instance_id) is not str
+            or not self.task_instance_id.strip()
+            or type(self.as_of_date) is not date
+        ):
             raise ValueError(
-                f"Provide a group ID, a task ID and a business date. "
-                f"Received group={task_group_id!r}, task={task_id!r}, as_of_date={as_of_date!r}."
+                f"Provide a nonblank task_instance_id and a business date. Received {self!r}."
             )
-        object.__setattr__(self, "task_group_id", task_group_id)
-        object.__setattr__(self, "task_id", task_id)
-        object.__setattr__(self, "as_of_date", as_of_date)
-        object.__setattr__(self, "locator", tuple(sorted((locator or {}).items())))
 
 
 class DependencyRule(StrEnum):
@@ -175,6 +159,10 @@ class TaskSpec:
     :param timeout: Maximum duration from actual start.
     :param argv: Resolved command and arguments.
     :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
+    :param task_id: Local name retained for tracing, independent of the logical key.
+    :param business_calendar: Calendar used to resolve the concrete dates.
+    :param cwd: Optional working directory for the worker.
+    :param env: Sorted environment overrides for the worker.
     :param initial_state: Seed the first execution as Initialized or Paused.
     """
 
@@ -190,6 +178,10 @@ class TaskSpec:
     argv: tuple[str, ...] = ()
     expected_exit_codes: list[int] | tuple[int, ...] | None = None
     initial_state: TaskState = TaskState.INITIALIZED
+    task_id: str = field(default="", compare=False)
+    business_calendar: str = field(default="", compare=False)
+    cwd: str | None = None
+    env: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         """Freeze mutable inputs and normalize both inclusive time bounds to UTC.
@@ -210,6 +202,7 @@ class TaskSpec:
         object.__setattr__(self, "initial_state", TaskState(self.initial_state))
         object.__setattr__(self, "tags", frozenset(self.tags))
         object.__setattr__(self, "argv", tuple(self.argv))
+        object.__setattr__(self, "env", tuple(sorted(self.env)))
         codes = self.expected_exit_codes
         if codes is not None:
             if type(codes) not in (list, tuple) or any(type(code) is not int for code in codes):

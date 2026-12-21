@@ -9,6 +9,7 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
+from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -16,7 +17,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
 )
-from seedrail_scheduler.domain.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 

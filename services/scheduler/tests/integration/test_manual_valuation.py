@@ -9,19 +9,18 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
-from seedrail_scheduler.domain.execution_records import (
-    ControlAction,
-    ExecutionFinished,
-    ExecutionStarted,
-    ExecutionSuperseded,
-    TaskControl,
-    WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     InstanceKey,
     TaskDependency,
     TaskSpec,
     TaskState,
+)
+from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+    WorkerSnapshot,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -40,7 +39,7 @@ def test_correct_snapshot_after_market_close():
         deadline=OPEN_TIME + 2 * MINUTE,
         tags={"pricing"},
     )
-    publication = InstanceKey("pricing", "release_fund_prices", MONDAY)
+    publication = InstanceKey("pricing.release_fund_prices", MONDAY)
     release = TaskSpec(publication, TaskDependency(SNAPSHOT, TaskState.SUCCESS))
     pricing = WorkerSnapshot("pricing", 1, {"pricing"})
     mark = TaskControl(SNAPSHOT, ControlAction.MARK_AS_READY)
@@ -193,7 +192,11 @@ def test_replace_paused_price_retry():
     feed = scheduler.tasks[EXCHANGE]
     assert feed.state == TaskState.PAUSED and scheduler.get_next_time() is None
     retry = feed.active_id
-    replaced = send_events(scheduler, OPEN_TIME + MINUTE, ExecutionSuperseded(retry))
+    replaced = send_events(
+        scheduler,
+        OPEN_TIME + MINUTE,
+        TaskSpec(EXCHANGE, priority=2, initial_state=TaskState.PAUSED),
+    )
     (closed,) = replaced.completed
     assert closed.execution_id == retry and closed.outcome == TaskState.ERROR
     assert "new task instance version" in closed.error

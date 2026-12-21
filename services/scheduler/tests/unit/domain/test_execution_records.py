@@ -3,12 +3,12 @@
 import pytest
 from scenarios.cash_scenario import BALANCE, CUTOFF
 from scenarios.settlement_scenario import make_settlement_key
+from seedrail_contracts.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     TaskControl,
     TaskExecution,
     TaskInstance,
 )
-from seedrail_scheduler.domain.task_definitions import TaskSpec, TaskState
 
 
 def test_reject_ambiguous_rerun():
