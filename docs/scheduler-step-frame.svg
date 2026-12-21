@@ -1,0 +1,41 @@
+<svg viewBox="0 0 1280 1080" role="img" aria-labelledby="rail-frame-title rail-frame-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="rail-frame-title">SeedRail · Scheduler 单帧处理流程</title><desc id="rail-frame-desc">每帧处理一个逻辑时刻。先收齐本帧输入，再按事件类型推进状态。所有受影响的实例稳定后，才分配 Worker。</desc>
+<defs>
+<style>text{fill:#273343;font:16px "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
+.heading{font-size:26px;font-weight:700}.no,.accent{font-weight:700;fill:#00533e}.no{font-size:20px}
+.note,.small{fill:#475e65}.small{font-size:14px}.name{font-size:20px;font-weight:650}
+.box{fill:#fff;stroke:#61747a;stroke-width:1.6}.check{fill:#f5f8f6;stroke:#8b9e9a;stroke-dasharray:5 4}
+.focus{fill:#edf6ee;stroke:#00533e;stroke-width:2}.edge{fill:none;stroke:#475e65;stroke-width:2}
+.back{stroke-dasharray:6 5}.manual{stroke:#00533e;stroke-width:2.5}.rule{stroke:#cedcd6}
+.terminal{fill:#f6f9f7;stroke:#61747a}.tag{font-weight:650;font-size:16px}
+</style><marker id="frame0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#475e65"/></marker><marker id="frame1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#00533e"/></marker></defs>
+<rect width="1280" height="1080" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">02</text><text x="116" y="54" class="heading" text-anchor="start">Scheduler 单帧处理流程</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2 · 设计</text>
+<text x="40" y="90" class="note" text-anchor="start">每帧处理一个逻辑时刻。先收齐本帧输入，再按事件类型推进状态。所有受影响的实例稳定后，才分配 Worker。</text><line class="rule" x1="40" y1="112" x2="1240" y2="112"/>
+<path class="edge " d="M276 184V216" marker-end="url(#frame0)"/>
+<path class="edge " d="M276 296V344" marker-end="url(#frame0)"/>
+<path class="edge " d="M276 424V472" marker-end="url(#frame0)"/>
+<path class="edge " d="M276 552V600" marker-end="url(#frame0)"/>
+<path class="edge " d="M276 680V712" marker-end="url(#frame0)"/>
+<path class="edge " d="M276 824V856" marker-end="url(#frame0)"/>
+<rect x="284" y="828" width="80" height="24" fill="#fff"/><text x="324" y="845" class="small" text-anchor="middle">否</text>
+<path class="edge back" d="M444 768H516Q524 768 524 760V648Q524 640 516 640H460" marker-end="url(#frame0)"/>
+<rect x="456" y="736" width="48" height="24" fill="#fff"/><text x="480" y="753" class="small" text-anchor="middle">是</text>
+<path class="edge " d="M276 936V960" marker-end="url(#frame0)"/>
+<rect x="92" y="136" width="368" height="48" rx="20" class="box"/><text x="276" y="166" class="tag" text-anchor="middle">取最近有效时刻 t，合并同刻输入</text>
+<text x="604" y="155" class="tag" text-anchor="start">过滤失效计时器，固定本帧事件集合</text><text x="604" y="182" class="small" text-anchor="start">没有有效事件时不创建帧。取出后才到达的同刻事件进入下一帧。</text>
+<g><rect x="92" y="216" width="368" height="80" rx="8" class="box "/><text x="276" y="252" class="name" text-anchor="middle">01　登记实例</text><text x="276" y="277" class="small" text-anchor="middle">整批校验 → 拓扑排序 → 创建首次执行</text></g>
+<text x="604" y="251" class="tag" text-anchor="start">重复定义不增建执行。冲突或环路使本批注册整体失败。</text><text x="604" y="278" class="small" text-anchor="start">记录拒绝原因，继续处理已有实例的事件。成功后安排时间唤醒，并标记受影响的下游。</text>
+<g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理 Worker 回报</text><text x="276" y="405" class="small" text-anchor="middle">容量更新 → 接收 → 启动 → 完成 → 未启动确认</text></g>
+<text x="604" y="379" class="tag" text-anchor="start">按执行 ID 定位。完成回报先于同刻的超时。</text><text x="604" y="406" class="small" text-anchor="start">忽略已关闭执行的迟到回报。关闭时释放容量，按退出码判定结果，必要时创建重试。</text>
+<g><rect x="92" y="472" width="368" height="80" rx="8" class="box focus"/><text x="276" y="508" class="name accent" text-anchor="middle">03　处理人工操作和计时器</text><text x="276" y="533" class="small" text-anchor="middle">先按提交顺序操作实例，再检查有效计时器</text></g>
+<text x="604" y="507" class="tag" text-anchor="start">以此刻的实例为准。操作后重新核对计时器所属的执行。</text><text x="604" y="534" class="small" text-anchor="start">若失败回报刚创建重试，Cancel 会取消这条重试。Abolish 使未派发下游重新判断依赖。</text>
+<g><rect x="92" y="600" width="368" height="80" rx="8" class="box "/><text x="276" y="636" class="name" text-anchor="middle">04　按拓扑顺序重新求值</text><text x="276" y="661" class="small" text-anchor="middle">只处理新增、变化和受影响的实例</text></g>
+<text x="604" y="635" class="tag" text-anchor="start">依次检查截止时间、最早开始或重试时间、依赖条件。</text><text x="604" y="662" class="small" text-anchor="start">跳过终态、已派发和人工放行的执行。状态变化可能使更多下游需要检查。</text>
+<path d="M276 712L444 768L276 824L108 768Z" class="box"/><text x="276" y="774" class="tag" text-anchor="middle">还有待检查实例？</text>
+<text x="604" y="763" class="tag" text-anchor="start">同帧内重复求值，直到没有待检查的实例。</text><text x="604" y="790" class="small" text-anchor="start">此处只处理本帧产生的状态变化。新的同刻外部输入留给下一帧。</text>
+<g><rect x="92" y="856" width="368" height="80" rx="8" class="box "/><text x="276" y="892" class="name" text-anchor="middle">05　派发 Ready 执行</text><text x="276" y="917" class="small" text-anchor="middle">按优先级降序，同级按实例键排序</text></g>
+<text x="604" y="891" class="tag" text-anchor="start">选择在线、标签匹配且有容量的 Worker。</text><text x="604" y="918" class="small" text-anchor="start">沿用执行 ID，冻结依赖证据并预留容量。没有合适的 Worker 时继续排队。</text>
+<rect x="92" y="960" width="368" height="48" rx="20" class="box"/><text x="276" y="990" class="tag" text-anchor="middle">记录帧结果与下一唤醒时间</text>
+<text x="604" y="971" class="tag" text-anchor="start">分别记录执行结果与实例状态变化，保留依赖证据、派发、容量和诊断。</text><text x="604" y="998" class="small" text-anchor="start">下一时刻可与本帧相同。没有后续事件时，等待新输入。</text>
+<line class="rule" x1="40" y1="1016" x2="1240" y2="1016"/><text x="40" y="1056" class="small" text-anchor="start">实线表示本帧处理顺序，虚线表示同帧内再次求值。例如，09:00 同时收到启动、正常完成和取消，先确定完成结果，再按当前实例状态判断取消。</text>
+</svg>

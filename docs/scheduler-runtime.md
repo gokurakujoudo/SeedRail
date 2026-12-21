@@ -1,45 +1,29 @@
-# SeedRail 0.0.1 调度引擎
+# SeedRail 调度引擎 · 0.0.2 开发版
 
-Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。0.0.1 先实现后半段，输入是已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
+Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。当前分支已实现调度部分，输入是已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
 
-## 任务状态转移图
+## 任务状态总图
 
-[完整状态图（离线 HTML，支持分图打印）](task-state-transitions.html)分为等待与派发、七种终态与人工停止、人工运行与重试三幅图。下面的总图用实线表示自动调度，用虚线表示人工操作。方框中的 Ready 分成派发前后两处，方便判断何时可以跳过、废弃和重新检查依赖。
+![任务实例与执行的状态、人工操作、重试和结果优先级](task-state-transitions.svg)
 
-```mermaid
-flowchart TD
-    Seed([Seed 创建首次执行]) --> I[Initialized]
-    I --> T{检查启动窗口}
-    T -->|尚早| W[WaitTime]
-    W -->|到点| T
-    T -->|窗口内| D{检查依赖}
-    D -->|WAITING 或 IMPOSSIBLE| P[WaitDependency]
-    P -->|上游变化| T
-    D -->|SATISFIED| Q[Ready · 未派发]
-    Q -->|普通执行的上游变化| T
-    W -. Mark as Ready .-> Q
-    P -. Mark as Ready .-> Q
-    Q -->|标签匹配且有容量| A[Ready · 已派发]
-    A -->|确认启动| R[Running]
-    R -->|退出码为 0| S[Success]
-    R -->|退出码非 0| F[Failure]
-    R -->|运行异常或超时| E[Error]
-    A -->|启动异常| E
-    T -->|已超期| O[Overdue]
-    A -->|已超期且确认未启动| O
-    F -->|还有额度| N[新建自动重试执行]
-    E -->|还有额度| N
-    N --> W
-    subgraph Manual[按任务实例当前状态执行人工操作]
-        U[任意未结束执行] -. Cancel .-> C[Cancelled]
-        B[未派发且未结束] -. Skip .-> K[Skipped]
-        B -. Abolish .-> H[Abolished]
-        Z[实例为任意终态] -. Force Rerun .-> X[新建执行并恢复重试额度]
-    end
-    X --> Q
-```
+## 单帧处理流程
 
-普通执行在 WaitTime、WaitDependency 或未派发的 Ready 期间超过截止时间，直接进入 Overdue。Mark as Ready 和 Force Rerun 对本次执行跳过整个启动窗口和依赖检查。自动重试重新检查这两项。只有当前执行结束且没有新执行等待或运行时，实例才显示[历史最佳终态](#重试和任务实例状态)。
+![Scheduler 取出同刻事件，登记实例，依序处理回报、控制和计时器，按拓扑顺序求值并派发](scheduler-step-frame.svg)
+
+[调度入口](../services/scheduler/src/seedrail_scheduler/runtime/scheduler_core.py)对同一帧的事件按类型分批，同类事件保持提交顺序。批量注册冲突只拒绝该批定义，已注册任务的事件继续处理。一次求值可能触发更多下游检查，全部稳定后才派发。当前帧新排入的同刻事件由下一帧处理。
+
+## 退出码与运行时限
+
+| 任务的 `expected_exit_codes` | 正常退出 0 | 正常退出 2 | 正常退出 7 |
+| --- | --- | --- | --- |
+| 省略、`None` 或 `[]` | Success | Success | Success |
+| `[0]` | Success | Failure | Failure |
+| `[0, 2]` | Success | Success | Failure |
+| `[2]` | Failure | Success | Failure |
+
+已有任务若只接受 0，需要显式配置 `[0]`。Scheduler 将空策略规范为 `None`，其余值去重、排序并冻结。即使不限制退出码，启动失败、执行异常和运行超时仍为 Error。正常退出始终保留实际退出码，Failure 和 Error 都可以触发自动重试。
+
+`deadline` 限制启动时间，`timeout` 从实际启动起计算。模拟器用完成回报到达的逻辑时刻作为结束时间。恰好在超时边界收到完成回报时按退出码判断。若迟到的启动回报与完成回报同帧到达，也检查实际经过的时间。
 
 ## 在 Windows 上验证
 
@@ -78,11 +62,12 @@ conda run -n py314 python -m venv venv
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |
 | domain | task_definitions | 业务键、时间窗口、依赖表达式和重试策略 |
-| domain | execution_records、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
+| domain | execution_records、worker_events、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
 | dependencies | instance_graph | 按批校验、拓扑排序、上下游索引和延迟绑定 |
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
-| runtime | execution_lifecycle | 事件队列、状态变更、执行回报和重试 |
-| runtime | operator_controls | 人工运行、停止、跳过和废弃 |
+| runtime | execution_lifecycle | 事件队列、状态变更、关闭执行与重试 |
+| runtime | worker_feedback | 接收、启动、退出码、异常和超期回报 |
+| runtime | operator_controls、manual_runs | 人工运行、停止、跳过和废弃 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
 
 `StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
@@ -91,13 +76,13 @@ conda run -n py314 python -m venv venv
 
 ## 重试和任务实例状态
 
-Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在 0.0.1 中，调度器接收已解析的实例定义，整批校验通过后为每个新增实例分配执行 ID，随后检查时间和依赖。重复 Seed 不会多建执行，注册失败的批次不会留下孤立的执行记录。
+Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前版本中，调度器接收已解析的实例定义，整批校验通过后为每个新增实例分配执行 ID，随后检查时间和依赖。重复 Seed 不会多建执行，注册失败的批次不会留下孤立的执行记录。
 
 每个任务实例可以保留多条执行记录，同时最多一条未结束。首次执行从等待、Ready、派发到完成沿用同一 ID，实际派发后才占用 Worker 容量。只有自动重试和 Force Rerun 会为已有实例追加执行记录。执行 ID 的分配顺序与实际派发顺序可以不同。
 
 1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
-2. 调度结束后，实例选择历史中优先级最高的终态。同档取最近一次。优先级从高到低为 Success、Cancelled 与 Skipped、Failure 与 Error 与 Overdue 与 Abolished。优先级相同只影响选取结果，依赖判断仍区分具体状态。
-3. `best_result` 保留最佳历史结果，`phase` 记录当前调度阶段，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
+2. 调度结束后，实例选择仍然有效且优先级最高的终态。同档取最近一次。优先级从高到低为有效的 Success、同档的 Abolished / Cancelled / Skipped、同档的 Failure / Error / Overdue。优先级相同只影响选取结果，依赖判断仍区分具体状态。
+3. `best_result` 保留最佳历史结果，`phase` 记录最近一次执行阶段或废弃操作，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
 
 [行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，第一次执行成功，第二次重跑失败，第三次自动重试也失败。重跑和重试期间下游一直等待。第三次结束后实例恢复 Success，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
 
@@ -111,7 +96,9 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在 0.0.1 
 | --- | --- | --- |
 | Mark as Ready | 当前执行处于 WaitTime 或 WaitDependency，包括自动重试 | 将原执行标记为 Ready，跳过依赖和启动时间检查，保留执行 ID、创建时间、尝试序号和已用重试次数 |
 | Force Rerun | 任务实例处于任意终态，无需派发历史 | 保留原执行，新建一条执行，忽略依赖和启动时间，直接进入 Ready，恢复完整的自动重试次数 |
-| Cancel | 等待、派发中或运行中 | 关闭当前执行并释放已占用的容量，保留历史记录 |
+| Skip | 未派发且尚未结束 | 关闭当前执行并记为 Skipped，默认可满足依赖 |
+| Abolish | 实例当前为 Success | 撤销该实例截至当前的全部成功结果，保留每次执行的原状态，实例变为 Abolished |
+| Cancel | 任意未结束的执行 | 关闭当前执行并释放已占用的容量，保留历史记录 |
 
 例如，第一次执行失败后，第二次执行原定五分钟后重试。操作员可以在等待期间用 Mark as Ready 提前放行第二次执行。如果五分钟到期后它仍在等上游，也可以直接放行。原定时器不再触发，已用重试次数保持不变。
 
@@ -124,6 +111,26 @@ Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 
 例如，行情导入允许自动重试 2 次。初次执行和 2 次重试均失败后，每次 Force Rerun 都可以再执行 1 次并最多重试 2 次。连续强制重跑两轮，最多会留下 9 条执行记录，序号从 1 连续增长到 9。
 
 [人工估值集成测试](../services/scheduler/tests/integration/test_manual_valuation.py) 从行情缺失且尚未到点开始，验证提前放行、重复请求被拒绝、停止确认、截止后强制重跑、等待 Worker 恢复、旧回报迟到和最终发布。
+
+## 废弃和历史证据
+
+Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失败、较早的成功仍然有效的情况。Scheduler 记录废弃覆盖到的尝试序号 `abolished_through`，清除对旧成功记录的引用。该操作不创建执行，不改写原退出码，也不会撤销已派发的下游。重复废弃会被拒绝。
+
+未派发的普通下游重新判断依赖。若唯一成功来源被废弃，Ready 回到 WaitDependency，记录 IMPOSSIBLE。若 ANY 仍有其他有效来源，则使用新的证据。已派发但尚未启动的下游照常继续。详见[行情撤回回放](../services/scheduler/tests/integration/test_price_withdrawal.py)。
+
+| 场景 | 执行结果 | 实例对外状态 |
+| --- | --- | --- |
+| 两次成功后 Abolish | 两条 Success 原样保留 | Abolished |
+| 强制重跑，正在执行 | Running | Running |
+| 重跑失败，重试已耗尽 | Failure | Abolished |
+| 再次重跑后主动取消 | Cancelled | Cancelled，同档取最新 |
+| 再次重跑成功 | Success | Success，使用新执行的证据 |
+
+### 为事件钩子区分两个对象
+
+当前 `SchedulerFrame.completed` 保存本帧关闭的执行，`changes` 保存实例的可见状态变化。后续事件钩子分别订阅 `TaskExecutionStatusChanged` 和 `TaskInstanceStatusChanged`。前者按执行 ID 区分，后者按实例唯一键区分。两者独立比较各自的前后状态，不能从一类事件推导另一类。
+
+例如重跑失败时，执行由 Running 变为 Failure，实例可同时由 Running 回到 Abolished。执行失败告警应订阅执行事件。依赖实例 Failure 的任务此时不放行。单独 Abolish 只改变实例状态。事件发布、订阅和投递留待后续阶段。
 
 ## 依赖判定
 
@@ -140,8 +147,6 @@ Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 
 
 启动窗口两端都包含等号。派发时预留容量，收到实际启动回报才进入 Running。派发后跨过截止时间且尚未收到启动回报时先请求核对，直到确认未启动才判为 Overdue。模拟取消事件表示执行端确认已停止。
 
-## 0.0.2 的输入边界
+## 下一阶段的输入边界
 
-Seeder 每次接收 `as_of_date`、Task Group 模板和运行时键值参数。组模板声明可用的参数键，组内 Task 可以引用。每个 Task 模板单独配置 `business_calendar`，所有日期时间参数均为基于业务日期和该日历的 lclang 表达式。组层不设置默认日历。
-
-各任务组通过自己的 Seeder Task 定义后续生成规则。它依据当日运行实例构造下一次所需业务日期的命令。维护期间可以暂停，Scheduler 重启后再执行。Management 也可指定业务日期直接发起 Seed。0.0.1 的[日历交接用例](../services/scheduler/tests/integration/test_calendar_handoff.py)只验证已解析的时间和命令，表达式求值与生成逻辑在下一阶段实现。
+[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明新实例唯一键、日历表达式、运行参数与批量注册的交接方式。本分支先实现退出码和废弃规则，模板解析、Seeder 和实例键迁移尚未实施。
