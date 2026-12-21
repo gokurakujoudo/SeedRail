@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, time
 from math import isfinite
 from pathlib import Path
-from typing import Literal
 
 from lclang.config import Config, load_config
 from lclang.utils.calendar import (
@@ -15,8 +14,9 @@ from lclang.utils.calendar import (
     DayType,
     HardcodedBDCalendar,
 )
-from pydantic import BaseModel, ConfigDict, Field
 from seedrail_contracts.seed_batches import ParameterValue
+
+from .template_declarations import GroupTemplate, read_group
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,24 +33,6 @@ class SeedRequest:
     as_of_date: date
     parameters: dict[str, ParameterValue]
     output: Path | None = None
-
-
-class ParameterSpec(BaseModel):
-    """Declare a scalar parameter and an optional non-null default."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
-    type: Literal["str", "bool", "int", "float"]
-    default: ParameterValue | None = None
-
-
-class GroupTemplate(BaseModel):
-    """Declare task sections and optionally describe named trading calendars."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-    task_group_id: str
-    tasks: list[str] = Field(min_length=1)
-    parameters: dict[str, ParameterSpec]
-    calendars: dict[str, dict[str, str]]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -127,25 +109,7 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
     names = {name.split(".")[0] for name in config.definitions}
     if conflicts := names & HOST_NAMES:
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
-    async with config.to_frame() as frame:
-        group = GroupTemplate.model_validate(
-            {
-                "task_group_id": await frame.get("task_group_id"),
-                "tasks": await frame.get("tasks"),
-                "parameters": await frame.get("parameters", {}),
-                "calendars": await frame.get("calendars")
-                if "calendars" in config.definitions
-                else {},
-            }
-        )
-    if (
-        not group.task_group_id.strip()
-        or len(set(group.tasks)) != len(group.tasks)
-        or any(not name.isidentifier() for name in group.tasks)
-    ):
-        raise ValueError(
-            f"Check the group name and unique task sections in {request.template}. Received {group.tasks!r}."
-        )
+    group = await read_group(config)
     values = resolve_parameters(group, names, request.parameters)
     return BoundTemplate(
         request=request, config=config, group=group, values=values, calendars=build_calendars(group)
@@ -173,6 +137,11 @@ def resolve_parameters(
             "task_instance_id_template",
         }:
             raise ValueError(f"Parameter {name!r} is reserved or invalid in {group.task_group_id}.")
+        if name not in parameters and "default" not in definition.model_fields_set:
+            raise ValueError(
+                f"Missing parameter {name!r} ({definition.display_title}) for {group.task_group_id}. "
+                f"Provide a value of type {definition.type} or set parameters.{name}.default."
+            )
         value = parameters.get(name, definition.default)
         expected = PARAMETER_TYPES[definition.type]
         if (

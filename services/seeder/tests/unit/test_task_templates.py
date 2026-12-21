@@ -106,12 +106,12 @@ def test_isolate_portfolios(tmp_path):
             ),
             "portfolio",
         ),
-        (PRICING + "prices.expected_exit_codes: [True]\n", "expected_exit_codes"),
-        (PRICING + "prices.typo: 12\n", "typo"),
-        (PRICING + 'prices.not_before: at_time(as_of_date,"09:00")\n', "time zone"),
+        (PRICING + "tasks.prices.expected_exit_codes: [True]\n", "expected_exit_codes"),
+        (PRICING + "tasks.prices.typo: 12\n", "typo"),
+        (PRICING + 'tasks.prices.not_before: at_time(as_of_date,"09:00")\n', "time zone"),
         (
             PRICING
-            + 'prices.depends: {"task_instance_id":task_instance_id_template,"as_of_date":as_of_date}\n',
+            + 'tasks.prices.depends: {"task_instance_id":task_instance_id_template,"as_of_date":as_of_date}\n',
             "cycle",
         ),
         (

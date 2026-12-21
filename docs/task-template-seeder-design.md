@@ -17,6 +17,12 @@
 | 退出码 0 一律成功 | 仅接受 2 的导入程序会被错误放行 | 规范化结果始终展示 `expected_exit_codes`，按每条定义判定 |
 | 执行失败就把实例改成 Failure | 废弃后的重跑覆盖操作员决定，触发错误的下游 | 分别保留执行终态和实例有效状态，订阅事件也分开 |
 
+## 模板文件结构
+
+一个 `.lclcfg` 文件定义一个组。组保留 `task_group_id` 和 `task_instance_id_template`。每个参数在 `parameters.<name>` 下声明自己的 `type`，可以补充 `display_title` 和 `default`。省略显示名时采用参数名，省略默认值时要求调用者提供。禁止使用 `parameters.default.*` 设置公共类型或默认值。
+
+每个 `tasks.<name>.<field>` 属于名为 `<name>` 的任务。Seeder 先按字段路径建立任务索引，再逐任务绑定日历、计算 ID 和求值。显示名用于展示与诊断，Seed 文件只保留有效键值。完整示例见[配置一个行情组](seed-handoff.md)。
+
 ## 一次 Seed 如何展开
 
 1. 调用者提供组模板引用、业务日期和键值参数。组模板声明参数名、类型和缺省值。先校验必需参数、未知键、类型与保留名冲突。运行参数是值，不作为待执行的表达式拼接进模板。
@@ -54,7 +60,7 @@ Task 模板的 `initial_state` 只允许 Initialized（缺省）或 Paused。预
 
 ### 下一次 Seed
 
-组内可声明 `roll.business_calendar: "weekdays"`，并用 `roll.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
+组内可声明 `tasks.roll.business_calendar: "weekdays"`，并用 `tasks.roll.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
 
 维护期间允许 Seeder Task 延后到 Scheduler 恢复后运行。需要补执行的 Seeder Task 应避免设置会在维护期间过期的最晚启动时间。管理服务日后可以直接提交指定日期的请求。当前阶段没有维护窗口内独立执行的要求。
 

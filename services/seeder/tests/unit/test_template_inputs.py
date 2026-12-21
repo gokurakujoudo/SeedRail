@@ -12,13 +12,17 @@ from seedrail_seeder.template_inputs import bind_template
     "text,params,reason",
     [
         (PRICING.replace('"str"', '"float"', 1), {"portfolio": float("inf")}, "portfolio.*float"),
-        (PRICING, {}, "portfolio.*str"),
+        (PRICING, {}, "Missing.*portfolio.*str"),
         (PRICING, {"desk": "fx"}, "Unknown.*desk"),
         (PRICING, {"portfolio": 19}, "portfolio.*str"),
         (PRICING.replace('"str"', '"int"', 1), {"portfolio": True}, "portfolio.*int"),
-        (PRICING.replace('"portfolio"', '"as_of_date"'), {}, "as_of_date.*reserved"),
+        (
+            PRICING.replace("parameters.portfolio.", "parameters.as_of_date."),
+            {},
+            "as_of_date.*reserved",
+        ),
         (PRICING + 'business_calendar: "weekdays"\n', {}, "reserved.*business_calendar"),
-        (PRICING.replace('["prices"]', '["prices","prices"]'), {}, "unique task"),
+        (PRICING.split("tasks.prices.")[0], {}, "tasks"),
         (VALUATION.replace('"2026-12-18":"Holiday",', ""), {}, "Calendar.*bonds"),
         (
             PRICING.replace('"exchange"', "False"),

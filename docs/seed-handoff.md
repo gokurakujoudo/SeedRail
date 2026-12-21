@@ -15,39 +15,53 @@ Seeder 需要 Python 3.14 和 lclang 1.1.4。Scheduler 无需安装 lclang。开
 
 ## 配置一个行情组
 
-在配置仓库创建 `pricing.lclcfg`。下面的组定义两个任务。一个导入当日行情，另一个构造下个工作日的 Seeder 命令。示例中的业务程序由现场提供，调度模拟器不会启动它。
+每个 `.lclcfg` 文件表示一个 Task Group Template。在配置仓库创建 `pricing.lclcfg`。下面的组定义两个任务。一个导入当日行情，另一个构造下个工作日的 Seeder 命令。示例中的业务程序由现场提供，调度模拟器不会启动它。
 
 ```text
 __LCL_VERSION__: 1
 task_group_id: "pricing"
 task_instance_id_template: f"{task_group_id}.{task_id}.{portfolio}"
-parameters: {"portfolio": {"type":"str"}, "source": {"type":"str","default":"exchange"}}
-tasks: ["prices", "roll"]
 
-prices.business_calendar: "weekdays"
-prices.argv: ["import", source, portfolio, f"{as_of_date}"]
-prices.not_before: at_time(as_of_date, "09:00+08:00")
-prices.deadline: at_time(as_of_date, "10:00+08:00")
-prices.timeout: duration(minutes=10)
-prices.retries: 2
-prices.retry_delay: duration(seconds=30)
-prices.expected_exit_codes: [0, 2]
+parameters.portfolio.display_title: "投资组合"
+parameters.portfolio.type: "str"
+parameters.source.display_title: "行情源"
+parameters.source.type: "str"
+parameters.source.default: "exchange"
 
-roll.business_calendar: "weekdays"
+tasks.prices.business_calendar: "weekdays"
+tasks.prices.argv: ["import", source, portfolio, f"{as_of_date}"]
+tasks.prices.not_before: at_time(as_of_date, "09:00+08:00")
+tasks.prices.deadline: at_time(as_of_date, "10:00+08:00")
+tasks.prices.timeout: duration(minutes=10)
+tasks.prices.retries: 2
+tasks.prices.retry_delay: duration(seconds=30)
+tasks.prices.expected_exit_codes: [0, 2]
+
+tasks.roll.business_calendar: "weekdays"
 next_date: business_calendar.next_bd(as_of_date)
-roll.argv: seed_next(next_date, f"prices-{next_date}.json")
-roll.expected_exit_codes: [0]
+tasks.roll.argv: seed_next(next_date, f"prices-{next_date}.json")
+tasks.roll.expected_exit_codes: [0]
 ```
+
+Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` 分别为 `prices` 和 `roll`。每个任务都要声明自己的 `business_calendar` 和 `argv`。组级辅助表达式（如 `next_date`）仍可供任务使用。不要另写 `tasks` 数组或 `parameters` 字典。
+
+| 参数声明 | 含义 |
+| --- | --- |
+| `parameters.<name>.display_title` | 可选的非空显示名，省略时使用参数名。改名不改变参数键或执行定义。 |
+| `parameters.<name>.type` | 必填。每个参数单独指定 `"str"`、`"bool"`、`"int"` 或 `"float"`。 |
+| `parameters.<name>.default` | 可选，类型须匹配。省略时运行请求必须提供值。允许 `0`、`False` 或空字符串作为相应类型的默认值。 |
+
+保留 `parameters.default`，禁止设置公共类型或公共默认值。固定命令可以完全省略参数声明。表达式直接使用参数名，例如 `source` 和 `portfolio`，运行时传值优先于各自的默认值。
 
 `task_instance_id_template` 决定哪些键值参与 ID。切换 portfolio 会产生不同逻辑任务。同一日期把 source 从 exchange 改为 backup 会改变命令，产生新版本。组内 Seeder Task 也携带有效参数，因此它的命令可能随之换版。未引用的参数变化不会单独触发换版。
 
-- 参数支持 `str`、`bool`、`int`、`float`，未声明默认值时必须提供。命令行重复使用 `--param NAME=VALUE`，每个键只能出现一次。值优先解析为 JSON 标量，普通文本保持字符串。数字形态的字符串需保留 JSON 双引号。不要把凭据直接写入参数，它们会出现在 Seed 文件中。
+- 命令行重复使用 `--param NAME=VALUE`，每个键只能出现一次。值优先解析为 JSON 标量，普通文本保持字符串。数字形态的字符串需保留 JSON 双引号。不要把凭据直接写入参数，它们会出现在 Seed 文件中。
 - 每个任务声明 `business_calendar`。内置 `weekdays` 和 `all_days`，可通过 `calendars` 字典提供具名日期表，例如 `{"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday"}}`。日期表范围内每天必须明确标记，越界或缺失时报错。休市日可以作为请求日期，具体取哪一天由表达式确定。
 - `at_time` 合并日期和带偏移的时刻，导出统一使用 UTC。`duration` 接受 timedelta 的参数。任务字段还支持 `initial_state`、`tags`、`priority`、`env` 和 `cwd`。默认初态为 Initialized，可指定 Paused。省略、None 或空列表形式的期待退出码都会显示为 `null`，允许任意及时正常退出。
 - `depends` 叶节点指定 `task_instance_id`、`as_of_date` 和可选的 `required` 终态。组合节点使用 `rule`、`children`，计数条件再给出 `n`。支持 ALL、ANY、AT_LEAST_N、EXACTLY_N。例如周一估值依赖上个工作日行情，可写为下方表达式。
 
 ```text
-valuation.depends: {"task_instance_id":f"pricing.prices.{portfolio}", "as_of_date":business_calendar.prev_bd(as_of_date), "required":"Success"}
+tasks.valuation.depends: {"task_instance_id":f"pricing.prices.{portfolio}", "as_of_date":business_calendar.prev_bd(as_of_date), "required":"Success"}
 ```
 
 ## 预览与导出

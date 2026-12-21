@@ -171,7 +171,8 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
         "duration": timedelta,
         "seed_next": partial(build_command, bound),
     }
-    field = f"{task_id}.business_calendar"
+    prefix = f"tasks.{task_id}."
+    field = prefix + "business_calendar"
     name: object = None
     try:
         async with bound.config.to_frame(preset=preset) as frame:
@@ -189,11 +190,11 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
                 raise ValueError(f"Expected a string ID. Received {rendered!r}.")
             key = InstanceKey(rendered, day)
             fields: dict[str, object] = {}
-            prefix = f"{task_id}."
-            for field in bound.config.definitions:
-                if field.startswith(prefix) and field != prefix + "business_calendar":
-                    fields[field.removeprefix(prefix)] = await frame.get(field)
-        field = task_id
+            for local in bound.group.tasks[task_id]:
+                if local != "business_calendar":
+                    field = prefix + local
+                    fields[local] = await frame.get(field)
+        field = f"tasks.{task_id}"
         task = TaskTemplate.model_validate(fields)
         if Path(task.argv[0]).name.lower() in {"seedrail-seeder", "seedrail-seeder.exe"}:
             options = build_parser(embedded=True).parse_args(task.argv[1:])
@@ -220,6 +221,13 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
     """
     try:
         bound = await bind_template(request)
+        # A misplaced exit policy could silently allow every exit code.
+        for path in bound.config.definitions:
+            owner, _, option = path.partition(".")
+            if owner in bound.group.tasks and option in TaskTemplate.model_fields.keys() | {
+                "business_calendar"
+            }:
+                raise ValueError(f"Move {path} to tasks.{path} in {request.template}.")
         tasks = [await resolve_task(bound, name) for name in bound.group.tasks]
         batch = SeedBatch(
             1,
