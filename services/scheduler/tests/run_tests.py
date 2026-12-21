@@ -1,0 +1,112 @@
+"""Run the scheduler suites in disposable workspaces with test-owned settings."""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+SERVICE_ROOT = Path(__file__).resolve().parents[1]
+SUITES = ("unit", "integration", "quality")
+
+
+def run_module(root: Path, module: str, *arguments: str) -> None:
+    """Run a Python module with the workspace as its current and temporary directory.
+
+    :param root: Private workspace for the current suite.
+    :param module: Module installed in the active virtual environment.
+    :param arguments: Arguments passed to that module.
+    :returns: None.
+    :raises OSError: The interpreter cannot start.
+    :raises subprocess.CalledProcessError: The module returned a failing status.
+    """
+    env = os.environ.copy()
+    env.update({name: str(root) for name in ("TEMP", "TMP", "TMPDIR")})
+    env.update(PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PYTHONDONTWRITEBYTECODE="1")
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
+    env["COVERAGE_FILE"] = str(root / ".coverage")
+    subprocess.run(
+        [sys.executable, "-IB", "-m", module, *arguments],
+        cwd=root,
+        env=env,
+        check=True,
+    )
+
+
+def prepare_workspace(root: Path, wheel: bool) -> None:
+    """Copy local scenarios and supply either source modules or an installed wheel.
+
+    :param root: Empty workspace for this suite.
+    :param wheel: Build and install the scheduler from a disposable source copy.
+    :returns: None.
+    :raises OSError: Project files cannot be copied or Python cannot start.
+    :raises subprocess.CalledProcessError: Building or installing the package failed.
+    """
+    ignore = shutil.ignore_patterns("__pycache__", "*.egg-info", ".pytest_cache")
+    shutil.copytree(SERVICE_ROOT / "tests", root / "tests", ignore=ignore)
+    project = root / "package" if wheel else root
+    shutil.copytree(SERVICE_ROOT / "src", project / "src", ignore=ignore)
+    if wheel:
+        shutil.copyfile(SERVICE_ROOT / "pyproject.toml", project / "pyproject.toml")
+        run_module(
+            root,
+            "pip",
+            "install",
+            "--disable-pip-version-check",
+            "--no-cache-dir",
+            "--no-deps",
+            "--no-compile",
+            "--target",
+            "src",
+            "./package",
+        )
+
+
+def run_suite(suite: str, wheel: bool) -> None:
+    """Run a single suite and clean up its inputs, outputs and coverage data on exit.
+
+    :param suite: Unit, integration or structural checks.
+    :param wheel: Test the installed package instead of copied source.
+    :returns: None.
+    :raises OSError: Workspace setup, command execution or cleanup failed.
+    :raises subprocess.CalledProcessError: Installation, testing or coverage checks failed.
+    :raises RuntimeError: The temporary workspace still exists after cleanup.
+    """
+    with TemporaryDirectory(prefix=f"seedrail-{suite}-") as folder:
+        root = Path(folder).resolve()
+        print(f"Running {suite} in {root}", flush=True)
+        prepare_workspace(root, wheel)
+        config = "tests/pyproject.toml"
+        args = ("-c", config, "-q", "-s", f"tests/{suite}")
+        if suite == "unit":
+            run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
+            run_module(root, "coverage", "report", "--rcfile", config)
+        else:
+            run_module(root, "pytest", *args)
+    if root.exists():
+        raise RuntimeError(f"Could not remove the {suite} workspace at {root}.")
+    print(f"Removed {root}", flush=True)
+
+
+def run_tests() -> None:
+    """Select suites from the command line and run each in a separate directory.
+
+    :returns: None.
+    :raises OSError: Workspace setup, command execution or cleanup failed.
+    :raises subprocess.CalledProcessError: A build, test or coverage check failed.
+    :raises RuntimeError: A temporary workspace remains on disk.
+    :raises SystemExit: The caller requested help or supplied an invalid argument.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", choices=SUITES)
+    parser.add_argument("--wheel", action="store_true", help="Build and install a temporary wheel.")
+    args = parser.parse_args()
+    for suite in (args.suite,) if args.suite else SUITES:
+        run_suite(suite, args.wheel)
+
+
+if __name__ == "__main__":
+    run_tests()

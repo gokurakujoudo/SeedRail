@@ -1,0 +1,13 @@
+[tool.pytest.ini_options]
+pythonpath = [".", "../src"]
+addopts = "-ra --strict-markers -p no:cacheprovider"
+
+[tool.coverage.run]
+branch = true
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 100
+precision = 2
+show_missing = true
+include_namespace_packages = true
