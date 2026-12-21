@@ -18,7 +18,8 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     """Apply a manual start or a confirmed stop to one logical task.
 
     Mark as Ready promotes any attempt waiting for time or dependencies,
-    including an automatic retry. Only Force Rerun allocates another execution.
+    including an automatic retry. Force Rerun creates a new execution for any
+    terminal task, including one that closed before dispatch.
     Both bypass the start window and dependency tree for one attempt.
 
     :param runtime: Scheduler processing the current frame.
@@ -33,9 +34,6 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
         return
     active = runtime.executions.get(task.active_id)
     message = f"Cannot {action} {event.key} during {task.phase}."
-    if task.phase == TaskState.ABOLISHED:
-        rejected.append(f"{message} This task has been retired.")
-        return
     if action in STOP_ACTIONS:
         if active is None:
             rejected.append(f"{message} There is no pending or running work.")
@@ -50,7 +48,7 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     if action == ControlAction.MARK_AS_READY:
         if active is None:
             rejected.append(
-                f"{message} No waiting execution remains. Use Force Rerun for a completed run."
+                f"{message} No waiting execution remains. Use Force Rerun to start a new attempt."
             )
             return
         if active.state not in (TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY):
@@ -60,11 +58,8 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
             )
             return
     else:
-        if active is not None:
-            rejected.append(f"{message} Stop execution {active.execution_id} first.")
-            return
-        if not task.has_dispatched or task.phase not in TERMINAL_STATES:
-            rejected.append(f"{message} Force Rerun requires a previously dispatched execution.")
+        if task.state not in TERMINAL_STATES or active is not None:
+            rejected.append(f"{message} Stop execution {task.active_id} first.")
             return
         active = runtime.queue_execution(task)
         task.retries_used = 0

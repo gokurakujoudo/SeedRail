@@ -142,7 +142,7 @@ def test_timeout_error_and_zero_delay_retry():
 
 
 def test_skip_abolish_and_invalid_commands():
-    """Allow a skipped feed and reject illegal changes to active or abolished work.
+    """Restore an abolished price feed while protecting an active snapshot.
 
     :returns: None.
     :raises AssertionError: The observed schedule differs from the expected outcome.
@@ -172,8 +172,18 @@ def test_skip_abolish_and_invalid_commands():
         TaskControl(SNAPSHOT, ControlAction.SKIP),
         ExecutionFinished(999, 0),
     )
-    assert len(scheduler.step_frame().rejected) == 3
-    assert (
-        scheduler.tasks[VENDOR].state == TaskState.ABOLISHED
-        and scheduler.tasks[SNAPSHOT].active_id == frame.dispatches[0].execution_id
+    rerun = scheduler.step_frame()
+    assert len(rerun.rejected) == 2
+    assert scheduler.tasks[SNAPSHOT].active_id == frame.dispatches[0].execution_id
+    assert list_dispatches(rerun) == [VENDOR]
+    assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.WAITING
+    attempt = rerun.dispatches[0]
+    assert attempt.attempt == 2 and attempt.manual_action == ControlAction.FORCE_RERUN
+    released = send_events(
+        scheduler,
+        OPEN_TIME,
+        ExecutionStarted(attempt.execution_id),
+        ExecutionFinished(attempt.execution_id, 0),
     )
+    assert list_dispatches(released) == [ALERT]
+    assert released.dispatches[0].inputs[0].execution_id == attempt.execution_id

@@ -194,7 +194,6 @@ class StepScheduler(ExecutionLifecycle):
                 inputs=() if pending.manual_action else task.decision.evidence,
             )
             self.executions[eid] = execution
-            task.has_dispatched = True
             self._ready.remove(key)
             self._slots[name].add(eid)
             self._frame.dispatches.append(execution)

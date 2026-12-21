@@ -194,16 +194,16 @@ def test_operator_cancellation_and_stale_receipts():
 
 
 def test_abolish_pending_balance():
-    """Prevent a retired desk from rerunning its cancelled settlement window.
+    """Close an abolished ledger without releasing it automatically when capacity returns.
 
     :returns: None.
-    :raises AssertionError: An abolished instance returns to the queue.
+    :raises AssertionError: Worker availability alone reopens an abolished execution.
     """
     scheduler = StepScheduler()
     scheduler.post_events(CUTOFF, TaskSpec(BALANCE), TaskControl(BALANCE, ControlAction.ABOLISH))
     scheduler.step_frame()
-    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
-    assert "Abolished" in scheduler.step_frame().rejected[0]
+    scheduler.post_events(CUTOFF, CASH_WORKER)
+    assert not scheduler.step_frame().dispatches
     assert scheduler.tasks[BALANCE].state == TaskState.ABOLISHED
 
 

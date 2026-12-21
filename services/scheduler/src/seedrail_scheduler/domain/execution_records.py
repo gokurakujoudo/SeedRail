@@ -93,7 +93,6 @@ class TaskInstance:
     active_id: int | None = None
     result_id: int | None = None
     attempts: list[int] = field(default_factory=list)
-    has_dispatched: bool = False
     phase: TaskState = field(init=False)
     best_result: TaskResult | None = field(init=False, default=None)
 

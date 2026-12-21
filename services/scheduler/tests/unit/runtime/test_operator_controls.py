@@ -265,19 +265,34 @@ def test_force_reload_outside_original_window():
     assert scheduler.step_frame().completed[0].outcome == TaskState.ERROR
 
 
-def test_preserve_cancelled_seed():
-    """Prevent manual release from replacing an unstarted cancelled import.
+@pytest.mark.parametrize(
+    "action, outcome",
+    [
+        (None, TaskState.OVERDUE),
+        (ControlAction.CANCEL, TaskState.CANCELLED),
+        (ControlAction.SKIP, TaskState.SKIPPED),
+        (ControlAction.ABOLISH, TaskState.ABOLISHED),
+    ],
+)
+def test_force_undispatched_balance(action, outcome):
+    """Queue a fresh settlement after the seed closed without a worker.
 
+    :param action: Operator decision or no action for a missed cutoff.
+    :param outcome: Expected result of the first execution.
     :returns: None.
-    :raises AssertionError: An operator reopened a closed record without an eligible rerun.
+    :raises AssertionError: The original record changes or a duplicate rerun opens.
     """
     scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, TaskSpec(BALANCE, not_before=CUTOFF + MINUTE), STOP)
-    stopped = scheduler.step_frame()
-    assert stopped.completed[0].state == TaskState.CANCELLED
-    assert stopped.completed[0].dispatched_at is None
-    scheduler.post_events(CUTOFF, MARK, FORCE)
-    assert len(scheduler.step_frame().rejected) == 2
-    assert scheduler.tasks[BALANCE].attempts == [1]
-    assert scheduler.tasks[BALANCE].active_id is None
-    assert scheduler.get_next_time() is None
+    scheduler.post_events(CUTOFF, TaskSpec(BALANCE, deadline=CUTOFF))
+    scheduler.step_frame()
+    if action:
+        scheduler.post_events(CUTOFF, TaskControl(BALANCE, action))
+    (original,) = scheduler.step_frame().completed
+    assert original.state == outcome and original.dispatched_at is None
+    scheduler.post_events(CUTOFF + MINUTE, MARK, FORCE, FORCE)
+    queued = scheduler.step_frame()
+    task = scheduler.tasks[BALANCE]
+    assert len(queued.rejected) == 2 and "Stop execution 2" in queued.rejected[1]
+    assert task.state == TaskState.READY and task.attempts == [1, 2]
+    assert scheduler.executions[task.active_id].manual_action == ControlAction.FORCE_RERUN
+    assert scheduler.executions[1] == original and not queued.dispatches
