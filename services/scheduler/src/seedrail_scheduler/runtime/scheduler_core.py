@@ -122,7 +122,7 @@ class StepScheduler(ExecutionLifecycle):
                     )
             case TaskWakeup(key, "deadline") if self.tasks[key].active_id is not None:
                 task = self.tasks[key]
-                if task.state != TaskState.RUNNING:
+                if task.phase != TaskState.RUNNING:
                     self._frame.reconcile.append(task.active_id)
             case TaskWakeup(key):
                 self._dirty.add(key)
@@ -137,7 +137,7 @@ class StepScheduler(ExecutionLifecycle):
         :param task: Task affected by a change in this frame.
         :returns: None. An impossible dependency stays in ``WaitDependency``.
         """
-        if task.active_id is not None or task.state in TERMINAL_STATES:
+        if task.active_id is not None or task.phase in TERMINAL_STATES:
             return
         spec = task.spec
         if spec.deadline and self.now > spec.deadline:

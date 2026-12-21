@@ -14,7 +14,7 @@ from seedrail_scheduler.domain.execution_records import (
     TaskControl,
     WorkerSnapshot,
 )
-from seedrail_scheduler.domain.task_definitions import TaskSpec, TaskState
+from seedrail_scheduler.domain.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
@@ -205,3 +205,65 @@ def test_abolish_pending_balance():
     scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
     assert "Abolished" in scheduler.step_frame().rejected[0]
     assert scheduler.tasks[BALANCE].state == TaskState.ABOLISHED
+
+
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_balance_retry_opens_independent_execution(exit_code):
+    """Run the exception report only if the retry leaves no successful balance.
+
+    :param exit_code: Return code from the second ledger reconciliation.
+    :returns: None.
+    :raises AssertionError: A retry loses an attempt or triggers a premature report.
+    """
+    scheduler = StepScheduler()
+    report = make_settlement_key("exceptions")
+    scheduler.post_events(
+        CUTOFF,
+        CASH_WORKER,
+        TaskSpec(BALANCE, retries=1, retry_delay=MINUTE),
+        TaskSpec(report, TaskDependency(BALANCE, TaskState.FAILURE)),
+    )
+    scheduler.step_frame()
+    ledger = scheduler.tasks[BALANCE]
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2))
+    first = scheduler.step_frame()
+    assert not first.dispatches and ledger.phase == TaskState.WAIT_TIME
+    assert ledger.state == TaskState.WAIT_TIME and ledger.result_id is None
+    assert ledger.best_result.execution_id == 1
+    assert scheduler.tasks[report].state == TaskState.WAIT_DEPENDENCY
+    retry = scheduler.step_frame()
+    assert retry.dispatches[0].attempt == 2 and ledger.attempts == [1, 2]
+    scheduler.post_events(retry.at, ExecutionStarted(2))
+    scheduler.step_frame()
+    assert ledger.state == TaskState.RUNNING and ledger.active_id == 2
+    assert ledger.result_id is None and scheduler.tasks[report].state == TaskState.WAIT_DEPENDENCY
+    scheduler.post_events(retry.at, ExecutionFinished(2, exit_code))
+    final = scheduler.step_frame()
+    assert ledger.result_id == 2 and ledger.active_id is None
+    assert scheduler.executions[1].exit_code == 2
+    assert scheduler.executions[2].exit_code == exit_code
+    assert ledger.state == (TaskState.SUCCESS if exit_code == 0 else TaskState.FAILURE)
+    assert [e.key for e in final.dispatches] == ([report] if exit_code else [])
+
+
+def test_restore_success_after_failed_refresh():
+    """Keep the original bank statement when a requested reload fails.
+
+    :returns: None.
+    :raises AssertionError: A stale success escapes early or the failed reload overwrites it.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE))
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 0))
+    scheduler.step_frame()
+    ledger = scheduler.tasks[BALANCE]
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    scheduler.step_frame()
+    assert ledger.state == TaskState.READY and ledger.result_id is None
+    scheduler.post_events(CUTOFF, ExecutionStarted(2), ExecutionFinished(2, 9))
+    frame = scheduler.step_frame()
+    assert ledger.state == TaskState.SUCCESS and ledger.result_id == 1
+    assert frame.completed[0].outcome == TaskState.FAILURE
+    assert frame.changes[-1].after == TaskState.SUCCESS
+    assert "best result remains Success" in frame.changes[-1].reason

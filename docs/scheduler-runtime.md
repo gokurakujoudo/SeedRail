@@ -49,6 +49,16 @@ conda run -n py314 python -m venv venv
 
 `InstanceKey` 由任务组、任务、业务日期和排序后的业务维度构成。模板版本不参与依赖匹配。每次尝试有独立的执行标识。下游只按逻辑实例和状态判定，执行标识用于追溯。命令只允许返回退出码和输出流日志。引擎在本阶段模拟退出码和执行错误，日志采集留给 Worker，业务数据不会经由依赖关系传递。
 
+## 重试和任务实例状态
+
+一个 `TaskInstance` 可保留任意多条 `TaskExecution`。每次自动重试或人工重跑在派发时创建独立的执行 ID 和尝试序号。同一实例的尝试按顺序运行，重复回报不会产生新尝试。
+
+1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
+2. 调度结束后，实例选择历史中优先级最高的终态。同档取最近一次。优先级从高到低为 Success、Cancelled 与 Skipped、Failure 与 Error 与 Overdue 与 Abolished。优先级相同只影响选取结果，依赖判断仍区分具体状态。
+3. `best_result` 保留最佳历史结果，`phase` 记录当前调度阶段，`state` 供下游判断。已派发下游的执行证据保持不变。未派发的人工跳过等操作没有执行 ID。
+
+[行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，第一次执行成功，第二次重跑失败，第三次自动重试也失败。重跑和重试期间下游一直等待。第三次结束后实例恢复 Success，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
+
 ## 依赖判定
 
 默认成功或跳过均可满足叶节点，指定目标状态时精确匹配。待绑定、执行中和可自动重试的上游仍有机会满足条件。

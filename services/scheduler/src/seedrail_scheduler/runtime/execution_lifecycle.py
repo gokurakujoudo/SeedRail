@@ -85,7 +85,7 @@ class ExecutionLifecycle:
         if not isinstance(event, TaskWakeup):
             return True
         task = self.tasks[event.key]
-        if task.state in TERMINAL_STATES or task.state == TaskState.RUNNING:
+        if task.phase in TERMINAL_STATES or task.phase == TaskState.RUNNING:
             return event.reason == "timeout" and task.active_id == event.execution_id
         if event.reason == "retry_at":
             return task.retry_at == at
@@ -127,25 +127,36 @@ class ExecutionLifecycle:
                 spec.deadline + timedelta.resolution, TaskWakeup(spec.key, "deadline")
             )
 
-    def _change_state(self, task: TaskInstance, state: TaskState, reason: str) -> None:
-        """Record a transition and wake dependents when a result changes.
+    def _change_state(
+        self,
+        task: TaskInstance,
+        phase: TaskState,
+        reason: str,
+        completed: TaskExecution | None = None,
+    ) -> None:
+        """Update scheduling progress and notify downstream tasks of changed evidence.
 
         :param task: Instance to update.
-        :param state: New lifecycle state.
+        :param phase: New scheduling phase of the current attempt.
         :param reason: Explanation for the frame history.
+        :param completed: Newly closed execution, including a failure before a retry.
         :returns: None.
         """
         key = task.spec.key
         before = task.state
-        if before == state:
-            return
-        self._frame.changes.append(StateChange(key, before, state, reason))
-        task.state = state
-        if state == TaskState.READY:
+        task.update_phase(phase, completed)
+        if before != task.state:
+            if task.state != phase:
+                reason = (
+                    f"The latest outcome was {phase}. The best result remains {task.state} "
+                    f"for {key}."
+                )
+            self._frame.changes.append(StateChange(key, before, task.state, reason))
+        if phase == TaskState.READY:
             self._ready.add(key)
         else:
             self._ready.discard(key)
-        if state in TERMINAL_STATES or before in TERMINAL_STATES:
+        if before in TERMINAL_STATES or task.state in TERMINAL_STATES:
             self._dirty.update(self.graph.downstream.get(key, ()))
 
     def _record_feedback(
@@ -219,27 +230,31 @@ class ExecutionLifecycle:
         :param outcome: Final state for this attempt.
         :param exit_code: Process exit status, when available.
         :param error: Execution error, when available.
-        :returns: None. A retry delays publication of the task result.
+        :returns: None. Each closed execution contributes to the aggregate result.
         """
         eid = task.active_id
         execution = self.executions[eid]
-        self.executions[eid] = replace(
+        completed = self.executions[eid] = replace(
             execution, finished_at=self.now, outcome=outcome, exit_code=exit_code, error=error
         )
-        self._frame.completed.append(self.executions[eid])
+        self._frame.completed.append(completed)
         self._slots[execution.worker].remove(eid)
         task.active_id = None
         spec = task.spec
         if outcome in (TaskState.FAILURE, TaskState.ERROR) and task.retries_used < spec.retries:
             task.retries_used += 1
             task.retry_at = self.now + spec.retry_delay
-            self._change_state(task, TaskState.WAIT_TIME, f"Retry at {task.retry_at}.")
+            self._change_state(
+                task,
+                TaskState.WAIT_TIME,
+                f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}.",
+                completed,
+            )
             if task.retry_at > self.now:
                 self._queue_event(task.retry_at, TaskWakeup(spec.key, "retry_at"))
             self._dirty.add(spec.key)
             return
-        task.result_id = eid
-        self._change_state(task, outcome, error or outcome.value)
+        self._change_state(task, outcome, error or outcome.value, completed)
 
     def _apply_control(self, event: TaskControl) -> None:
         """Handle an operator request while preserving completed attempts.
@@ -255,15 +270,15 @@ class ExecutionLifecycle:
             return
         if (
             event.action == ControlAction.RERUN
-            and task.state in TERMINAL_STATES
-            and task.state != TaskState.ABOLISHED
+            and task.phase in TERMINAL_STATES
+            and task.phase != TaskState.ABOLISHED
         ):
             task.retries_used = 0
-            task.result_id = task.retry_at = task.decision = None
+            task.retry_at = task.decision = None
             self._change_state(task, TaskState.INITIALIZED, "An operator requested another run.")
             self._activate_task(task)
             return
-        if task.state not in TERMINAL_STATES and event.action != ControlAction.RERUN:
+        if task.phase not in TERMINAL_STATES and event.action != ControlAction.RERUN:
             outcome = {
                 ControlAction.CANCEL: TaskState.CANCELLED,
                 ControlAction.SKIP: TaskState.SKIPPED,
@@ -278,5 +293,5 @@ class ExecutionLifecycle:
                 self._finish_execution(task, TaskState.CANCELLED)
                 return
         self._frame.rejected.append(
-            f"Cannot {event.action} {event.key} in state {task.state}. Active execution={task.active_id}."
+            f"Cannot {event.action} {event.key} during {task.phase}. Task state={task.state}, active execution={task.active_id}."
         )
