@@ -96,7 +96,9 @@ def test_publish_fund_valuation(recover):
     if not recover:
         assert scheduler.tasks[valuation].state == TaskState.OVERDUE
         assert scheduler.tasks[publication].decision.verdict == DependencyVerdict.IMPOSSIBLE
-        assert not result.dispatches and not scheduler.tasks[publication].attempts
+        assert not result.dispatches
+        pending = scheduler.executions[scheduler.tasks[publication].active_id]
+        assert pending.state == TaskState.WAIT_DEPENDENCY and pending.dispatched_at is None
     else:
         assert list_dispatches(result) == [valuation]
         (calculation,) = result.dispatches
@@ -122,4 +124,6 @@ def test_publish_fund_valuation(recover):
         assert scheduler.tasks[publication].state == TaskState.SUCCESS
     assert scheduler.executions[second].exit_code == 2
     assert scheduler.get_next_time() is None
-    assert all(task.active_id is None for task in scheduler.tasks.values())
+    assert {task.spec.key for task in scheduler.tasks.values() if task.active_id is not None} == (
+        set() if recover else {publication}
+    )

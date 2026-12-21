@@ -27,11 +27,15 @@ def test_daily_balance_chain_from_opening_ledger():
     scheduler.post_events(CUTOFF, CASH_WORKER)
     assert not scheduler.step_frame().dispatches
     scheduler.post_events(CUTOFF, TaskSpec(keys[0]))
-    for number, key in enumerate(keys, start=1):
+    previous_id = None
+    for key in keys:
         (execution,) = scheduler.step_frame().dispatches
         assert execution.key == key
-        if number > 1:
-            assert execution.inputs[0].execution_id == number - 1
-        scheduler.post_events(CUTOFF, ExecutionStarted(number), ExecutionFinished(number, 0))
+        if previous_id is not None:
+            assert execution.inputs[0].execution_id == previous_id
+        previous_id = execution.execution_id
+        scheduler.post_events(
+            CUTOFF, ExecutionStarted(previous_id), ExecutionFinished(previous_id, 0)
+        )
     assert scheduler.step_frame().completed[0].key == BALANCE
     assert scheduler.get_next_time() is None

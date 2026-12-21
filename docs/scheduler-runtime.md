@@ -52,11 +52,13 @@ conda run -n py314 python -m venv venv
 
 ## 重试和任务实例状态
 
-一个 `TaskInstance` 可保留任意多条 `TaskExecution`，同一时刻最多一条未结束。首次自动运行在派发时创建执行记录，自动重试在决定重试时创建，人工运行在接受操作时创建。等待期间保留同一个执行 ID，实际派发后才占用 Worker 容量。重复回报不会产生新尝试。
+Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在 0.0.1 中，调度器接收已解析的实例定义，整批校验通过后为每个新增实例分配执行 ID，随后检查时间和依赖。重复 Seed 不会多建执行，注册失败的批次不会留下孤立的执行记录。
+
+每个任务实例可以保留多条执行记录，同时最多一条未结束。首次执行从等待、Ready、派发到完成沿用同一 ID，实际派发后才占用 Worker 容量。只有自动重试和 Force Rerun 会为已有实例追加执行记录。执行 ID 的分配顺序与实际派发顺序可以不同。
 
 1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
 2. 调度结束后，实例选择历史中优先级最高的终态。同档取最近一次。优先级从高到低为 Success、Cancelled 与 Skipped、Failure 与 Error 与 Overdue 与 Abolished。优先级相同只影响选取结果，依赖判断仍区分具体状态。
-3. `best_result` 保留最佳历史结果，`phase` 记录当前调度阶段，`state` 供下游判断。已派发下游的执行证据保持不变。未派发的人工跳过等操作没有执行 ID。
+3. `best_result` 保留最佳历史结果，`phase` 记录当前调度阶段，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
 
 [行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，第一次执行成功，第二次重跑失败，第三次自动重试也失败。重跑和重试期间下游一直等待。第三次结束后实例恢复 Success，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
 
@@ -64,7 +66,7 @@ conda run -n py314 python -m venv venv
 
 | 操作 | 适用条件 | 效果 |
 | --- | --- | --- |
-| Mark as Ready | 从未派发且无未结束的执行 | 跳过依赖和启动时间检查，直接进入 Ready |
+| Mark as Ready | Seed 创建的首次执行仍在初始化、等待时间或等待依赖 | 将原执行标记为 Ready，跳过依赖和启动时间检查，保留执行 ID、创建时间及尝试序号 |
 | Force Rerun | 有派发历史，当前已终止且没有未结束的执行 | 创建独立执行，忽略依赖和启动时间，直接进入 Ready |
 | Cancel | 等待、派发中或运行中 | 关闭当前执行并释放已占用的容量，保留历史记录 |
 

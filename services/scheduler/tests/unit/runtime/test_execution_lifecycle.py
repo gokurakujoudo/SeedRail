@@ -232,16 +232,18 @@ def test_balance_retry_opens_independent_execution(exit_code):
     assert ledger.best_result.execution_id == 1
     assert scheduler.tasks[report].state == TaskState.WAIT_DEPENDENCY
     retry = scheduler.step_frame()
-    assert retry.dispatches[0].attempt == 2 and ledger.attempts == [1, 2]
-    scheduler.post_events(retry.at, ExecutionStarted(2))
+    retry_id = retry.dispatches[0].execution_id
+    assert retry.dispatches[0].attempt == 2 and ledger.attempts == [1, retry_id]
+    assert retry_id != scheduler.tasks[report].active_id
+    scheduler.post_events(retry.at, ExecutionStarted(retry_id))
     scheduler.step_frame()
-    assert ledger.state == TaskState.RUNNING and ledger.active_id == 2
+    assert ledger.state == TaskState.RUNNING and ledger.active_id == retry_id
     assert ledger.result_id is None and scheduler.tasks[report].state == TaskState.WAIT_DEPENDENCY
-    scheduler.post_events(retry.at, ExecutionFinished(2, exit_code))
+    scheduler.post_events(retry.at, ExecutionFinished(retry_id, exit_code))
     final = scheduler.step_frame()
-    assert ledger.result_id == 2 and ledger.active_id is None
+    assert ledger.result_id == retry_id and ledger.active_id is None
     assert scheduler.executions[1].exit_code == 2
-    assert scheduler.executions[2].exit_code == exit_code
+    assert scheduler.executions[retry_id].exit_code == exit_code
     assert ledger.state == (TaskState.SUCCESS if exit_code == 0 else TaskState.FAILURE)
     assert [e.key for e in final.dispatches] == ([report] if exit_code else [])
 

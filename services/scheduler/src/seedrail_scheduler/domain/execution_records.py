@@ -53,6 +53,15 @@ class TaskExecution:
     outcome: TaskState | None = None
     exit_code: int | None = None
     error: str | None = None
+    state: TaskState = TaskState.INITIALIZED
+
+    def __post_init__(self) -> None:
+        """Show the attempt's own terminal state even if an earlier result ranks higher.
+
+        :returns: None.
+        """
+        if self.outcome is not None:
+            object.__setattr__(self, "state", self.outcome)
 
 
 @dataclass(frozen=True)

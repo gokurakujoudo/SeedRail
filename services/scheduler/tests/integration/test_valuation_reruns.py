@@ -50,17 +50,22 @@ def test_publish_prices_after_refresh():
     retry = scheduler.step_frame()
     assert retry.at == OPEN_TIME + MINUTE
     assert list_dispatches(retry) == [EXCHANGE]
-    assert feed.attempts == [1, 2, 3]
-    assert not send_events(scheduler, retry.at, ExecutionStarted(3)).dispatches
+    retry_id = retry.dispatches[0].execution_id
+    snapshot_id = scheduler.tasks[SNAPSHOT].active_id
+    assert feed.attempts == [1, 2, retry_id]
+    assert not send_events(scheduler, retry.at, ExecutionStarted(retry_id)).dispatches
     assert feed.state == TaskState.RUNNING
-    released = send_events(scheduler, retry.at, ExecutionFinished(3, 2))
+    released = send_events(scheduler, retry.at, ExecutionFinished(retry_id, 2))
     assert feed.state == TaskState.SUCCESS and feed.result_id == 1
     assert list_dispatches(released) == [SNAPSHOT]
     assert released.dispatches[0].inputs[0].execution_id == 1
     assert [scheduler.executions[i].exit_code for i in feed.attempts] == [0, 1, 2]
-    send_events(scheduler, retry.at, ExecutionStarted(4), ExecutionFinished(4, 0))
-    send_events(scheduler, retry.at, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
-    send_events(scheduler, retry.at, ExecutionStarted(5), ExecutionFinished(5, 0))
-    assert feed.result_id == 5
-    assert scheduler.executions[4].inputs[0].execution_id == 1
+    send_events(
+        scheduler, retry.at, ExecutionStarted(snapshot_id), ExecutionFinished(snapshot_id, 0)
+    )
+    reload = send_events(scheduler, retry.at, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
+    reload_id = reload.dispatches[0].execution_id
+    send_events(scheduler, retry.at, ExecutionStarted(reload_id), ExecutionFinished(reload_id, 0))
+    assert feed.result_id == reload_id
+    assert scheduler.executions[snapshot_id].inputs[0].execution_id == 1
     assert scheduler.get_next_time() is None

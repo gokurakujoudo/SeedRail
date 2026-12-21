@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 
 from seedrail_scheduler.dependencies.instance_graph import InstanceGraph
 from seedrail_scheduler.domain.execution_records import (
-    ControlAction,
     DispatchExpired,
     ExecutionAccepted,
     ExecutionFinished,
@@ -92,7 +91,7 @@ class ExecutionLifecycle:
             return task.retry_at == at
         if event.reason == "timeout":
             return False
-        return event.attempt == max(1, len(task.attempts))
+        return event.attempt == len(task.attempts)
 
     def get_next_time(self) -> datetime | None:
         """Find the earliest pending work and discard obsolete timer buckets.
@@ -126,7 +125,7 @@ class ExecutionLifecycle:
         ):
             self._queue_event(
                 spec.deadline + timedelta.resolution,
-                TaskWakeup(spec.key, "deadline", attempt=max(1, len(task.attempts))),
+                TaskWakeup(spec.key, "deadline", attempt=len(task.attempts)),
             )
 
     def _change_state(
@@ -147,6 +146,9 @@ class ExecutionLifecycle:
         key = task.spec.key
         before = task.state
         task.update_phase(phase, completed)
+        if task.active_id is not None:
+            eid = task.active_id
+            self.executions[eid] = replace(self.executions[eid], state=phase)
         if before != task.state:
             if task.state != phase:
                 reason = (
@@ -161,13 +163,10 @@ class ExecutionLifecycle:
         if before in TERMINAL_STATES or task.state in TERMINAL_STATES:
             self._dirty.update(self.graph.downstream.get(key, ()))
 
-    def queue_execution(
-        self, task: TaskInstance, action: ControlAction | None = None
-    ) -> TaskExecution:
+    def queue_execution(self, task: TaskInstance) -> TaskExecution:
         """Allocate one execution ID before the attempt needs a worker.
 
         :param task: Instance with no queued or running execution.
-        :param action: Manual scheduling override for this attempt only.
         :returns: New pending execution without a worker reservation.
         :raises ValueError: The instance already has an open execution.
         """
@@ -176,9 +175,7 @@ class ExecutionLifecycle:
                 f"Cannot queue {task.spec.key}. Stop execution {task.active_id} first."
             )
         eid = len(self.executions) + 1
-        execution = TaskExecution(
-            eid, task.spec.key, len(task.attempts) + 1, queued_at=self.now, manual_action=action
-        )
+        execution = TaskExecution(eid, task.spec.key, len(task.attempts) + 1, queued_at=self.now)
         self.executions[eid] = execution
         task.attempts.append(eid)
         task.active_id = eid

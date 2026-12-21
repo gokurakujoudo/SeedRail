@@ -124,7 +124,12 @@ def test_incremental_matches_full_scan(seed):
                 ExecutionFinished(run.execution_id, code),
             )
     assert scheduler.get_next_time() is None
-    assert len(scheduler.executions) == len(ended)
+    assert len(scheduler.executions) == len(keys)
+    completed = {e.key for e in scheduler.executions.values() if e.finished_at is not None}
+    assert completed == set(ended)
+    for key in set(keys) - completed:
+        waiting = scheduler.executions[scheduler.tasks[key].active_id]
+        assert waiting.state == TaskState.WAIT_DEPENDENCY and waiting.worker is None
 
 
 def test_nested_any_stays_waiting_then_recovers_with_no_polling():
@@ -146,8 +151,8 @@ def test_nested_any_stays_waiting_then_recovers_with_no_polling():
     assert scheduler.tasks[y].decision.verdict == DependencyVerdict.IMPOSSIBLE
     assert scheduler.advance_clock(OPEN_TIME + 365 * DAY) == []
     scheduler.post_events(scheduler.now, TaskControl(a, ControlAction.FORCE_RERUN))
-    scheduler.step_frame()
-    scheduler.post_events(scheduler.now, ExecutionStarted(2), ExecutionFinished(2, 0))
+    rerun = scheduler.step_frame().dispatches[0].execution_id
+    scheduler.post_events(scheduler.now, ExecutionStarted(rerun), ExecutionFinished(rerun, 0))
     assert [d.key for d in scheduler.step_frame().dispatches] == [x, y]
 
 
@@ -183,7 +188,7 @@ def test_partition_batch_cycle():
     )
     frame = scheduler.step_frame()
     assert "cycle" in frame.rejected[0] and debit.task_id in frame.rejected[0]
-    assert not scheduler.tasks and not scheduler.graph.order
+    assert not scheduler.tasks and not scheduler.graph.order and not scheduler.executions
 
 
 def test_settlement_slot_selection():
@@ -221,6 +226,42 @@ def test_dispatch_late_bound_partition():
     scheduler.post_events(OPEN_TIME, LOCAL_WORKER, TaskSpec(report, TaskDependency(source)))
     assert not scheduler.step_frame().dispatches
     scheduler.post_events(OPEN_TIME, TaskSpec(source))
-    assert scheduler.step_frame().dispatches[0].key == source
-    scheduler.post_events(OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
+    dispatched = scheduler.step_frame().dispatches[0]
+    assert dispatched.key == source
+    eid = dispatched.execution_id
+    scheduler.post_events(OPEN_TIME, ExecutionStarted(eid), ExecutionFinished(eid, 0))
     assert scheduler.step_frame().dispatches[0].key == report
+
+
+def test_seed_waiting_import_once():
+    """Create one execution at seed time and reuse it through normal release and dispatch.
+
+    :returns: None.
+    :raises AssertionError: Duplicate seeds or dispatch change the first execution's identity.
+    """
+    scheduler = StepScheduler()
+    key = make_settlement_key("opening")
+    spec = TaskSpec(key, not_before=OPEN_TIME + DAY)
+    scheduler.post_events(OPEN_TIME, spec, spec)
+    assert not scheduler.step_frame().dispatches
+    task = scheduler.tasks[key]
+    (eid,) = task.attempts
+    assert task.active_id == eid
+    assert scheduler.executions[eid].state == TaskState.WAIT_TIME
+    scheduler.post_events(OPEN_TIME, spec)
+    assert not scheduler.step_frame().changes
+    assert scheduler.step_frame().at == OPEN_TIME + DAY
+    assert scheduler.executions[eid].state == TaskState.READY
+    assert scheduler.executions[eid].dispatched_at is None
+    scheduler.post_events(scheduler.now, LOCAL_WORKER)
+    (attempt,) = scheduler.step_frame().dispatches
+    assert attempt.execution_id == eid and attempt.queued_at == OPEN_TIME
+    scheduler.post_events(scheduler.now, ExecutionStarted(eid))
+    scheduler.step_frame()
+    assert scheduler.executions[eid].state == TaskState.RUNNING
+    scheduler.post_events(scheduler.now, ExecutionFinished(eid, 0))
+    scheduler.step_frame()
+    scheduler.post_events(scheduler.now, spec)
+    assert not scheduler.step_frame().dispatches
+    assert scheduler.executions[eid].state == TaskState.SUCCESS
+    assert task.attempts == [eid] and task.active_id is None

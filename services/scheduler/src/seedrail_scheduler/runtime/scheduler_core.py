@@ -78,6 +78,7 @@ class StepScheduler(ExecutionLifecycle):
             frame.rejected.append(str(exc))
             added = set()
         for key in sorted(added):
+            self.queue_execution(self.tasks[key])
             self._activate_task(self.tasks[key])
             self._dirty.update(self.graph.downstream.get(key, ()))
 
@@ -142,19 +143,14 @@ class StepScheduler(ExecutionLifecycle):
         :param task: Task affected by a change in this frame.
         :returns: None. An impossible dependency stays in ``WaitDependency``.
         """
-        pending = self.executions.get(task.active_id)
-        if task.phase in TERMINAL_STATES or (
-            pending and (pending.manual_action or pending.dispatched_at)
-        ):
+        if task.phase in TERMINAL_STATES:
+            return
+        pending = self.executions[task.active_id]
+        if pending.manual_action or pending.dispatched_at:
             return
         spec = task.spec
         if spec.deadline and self.now > spec.deadline:
-            if pending:
-                self._finish_execution(task, TaskState.OVERDUE)
-            else:
-                self._change_state(
-                    task, TaskState.OVERDUE, f"The start deadline of {spec.deadline} has passed."
-                )
+            self._finish_execution(task, TaskState.OVERDUE)
             return
         earliest = task.retry_at or spec.not_before
         if earliest and self.now < earliest:
@@ -189,7 +185,7 @@ class StepScheduler(ExecutionLifecycle):
             name = next((n for n in available if task.spec.tags <= self.workers[n].tags), None)
             if name is None:
                 continue
-            pending = self.executions.get(task.active_id) or self.queue_execution(task)
+            pending = self.executions[task.active_id]
             eid = pending.execution_id
             execution = replace(
                 pending,

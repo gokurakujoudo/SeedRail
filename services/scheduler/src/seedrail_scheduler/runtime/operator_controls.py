@@ -1,5 +1,7 @@
 """Validate operator requests against the current attempt before changing the queue."""
 
+from dataclasses import replace
+
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskControl
 from seedrail_scheduler.domain.task_definitions import TERMINAL_STATES, TaskState
 
@@ -15,8 +17,9 @@ STOP_ACTIONS = {
 def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     """Apply a manual start or a confirmed stop to one logical task.
 
-    A first manual start and a forced rerun both bypass the start window and
-    dependency tree for one attempt. Worker matching and timeouts still apply.
+    Mark as Ready promotes the existing waiting attempt. Only Force Rerun
+    allocates another execution. Both bypass the start window and dependency
+    tree once. Worker matching and timeouts still apply.
 
     :param runtime: Scheduler processing the current frame.
     :param event: Requested action and target instance.
@@ -34,34 +37,42 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
         rejected.append(f"{message} This task has been retired.")
         return
     if action in STOP_ACTIONS:
-        outcome = STOP_ACTIONS[action]
-        if active is not None:
-            if active.dispatched_at is not None and action != ControlAction.CANCEL:
-                rejected.append(f"{message} Stop execution {active.execution_id} first.")
-                return
-            # A cancellation event confirms that the simulated worker has stopped.
-            runtime._finish_execution(task, outcome)
-        elif task.phase in TERMINAL_STATES:
+        if active is None:
             rejected.append(f"{message} There is no pending or running work.")
-        else:
-            runtime._change_state(task, outcome, action)
+            return
+        if active.dispatched_at is not None and action != ControlAction.CANCEL:
+            rejected.append(f"{message} Stop execution {active.execution_id} first.")
+            return
+        # A cancellation event confirms that the simulated worker has stopped.
+        runtime._finish_execution(task, STOP_ACTIONS[action])
         return
 
-    if active is not None:
-        rejected.append(f"{message} Stop execution {active.execution_id} first.")
-        return
-    if action == ControlAction.MARK_AS_READY and task.has_dispatched:
-        rejected.append(f"{message} This task has run before. Use Force Rerun.")
-        return
-    if action == ControlAction.FORCE_RERUN and (
-        not task.has_dispatched or task.phase not in TERMINAL_STATES
-    ):
-        rejected.append(
-            f"{message} Force Rerun requires a finished attempt. Use Mark as Ready for a first run."
-        )
-        return
+    if action == ControlAction.MARK_AS_READY:
+        if active is None:
+            rejected.append(
+                f"{message} No waiting execution remains. Use Force Rerun for a completed run."
+            )
+            return
+        if active.attempt != 1 or task.phase not in (
+            TaskState.INITIALIZED,
+            TaskState.WAIT_TIME,
+            TaskState.WAIT_DEPENDENCY,
+        ):
+            rejected.append(
+                f"{message} Only the first waiting execution can be marked ready. "
+                f"Current execution={active.execution_id}."
+            )
+            return
+    else:
+        if active is not None:
+            rejected.append(f"{message} Stop execution {active.execution_id} first.")
+            return
+        if not task.has_dispatched or task.phase not in TERMINAL_STATES:
+            rejected.append(f"{message} Force Rerun requires a previously dispatched execution.")
+            return
+        active = runtime.queue_execution(task)
+        task.retries_used = 0
 
-    runtime.queue_execution(task, action)
-    task.retries_used = 0
+    runtime.executions[active.execution_id] = replace(active, manual_action=action)
     task.retry_at = task.decision = None
     runtime._change_state(task, TaskState.READY, f"An operator requested {action}.")

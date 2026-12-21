@@ -45,28 +45,31 @@ def test_any_and_exact_timeline(vendor_exit_code):
     scheduler = StepScheduler()
     frame = send_events(scheduler, OPEN_TIME, LOCAL_WORKER, *build_feed_timeline())
     assert list_dispatches(frame) == [EXCHANGE, VENDOR]
+    exchange_id, vendor_id = (attempt.execution_id for attempt in frame.dispatches)
     assert frame.occupied == {"local": 2}
     assert scheduler.tasks[EXCHANGE].state == TaskState.READY
     send_events(
         scheduler,
         OPEN_TIME,
-        ExecutionAccepted(1),
-        ExecutionAccepted(1),
-        ExecutionStarted(1),
-        ExecutionStarted(2),
+        ExecutionAccepted(exchange_id),
+        ExecutionAccepted(exchange_id),
+        ExecutionStarted(exchange_id),
+        ExecutionStarted(vendor_id),
     )
     assert scheduler.tasks[EXCHANGE].state == TaskState.RUNNING
-    frame = send_events(scheduler, OPEN_TIME + MINUTE, ExecutionFinished(1, 0))
+    frame = send_events(scheduler, OPEN_TIME + MINUTE, ExecutionFinished(exchange_id, 0))
     assert list_dispatches(frame) == [SNAPSHOT]
-    assert frame.dispatches[0].inputs[0].execution_id == 1
+    assert frame.dispatches[0].inputs[0].execution_id == exchange_id
     assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.WAITING
-    frame = send_events(scheduler, OPEN_TIME + 3 * MINUTE, ExecutionFinished(2, vendor_exit_code))
+    frame = send_events(
+        scheduler, OPEN_TIME + 3 * MINUTE, ExecutionFinished(vendor_id, vendor_exit_code)
+    )
     assert list_dispatches(frame) == ([ALERT] if vendor_exit_code else [])
     if not vendor_exit_code:
         assert scheduler.tasks[ALERT].state == TaskState.WAIT_DEPENDENCY
         assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.IMPOSSIBLE
     else:
-        assert [e.execution_id for e in frame.dispatches[0].inputs] == [1, 2]
+        assert [e.execution_id for e in frame.dispatches[0].inputs] == [exchange_id, vendor_id]
 
 
 def test_same_time_collects_inputs_before_decisions():
@@ -76,12 +79,15 @@ def test_same_time_collects_inputs_before_decisions():
     :raises AssertionError: The observed schedule differs from the expected outcome.
     """
     traces = []
-    for sequence in permutations([ExecutionFinished(1, 0), ExecutionFinished(2, 0)]):
+    for sequence in permutations([EXCHANGE, VENDOR]):
         scheduler = StepScheduler()
         send_events(scheduler, OPEN_TIME, LOCAL_WORKER, *build_feed_timeline())
-        send_events(scheduler, OPEN_TIME, ExecutionStarted(1), ExecutionStarted(2))
-        for event in sequence:
-            scheduler.post_events(OPEN_TIME + MINUTE, event)
+        ids = {k: scheduler.tasks[k].active_id for k in sequence}
+        send_events(
+            scheduler, OPEN_TIME, ExecutionStarted(ids[EXCHANGE]), ExecutionStarted(ids[VENDOR])
+        )
+        for key in sequence:
+            scheduler.post_events(OPEN_TIME + MINUTE, ExecutionFinished(ids[key], 0))
         frames = scheduler.run_timeline()
         assert len(frames) == 1
         frame = frames[0]
@@ -109,7 +115,9 @@ def test_wait_after_retry_exhaustion(recover):
         report,
         TaskSpec(upstream, retries=1, retry_delay=5 * MINUTE),
     )
-    send_events(scheduler, OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 1))
+    first_id = scheduler.tasks[upstream].active_id
+    snapshot_id = scheduler.tasks[SNAPSHOT].active_id
+    send_events(scheduler, OPEN_TIME, ExecutionStarted(first_id), ExecutionFinished(first_id, 1))
     task = scheduler.tasks[SNAPSHOT]
     assert task.decision.verdict == DependencyVerdict.WAITING
     assert scheduler.get_next_time() == OPEN_TIME + 5 * MINUTE
@@ -117,37 +125,49 @@ def test_wait_after_retry_exhaustion(recover):
     frame = scheduler.step_frame()
     assert frame.at == OPEN_TIME + 5 * MINUTE
     assert list_dispatches(frame) == [upstream]
-    assert frame.dispatches[0].execution_id == 2
-    send_events(scheduler, frame.at, ExecutionStarted(2), ExecutionFinished(2, 1))
+    retry_id = frame.dispatches[0].execution_id
+    assert retry_id != first_id
+    send_events(scheduler, frame.at, ExecutionStarted(retry_id), ExecutionFinished(retry_id, 1))
     assert task.state == TaskState.WAIT_DEPENDENCY
     assert task.decision.verdict == DependencyVerdict.IMPOSSIBLE
     assert task.decision.evidence[0].key == upstream
-    assert task.decision.evidence[0].execution_id == 2
+    assert task.decision.evidence[0].execution_id == retry_id
     assert "load" in task.decision.reason and "Failure" in task.decision.reason
     frame = send_events(
         scheduler,
         OPEN_TIME + 6 * MINUTE,
         TaskSpec(VENDOR, not_before=OPEN_TIME + 90 * MINUTE),
-        ExecutionFinished(1, 0),
+        ExecutionFinished(first_id, 0),
     )
     assert SNAPSHOT not in frame.evaluations
-    assert scheduler.executions[1].exit_code == 1
+    assert scheduler.executions[first_id].exit_code == 1
     at = OPEN_TIME + (20 if recover else 65) * MINUTE
     if not recover:
         scheduler.advance_clock(OPEN_TIME + 61 * MINUTE)
         assert task.state == TaskState.OVERDUE
     frame = send_events(scheduler, at, TaskControl(upstream, ControlAction.FORCE_RERUN))
     assert list_dispatches(frame) == [upstream]
+    rerun_id = frame.dispatches[0].execution_id
     frame = send_events(
-        scheduler, at, ExecutionStarted(3), ExecutionFinished(3, 0), ExecutionFinished(3, 0)
+        scheduler,
+        at,
+        ExecutionStarted(rerun_id),
+        ExecutionFinished(rerun_id, 0),
+        ExecutionFinished(rerun_id, 0),
     )
     if recover:
         assert list_dispatches(frame) == [SNAPSHOT]
-        assert frame.dispatches[0].inputs[0].execution_id == 3
-        send_events(scheduler, at, ExecutionStarted(4), ExecutionFinished(4, 0))
+        assert frame.dispatches[0].inputs[0].execution_id == rerun_id
+        send_events(scheduler, at, ExecutionStarted(snapshot_id), ExecutionFinished(snapshot_id, 0))
         send_events(scheduler, at, TaskControl(upstream, ControlAction.FORCE_RERUN))
-        frame = send_events(scheduler, at, ExecutionStarted(5), ExecutionFinished(5, 0))
-        assert not frame.dispatches and scheduler.executions[4].inputs[0].execution_id == 3
+        refresh_id = scheduler.tasks[upstream].active_id
+        frame = send_events(
+            scheduler, at, ExecutionStarted(refresh_id), ExecutionFinished(refresh_id, 0)
+        )
+        assert (
+            not frame.dispatches
+            and scheduler.executions[snapshot_id].inputs[0].execution_id == rerun_id
+        )
         assert task.state == TaskState.SUCCESS
     else:
         assert not frame.dispatches and task.state == TaskState.OVERDUE
@@ -172,10 +192,14 @@ def test_late_binding_wakes_affected_nodes_only():
     assert scheduler.step_frame().rejected
     assert EXCHANGE not in scheduler.tasks and VENDOR not in scheduler.tasks
     frame = send_events(scheduler, OPEN_TIME + 2 * MINUTE, TaskSpec(EXCHANGE))
+    exchange_id = frame.dispatches[0].execution_id
     assert set(frame.evaluations) == {EXCHANGE, SNAPSHOT}
     assert not send_events(scheduler, OPEN_TIME + 2 * MINUTE, child, TaskSpec(EXCHANGE)).evaluations
     frame = send_events(
-        scheduler, OPEN_TIME + 3 * MINUTE, ExecutionStarted(1), ExecutionFinished(1, 0)
+        scheduler,
+        OPEN_TIME + 3 * MINUTE,
+        ExecutionStarted(exchange_id),
+        ExecutionFinished(exchange_id, 0),
     )
     assert set(frame.evaluations) == {SNAPSHOT}
     assert list_dispatches(frame) == [SNAPSHOT]

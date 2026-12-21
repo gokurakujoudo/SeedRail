@@ -46,10 +46,19 @@ def test_mark_waiting_balance_ready(wait_for_time):
     scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
     assert ledger.phase == (TaskState.WAIT_TIME if wait_for_time else TaskState.WAIT_DEPENDENCY)
-    scheduler.post_events(CUTOFF, FORCE, MARK, MARK, CASH_WORKER)
+    seeded = scheduler.executions[ledger.active_id]
+    assert seeded.state == ledger.phase and seeded.queued_at == CUTOFF
+    assert seeded.attempt == 1 and seeded.manual_action is None
+    override_at = CUTOFF + timedelta(seconds=15)
+    scheduler.post_events(override_at, FORCE, MARK, MARK, CASH_WORKER)
     ready = scheduler.step_frame()
     assert len(ready.rejected) == 2
-    assert "Mark as Ready" in ready.rejected[0] and "Stop execution 1" in ready.rejected[1]
+    assert "Stop execution 1" in ready.rejected[0] and "execution=1" in ready.rejected[1]
+    assert ledger.active_id == seeded.execution_id
+    promoted = scheduler.executions[ledger.active_id]
+    assert promoted.state == TaskState.READY
+    assert promoted.queued_at == seeded.queued_at and promoted.attempt == seeded.attempt
+    assert len(scheduler.executions) == 1
     assert ledger.state == TaskState.READY and ledger.attempts == [1]
     assert not ready.dispatches and ready.occupied == {"cash-desk": 0}
     assert ready.next_at is None and ledger.decision is None
@@ -58,7 +67,7 @@ def test_mark_waiting_balance_ready(wait_for_time):
     with pytest.raises(ValueError, match="Stop execution 1"):
         scheduler.queue_execution(ledger)
 
-    scheduler.post_events(CUTOFF, ExecutionStarted(1), TaskSpec(parent, tags={"bank"}))
+    scheduler.post_events(override_at, ExecutionStarted(1), TaskSpec(parent, tags={"bank"}))
     rejected = scheduler.step_frame()
     assert "before dispatch" in rejected.rejected[0]
     assert ledger.phase == TaskState.READY
@@ -90,7 +99,7 @@ def test_confirm_stop_before_new_execution():
         scheduler.post_events(CUTOFF, *feedback, FORCE, MARK)
         blocked = scheduler.step_frame()
         assert len(blocked.rejected) == 2 and not blocked.dispatches
-        assert all("Stop execution 1" in message for message in blocked.rejected)
+        assert "Stop execution 1" in blocked.rejected[0] and "execution=1" in blocked.rejected[1]
         assert blocked.occupied == {"cash-desk": 1} and ledger.attempts == [1]
 
     scheduler.post_events(CUTOFF, STOP, WorkerSnapshot("cash-desk", 0), MARK, FORCE, FORCE)
@@ -114,10 +123,13 @@ def test_cancel_scheduled_retry_before_forcing_run():
     scheduler = StepScheduler()
     scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, retries=1, retry_delay=MINUTE))
     scheduler.step_frame()
-    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2), FORCE)
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2), FORCE, MARK)
     blocked = scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
     assert "Stop execution 2" in blocked.rejected[0]
+    assert "first waiting execution" in blocked.rejected[1]
+    assert scheduler.executions[2].state == TaskState.WAIT_TIME
+    assert scheduler.executions[2].manual_action is None
     assert ledger.active_id == 2 and ledger.phase == TaskState.WAIT_TIME
     assert scheduler.executions[2].worker is None and ledger.attempts == [1, 2]
     scheduler.post_events(CUTOFF, STOP, FORCE)
@@ -199,3 +211,21 @@ def test_force_reload_outside_original_window():
     started = scheduler.step_frame()
     assert not started.warnings and not started.reconcile
     assert scheduler.step_frame().completed[0].outcome == TaskState.ERROR
+
+
+def test_preserve_cancelled_seed():
+    """Prevent manual release from replacing an unstarted cancelled import.
+
+    :returns: None.
+    :raises AssertionError: An operator reopened a closed record without an eligible rerun.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, TaskSpec(BALANCE, not_before=CUTOFF + MINUTE), STOP)
+    stopped = scheduler.step_frame()
+    assert stopped.completed[0].state == TaskState.CANCELLED
+    assert stopped.completed[0].dispatched_at is None
+    scheduler.post_events(CUTOFF, MARK, FORCE)
+    assert len(scheduler.step_frame().rejected) == 2
+    assert scheduler.tasks[BALANCE].attempts == [1]
+    assert scheduler.tasks[BALANCE].active_id is None
+    assert scheduler.get_next_time() is None

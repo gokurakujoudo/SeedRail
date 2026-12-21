@@ -47,17 +47,19 @@ def test_capacity_and_deadline_equal_in_same_frame():
         TaskSpec(EXCHANGE),
         TaskSpec(VENDOR, not_before=due),
     )
-    send_events(scheduler, OPEN_TIME, ExecutionStarted(1))
+    exchange_id = scheduler.tasks[EXCHANGE].active_id
+    snapshot_id = scheduler.tasks[SNAPSHOT].active_id
+    send_events(scheduler, OPEN_TIME, ExecutionStarted(exchange_id))
     assert scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_TIME
-    frame = send_events(scheduler, due, ExecutionFinished(1, 0))
+    frame = send_events(scheduler, due, ExecutionFinished(exchange_id, 0))
     assert list_dispatches(frame) == [SNAPSHOT]
-    assert scheduler.tasks[VENDOR].active_id is None
+    assert scheduler.executions[scheduler.tasks[VENDOR].active_id].dispatched_at is None
     # The process started on time even though its report arrived late.
-    send_events(scheduler, due + MINUTE, ExecutionStarted(2, actual_start=due))
+    send_events(scheduler, due + MINUTE, ExecutionStarted(snapshot_id, actual_start=due))
     assert scheduler.tasks[SNAPSHOT].state == TaskState.RUNNING
-    assert list_dispatches(send_events(scheduler, due + 2 * MINUTE, ExecutionFinished(2, 0))) == [
-        VENDOR
-    ]
+    assert list_dispatches(
+        send_events(scheduler, due + 2 * MINUTE, ExecutionFinished(snapshot_id, 0))
+    ) == [VENDOR]
 
 
 def test_unavailable_then_overdue_does_not_restart():
@@ -94,21 +96,24 @@ def test_worker_match_capacity_disconnect_and_reconnect():
         TaskSpec(SNAPSHOT, tags={"us"}),
     )
     assert list_dispatches(frame) == [VENDOR]
+    vendor_id = frame.dispatches[0].execution_id
     assert frame.dispatches[0].worker == "a"
-    send_events(scheduler, OPEN_TIME, ExecutionAccepted(1), ExecutionAccepted(1))
+    send_events(scheduler, OPEN_TIME, ExecutionAccepted(vendor_id), ExecutionAccepted(vendor_id))
     assert scheduler.tasks[VENDOR].state == TaskState.READY
     frame = send_events(scheduler, OPEN_TIME, WorkerSnapshot("a", 1, online=False))
     assert frame.occupied["a"] == 1 and not frame.dispatches
-    frame = send_events(scheduler, OPEN_TIME, tagged, ExecutionStarted(1), ExecutionStarted(1))
+    frame = send_events(
+        scheduler, OPEN_TIME, tagged, ExecutionStarted(vendor_id), ExecutionStarted(vendor_id)
+    )
     assert frame.occupied["a"] == 1 and not frame.dispatches
     frame = send_events(scheduler, OPEN_TIME, TaskControl(VENDOR, ControlAction.CANCEL))
     assert scheduler.tasks[VENDOR].state == TaskState.CANCELLED
     assert list_dispatches(frame) == [EXCHANGE]
     assert (
         scheduler.tasks[SNAPSHOT].state == TaskState.READY
-        and scheduler.tasks[SNAPSHOT].active_id is None
+        and scheduler.executions[scheduler.tasks[SNAPSHOT].active_id].worker is None
     )
-    assert not send_events(scheduler, OPEN_TIME, ExecutionFinished(1, 0)).dispatches
+    assert not send_events(scheduler, OPEN_TIME, ExecutionFinished(vendor_id, 0)).dispatches
 
 
 def test_timeout_error_and_zero_delay_retry():
@@ -129,10 +134,11 @@ def test_timeout_error_and_zero_delay_retry():
     frame = scheduler.step_frame()
     assert frame.at == OPEN_TIME + MINUTE and list_dispatches(frame) == [EXCHANGE]
     assert "Execution 1 timed out" in scheduler.executions[1].error
-    frame = send_events(scheduler, frame.at, ExecutionFinished(2, error="spawn failed"))
+    retry_id = frame.dispatches[0].execution_id
+    frame = send_events(scheduler, frame.at, ExecutionFinished(retry_id, error="spawn failed"))
     assert scheduler.tasks[EXCHANGE].state == TaskState.ERROR
     assert list_dispatches(frame) == [SNAPSHOT]
-    assert scheduler.executions[2].started_at is None
+    assert scheduler.executions[retry_id].started_at is None
 
 
 def test_skip_abolish_and_invalid_commands():
@@ -169,5 +175,5 @@ def test_skip_abolish_and_invalid_commands():
     assert len(scheduler.step_frame().rejected) == 3
     assert (
         scheduler.tasks[VENDOR].state == TaskState.ABOLISHED
-        and scheduler.tasks[SNAPSHOT].active_id == 1
+        and scheduler.tasks[SNAPSHOT].active_id == frame.dispatches[0].execution_id
     )
