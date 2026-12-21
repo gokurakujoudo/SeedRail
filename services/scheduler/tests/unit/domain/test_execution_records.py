@@ -6,6 +6,7 @@ from scenarios.settlement_scenario import make_settlement_key
 from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
+    TaskControl,
     TaskExecution,
     TaskInstance,
     WorkerSnapshot,
@@ -27,6 +28,16 @@ def test_invalid_worker_messages():
         ExecutionFinished(41, exit_code=0, error="disconnected")
     with pytest.raises(ValueError, match="execution 42.*exit_code=None.*error=None"):
         ExecutionFinished(42)
+
+
+def test_reject_ambiguous_rerun():
+    """Keep the legacy rerun command from bypassing settlement checks.
+
+    :returns: None.
+    :raises AssertionError: The diagnostic loses the action or the ledger key.
+    """
+    with pytest.raises(ValueError, match="rerun.*roll_balance.*Mark as Ready.*Force Rerun"):
+        TaskControl(BALANCE, "rerun")
 
 
 @pytest.mark.parametrize(

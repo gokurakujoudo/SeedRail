@@ -42,7 +42,8 @@ conda run -n py314 python -m venv venv
 | domain | execution_records、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
 | dependencies | instance_graph | 按批校验、拓扑排序、上下游索引和延迟绑定 |
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
-| runtime | execution_lifecycle | 事件队列、状态变更、执行回报和人工操作 |
+| runtime | execution_lifecycle | 事件队列、状态变更、执行回报和重试 |
+| runtime | operator_controls | 人工运行、停止、跳过和废弃 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
 
 `StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
@@ -51,13 +52,27 @@ conda run -n py314 python -m venv venv
 
 ## 重试和任务实例状态
 
-一个 `TaskInstance` 可保留任意多条 `TaskExecution`。每次自动重试或人工重跑在派发时创建独立的执行 ID 和尝试序号。同一实例的尝试按顺序运行，重复回报不会产生新尝试。
+一个 `TaskInstance` 可保留任意多条 `TaskExecution`，同一时刻最多一条未结束。首次自动运行在派发时创建执行记录，自动重试在决定重试时创建，人工运行在接受操作时创建。等待期间保留同一个执行 ID，实际派发后才占用 Worker 容量。重复回报不会产生新尝试。
 
 1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
 2. 调度结束后，实例选择历史中优先级最高的终态。同档取最近一次。优先级从高到低为 Success、Cancelled 与 Skipped、Failure 与 Error 与 Overdue 与 Abolished。优先级相同只影响选取结果，依赖判断仍区分具体状态。
 3. `best_result` 保留最佳历史结果，`phase` 记录当前调度阶段，`state` 供下游判断。已派发下游的执行证据保持不变。未派发的人工跳过等操作没有执行 ID。
 
 [行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，第一次执行成功，第二次重跑失败，第三次自动重试也失败。重跑和重试期间下游一直等待。第三次结束后实例恢复 Success，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
+
+## 人工运行与停止
+
+| 操作 | 适用条件 | 效果 |
+| --- | --- | --- |
+| Mark as Ready | 从未派发且无未结束的执行 | 跳过依赖和启动时间检查，直接进入 Ready |
+| Force Rerun | 有派发历史，当前已终止且没有未结束的执行 | 创建独立执行，忽略依赖和启动时间，直接进入 Ready |
+| Cancel | 等待、派发中或运行中 | 关闭当前执行并释放已占用的容量，保留历史记录 |
+
+已废弃的任务不接受人工运行。等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前内存模拟器将 Cancel 视作停止已确认，真实 Worker 的停止握手留待后续阶段。
+
+两种人工运行只对本次执行跳过依赖、最早启动时间和最晚启动时间。执行记录保留人工操作类型，依赖证据为空。Worker 标签、容量、优先级和运行超时照常生效。若本次失败触发自动重试，新的尝试重新检查原时间窗口和依赖。
+
+[人工估值集成测试](../services/scheduler/tests/integration/test_manual_valuation.py) 从行情缺失且尚未到点开始，验证提前放行、重复请求被拒绝、停止确认、截止后强制重跑、等待 Worker 恢复、旧回报迟到和最终发布。
 
 ## 依赖判定
 

@@ -162,7 +162,7 @@ def test_skip_abolish_and_invalid_commands():
     assert scheduler.get_next_time() is None
     scheduler.post_events(
         OPEN_TIME,
-        TaskControl(VENDOR, ControlAction.RERUN),
+        TaskControl(VENDOR, ControlAction.FORCE_RERUN),
         TaskControl(SNAPSHOT, ControlAction.SKIP),
         ExecutionFinished(999, 0),
     )

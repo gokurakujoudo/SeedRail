@@ -14,6 +14,7 @@ class TaskWakeup:
     key: InstanceKey
     reason: str
     execution_id: int | None = None
+    attempt: int = 1
 
 
 @dataclass(frozen=True)

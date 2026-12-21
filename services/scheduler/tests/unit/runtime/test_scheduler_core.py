@@ -145,7 +145,7 @@ def test_nested_any_stays_waiting_then_recovers_with_no_polling():
     assert scheduler.tasks[x].decision.verdict == DependencyVerdict.WAITING
     assert scheduler.tasks[y].decision.verdict == DependencyVerdict.IMPOSSIBLE
     assert scheduler.advance_clock(OPEN_TIME + 365 * DAY) == []
-    scheduler.post_events(scheduler.now, TaskControl(a, ControlAction.RERUN))
+    scheduler.post_events(scheduler.now, TaskControl(a, ControlAction.FORCE_RERUN))
     scheduler.step_frame()
     scheduler.post_events(scheduler.now, ExecutionStarted(2), ExecutionFinished(2, 0))
     assert [d.key for d in scheduler.step_frame().dispatches] == [x, y]

@@ -13,7 +13,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
     SchedulerEvent,
-    TaskControl,
     TaskExecution,
     TaskInstance,
     WorkerSnapshot,
@@ -87,11 +86,13 @@ class ExecutionLifecycle:
         task = self.tasks[event.key]
         if task.phase in TERMINAL_STATES or task.phase == TaskState.RUNNING:
             return event.reason == "timeout" and task.active_id == event.execution_id
+        if task.active_id is not None and self.executions[task.active_id].manual_action:
+            return False
         if event.reason == "retry_at":
             return task.retry_at == at
         if event.reason == "timeout":
             return False
-        return True
+        return event.attempt == max(1, len(task.attempts))
 
     def get_next_time(self) -> datetime | None:
         """Find the earliest pending work and discard obsolete timer buckets.
@@ -108,14 +109,14 @@ class ExecutionLifecycle:
         return None
 
     def _activate_task(self, task: TaskInstance) -> None:
-        """Mark a new or rerun task for evaluation and schedule future boundaries.
+        """Schedule the time window for an initial attempt or an automatic retry.
 
         :param task: Registered task whose time window should be checked.
         :returns: None.
         """
         spec = task.spec
         self._dirty.add(spec.key)
-        if spec.not_before and spec.not_before > self.now:
+        if not task.retry_at and spec.not_before and spec.not_before > self.now:
             self._queue_event(spec.not_before, TaskWakeup(spec.key, "not_before"))
         # Wake just after the inclusive deadline.
         if (
@@ -124,7 +125,8 @@ class ExecutionLifecycle:
             and spec.deadline.replace(tzinfo=None) < datetime.max
         ):
             self._queue_event(
-                spec.deadline + timedelta.resolution, TaskWakeup(spec.key, "deadline")
+                spec.deadline + timedelta.resolution,
+                TaskWakeup(spec.key, "deadline", attempt=max(1, len(task.attempts))),
             )
 
     def _change_state(
@@ -159,6 +161,29 @@ class ExecutionLifecycle:
         if before in TERMINAL_STATES or task.state in TERMINAL_STATES:
             self._dirty.update(self.graph.downstream.get(key, ()))
 
+    def queue_execution(
+        self, task: TaskInstance, action: ControlAction | None = None
+    ) -> TaskExecution:
+        """Allocate one execution ID before the attempt needs a worker.
+
+        :param task: Instance with no queued or running execution.
+        :param action: Manual scheduling override for this attempt only.
+        :returns: New pending execution without a worker reservation.
+        :raises ValueError: The instance already has an open execution.
+        """
+        if task.active_id is not None:
+            raise ValueError(
+                f"Cannot queue {task.spec.key}. Stop execution {task.active_id} first."
+            )
+        eid = len(self.executions) + 1
+        execution = TaskExecution(
+            eid, task.spec.key, len(task.attempts) + 1, queued_at=self.now, manual_action=action
+        )
+        self.executions[eid] = execution
+        task.attempts.append(eid)
+        task.active_id = eid
+        return execution
+
     def _record_feedback(
         self, event: ExecutionAccepted | ExecutionStarted | ExecutionFinished | DispatchExpired
     ) -> None:
@@ -177,6 +202,12 @@ class ExecutionLifecycle:
         task = self.tasks[execution.key]
         if task.active_id != eid:
             return  # Ignore duplicate reports for a closed attempt.
+        if execution.dispatched_at is None:
+            self._frame.rejected.append(
+                f"Cannot apply {type(event).__name__} to execution {eid} before dispatch."
+            )
+            return
+        deadline = None if execution.manual_action else task.spec.deadline
         if isinstance(event, ExecutionAccepted):
             if not execution.accepted_at and not execution.started_at:
                 self.executions[eid] = replace(execution, accepted_at=self.now)
@@ -190,19 +221,19 @@ class ExecutionLifecycle:
                 )
                 return
             self.executions[eid] = replace(execution, started_at=start)
-            if task.spec.deadline and start > task.spec.deadline:
+            if deadline and start > deadline:
                 self._frame.reconcile.append(eid)
                 self._frame.warnings.append(
-                    f"Execution {eid} started at {start}, after its deadline of {task.spec.deadline}. Check the worker clock."
+                    f"Execution {eid} started at {start}, after its deadline of {deadline}. Check the worker clock."
                 )
             self._change_state(task, TaskState.RUNNING, f"Execution {eid} started at {start}.")
             if task.spec.timeout:
                 end = start + task.spec.timeout
                 self._queue_event(max(self.now, end), TaskWakeup(task.spec.key, "timeout", eid))
         elif isinstance(event, DispatchExpired):
-            if execution.started_at or not task.spec.deadline or self.now <= task.spec.deadline:
+            if execution.started_at or not deadline or self.now <= deadline:
                 self._frame.rejected.append(
-                    f"Cannot expire execution {eid} at {self.now}. Deadline={task.spec.deadline}, started_at={execution.started_at}."
+                    f"Cannot expire execution {eid} at {self.now}. Deadline={deadline}, started_at={execution.started_at}."
                 )
                 return
             self._finish_execution(task, TaskState.OVERDUE)
@@ -238,12 +269,15 @@ class ExecutionLifecycle:
             execution, finished_at=self.now, outcome=outcome, exit_code=exit_code, error=error
         )
         self._frame.completed.append(completed)
-        self._slots[execution.worker].remove(eid)
+        if execution.worker is not None:
+            self._slots[execution.worker].remove(eid)
+        task.retry_at = None
         task.active_id = None
         spec = task.spec
         if outcome in (TaskState.FAILURE, TaskState.ERROR) and task.retries_used < spec.retries:
+            self.queue_execution(task)
             task.retries_used += 1
-            task.retry_at = self.now + spec.retry_delay
+            task.retry_at = max(self.now + spec.retry_delay, spec.not_before or self.now)
             self._change_state(
                 task,
                 TaskState.WAIT_TIME,
@@ -252,46 +286,6 @@ class ExecutionLifecycle:
             )
             if task.retry_at > self.now:
                 self._queue_event(task.retry_at, TaskWakeup(spec.key, "retry_at"))
-            self._dirty.add(spec.key)
-            return
-        self._change_state(task, outcome, error or outcome.value, completed)
-
-    def _apply_control(self, event: TaskControl) -> None:
-        """Handle an operator request while preserving completed attempts.
-
-        :param event: Requested action and logical task key.
-        :returns: None. Invalid requests leave the task unchanged.
-        """
-        task = self.tasks.get(event.key)
-        if task is None:
-            self._frame.rejected.append(
-                f"Cannot {event.action} {event.key}. The task has not been registered."
-            )
-            return
-        if (
-            event.action == ControlAction.RERUN
-            and task.phase in TERMINAL_STATES
-            and task.phase != TaskState.ABOLISHED
-        ):
-            task.retries_used = 0
-            task.retry_at = task.decision = None
-            self._change_state(task, TaskState.INITIALIZED, "An operator requested another run.")
             self._activate_task(task)
             return
-        if task.phase not in TERMINAL_STATES and event.action != ControlAction.RERUN:
-            outcome = {
-                ControlAction.CANCEL: TaskState.CANCELLED,
-                ControlAction.SKIP: TaskState.SKIPPED,
-                ControlAction.ABOLISH: TaskState.ABOLISHED,
-            }[event.action]
-            if task.active_id is None:
-                task.retry_at = None
-                self._change_state(task, outcome, event.action)
-                return
-            if event.action == ControlAction.CANCEL:
-                # In this simulation, cancellation confirms the process stopped.
-                self._finish_execution(task, TaskState.CANCELLED)
-                return
-        self._frame.rejected.append(
-            f"Cannot {event.action} {event.key} during {task.phase}. Task state={task.state}, active execution={task.active_id}."
-        )
+        self._change_state(task, outcome, error or outcome.value, completed)

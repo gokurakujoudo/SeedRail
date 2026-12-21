@@ -1,6 +1,7 @@
 """Advance logical time and allocate work to simulated workers."""
 
 import heapq
+from dataclasses import replace
 from datetime import datetime
 
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
@@ -12,7 +13,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     SchedulerEvent,
     TaskControl,
-    TaskExecution,
     TaskInstance,
     WorkerSnapshot,
 )
@@ -25,6 +25,7 @@ from seedrail_scheduler.domain.task_definitions import (
 )
 
 from .execution_lifecycle import ExecutionLifecycle
+from .operator_controls import apply_control
 
 
 class StepScheduler(ExecutionLifecycle):
@@ -122,12 +123,16 @@ class StepScheduler(ExecutionLifecycle):
                     )
             case TaskWakeup(key, "deadline") if self.tasks[key].active_id is not None:
                 task = self.tasks[key]
-                if task.phase != TaskState.RUNNING:
-                    self._frame.reconcile.append(task.active_id)
+                execution = self.executions[task.active_id]
+                if not execution.manual_action and task.phase != TaskState.RUNNING:
+                    if execution.dispatched_at is None:
+                        self._dirty.add(key)
+                    else:
+                        self._frame.reconcile.append(task.active_id)
             case TaskWakeup(key):
                 self._dirty.add(key)
             case TaskControl():
-                self._apply_control(event)
+                apply_control(self, event)
             case _:
                 self._record_feedback(event)
 
@@ -137,13 +142,19 @@ class StepScheduler(ExecutionLifecycle):
         :param task: Task affected by a change in this frame.
         :returns: None. An impossible dependency stays in ``WaitDependency``.
         """
-        if task.active_id is not None or task.phase in TERMINAL_STATES:
+        pending = self.executions.get(task.active_id)
+        if task.phase in TERMINAL_STATES or (
+            pending and (pending.manual_action or pending.dispatched_at)
+        ):
             return
         spec = task.spec
         if spec.deadline and self.now > spec.deadline:
-            self._change_state(
-                task, TaskState.OVERDUE, f"The start deadline of {spec.deadline} has passed."
-            )
+            if pending:
+                self._finish_execution(task, TaskState.OVERDUE)
+            else:
+                self._change_state(
+                    task, TaskState.OVERDUE, f"The start deadline of {spec.deadline} has passed."
+                )
             return
         earliest = task.retry_at or spec.not_before
         if earliest and self.now < earliest:
@@ -164,7 +175,7 @@ class StepScheduler(ExecutionLifecycle):
     def _dispatch_tasks(self) -> None:
         """Reserve compatible worker slots by descending priority and task key.
 
-        :returns: None. Each reservation creates an attempt in the current frame.
+        :returns: None. Each reservation binds a worker to exactly one attempt.
         """
         available = [
             name
@@ -178,13 +189,16 @@ class StepScheduler(ExecutionLifecycle):
             name = next((n for n in available if task.spec.tags <= self.workers[n].tags), None)
             if name is None:
                 continue
-            eid = len(self.executions) + 1
-            execution = TaskExecution(
-                eid, key, len(task.attempts) + 1, name, self.now, task.decision.evidence
+            pending = self.executions.get(task.active_id) or self.queue_execution(task)
+            eid = pending.execution_id
+            execution = replace(
+                pending,
+                worker=name,
+                dispatched_at=self.now,
+                inputs=() if pending.manual_action else task.decision.evidence,
             )
             self.executions[eid] = execution
-            task.attempts.append(eid)
-            task.active_id = eid
+            task.has_dispatched = True
             self._ready.remove(key)
             self._slots[name].add(eid)
             self._frame.dispatches.append(execution)

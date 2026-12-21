@@ -32,7 +32,7 @@ def test_publish_prices_after_refresh():
     )
     feed = scheduler.tasks[EXCHANGE]
     send_events(scheduler, OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
-    refresh = send_events(scheduler, OPEN_TIME, TaskControl(EXCHANGE, ControlAction.RERUN))
+    refresh = send_events(scheduler, OPEN_TIME, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
     assert list_dispatches(refresh) == [EXCHANGE]
     assert feed.state == TaskState.READY and feed.result_id is None
 
@@ -59,7 +59,7 @@ def test_publish_prices_after_refresh():
     assert released.dispatches[0].inputs[0].execution_id == 1
     assert [scheduler.executions[i].exit_code for i in feed.attempts] == [0, 1, 2]
     send_events(scheduler, retry.at, ExecutionStarted(4), ExecutionFinished(4, 0))
-    send_events(scheduler, retry.at, TaskControl(EXCHANGE, ControlAction.RERUN))
+    send_events(scheduler, retry.at, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
     send_events(scheduler, retry.at, ExecutionStarted(5), ExecutionFinished(5, 0))
     assert feed.result_id == 5
     assert scheduler.executions[4].inputs[0].execution_id == 1

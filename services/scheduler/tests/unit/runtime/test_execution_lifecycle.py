@@ -96,7 +96,7 @@ def test_rerun_of_missing_ledger():
     :raises AssertionError: The diagnostic loses the action or the desk.
     """
     scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
     (message,) = scheduler.step_frame().rejected
     assert "rerun" in message and "FX" in message and "roll_balance" in message
     assert not scheduler.tasks
@@ -139,7 +139,7 @@ def test_stale_timeout_is_discarded_on_success_and_rerun():
     scheduler.step_frame()
     scheduler.post_events(OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
     assert scheduler.step_frame().next_at is None
-    scheduler.post_events(OPEN_TIME, TaskControl(make_settlement_key(0), ControlAction.RERUN))
+    scheduler.post_events(OPEN_TIME, TaskControl(make_settlement_key(0), ControlAction.FORCE_RERUN))
     assert scheduler.step_frame().dispatches[0].execution_id == 2
     scheduler.post_events(OPEN_TIME, ExecutionStarted(2))
     scheduler.post_events(OPEN_TIME + DAY, ExecutionFinished(2, 0))
@@ -202,7 +202,7 @@ def test_abolish_pending_balance():
     scheduler = StepScheduler()
     scheduler.post_events(CUTOFF, TaskSpec(BALANCE), TaskControl(BALANCE, ControlAction.ABOLISH))
     scheduler.step_frame()
-    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
     assert "Abolished" in scheduler.step_frame().rejected[0]
     assert scheduler.tasks[BALANCE].state == TaskState.ABOLISHED
 
@@ -258,7 +258,7 @@ def test_restore_success_after_failed_refresh():
     scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 0))
     scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
-    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.RERUN))
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
     scheduler.step_frame()
     assert ledger.state == TaskState.READY and ledger.result_id is None
     scheduler.post_events(CUTOFF, ExecutionStarted(2), ExecutionFinished(2, 9))

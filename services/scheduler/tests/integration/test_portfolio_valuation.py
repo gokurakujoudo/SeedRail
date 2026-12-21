@@ -82,7 +82,9 @@ def test_publish_fund_valuation(recover):
     assert scheduler.tasks[valuation].state == TaskState.WAIT_DEPENDENCY
 
     correction_time = OPEN_TIME + (20 if recover else 65) * MINUTE
-    repair = send_events(scheduler, correction_time, TaskControl(holdings, ControlAction.RERUN))
+    repair = send_events(
+        scheduler, correction_time, TaskControl(holdings, ControlAction.FORCE_RERUN)
+    )
     corrected = repair.dispatches[0].execution_id
     result = send_events(
         scheduler,

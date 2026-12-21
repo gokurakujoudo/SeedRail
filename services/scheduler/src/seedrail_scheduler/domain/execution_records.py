@@ -42,9 +42,11 @@ class TaskExecution:
     execution_id: int
     key: InstanceKey
     attempt: int
-    worker: str
-    dispatched_at: datetime
-    inputs: tuple[DependencyEvidence, ...]
+    worker: str | None = None
+    dispatched_at: datetime | None = None
+    inputs: tuple[DependencyEvidence, ...] = ()
+    queued_at: datetime | None = None
+    manual_action: ControlAction | None = None
     accepted_at: datetime | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -82,6 +84,7 @@ class TaskInstance:
     active_id: int | None = None
     result_id: int | None = None
     attempts: list[int] = field(default_factory=list)
+    has_dispatched: bool = False
     phase: TaskState = field(init=False)
     best_result: TaskResult | None = field(init=False, default=None)
 
@@ -213,7 +216,8 @@ class ControlAction(StrEnum):
     SKIP = "skip"
     CANCEL = "cancel"
     ABOLISH = "abolish"
-    RERUN = "rerun"
+    MARK_AS_READY = "mark_as_ready"
+    FORCE_RERUN = "force_rerun"
 
 
 @dataclass(frozen=True)
@@ -222,6 +226,20 @@ class TaskControl:
 
     key: InstanceKey
     action: ControlAction
+
+    def __post_init__(self) -> None:
+        """Validate the requested action before it can bypass normal scheduling.
+
+        :returns: None.
+        :raises ValueError: The action does not identify a supported operator command.
+        """
+        try:
+            object.__setattr__(self, "action", ControlAction(self.action))
+        except ValueError as exc:
+            raise ValueError(
+                f"Unknown action {self.action!r} for {self.key}. "
+                "For manual execution, choose Mark as Ready or Force Rerun."
+            ) from exc
 
 
 type SchedulerEvent = (

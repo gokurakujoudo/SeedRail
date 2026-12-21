@@ -136,7 +136,7 @@ def test_wait_after_retry_exhaustion(recover):
     if not recover:
         scheduler.advance_clock(OPEN_TIME + 61 * MINUTE)
         assert task.state == TaskState.OVERDUE
-    frame = send_events(scheduler, at, TaskControl(upstream, ControlAction.RERUN))
+    frame = send_events(scheduler, at, TaskControl(upstream, ControlAction.FORCE_RERUN))
     assert list_dispatches(frame) == [upstream]
     frame = send_events(
         scheduler, at, ExecutionStarted(3), ExecutionFinished(3, 0), ExecutionFinished(3, 0)
@@ -145,7 +145,7 @@ def test_wait_after_retry_exhaustion(recover):
         assert list_dispatches(frame) == [SNAPSHOT]
         assert frame.dispatches[0].inputs[0].execution_id == 3
         send_events(scheduler, at, ExecutionStarted(4), ExecutionFinished(4, 0))
-        send_events(scheduler, at, TaskControl(upstream, ControlAction.RERUN))
+        send_events(scheduler, at, TaskControl(upstream, ControlAction.FORCE_RERUN))
         frame = send_events(scheduler, at, ExecutionStarted(5), ExecutionFinished(5, 0))
         assert not frame.dispatches and scheduler.executions[4].inputs[0].execution_id == 3
         assert task.state == TaskState.SUCCESS
