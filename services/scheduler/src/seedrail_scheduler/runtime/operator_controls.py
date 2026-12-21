@@ -17,6 +17,8 @@ STOP_ACTIONS = {
 def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     """Apply a manual start or a confirmed stop to one logical task.
 
+    Worker reports in this frame may have opened a retry. The action applies
+    to the task's current attempt, including that retry.
     Mark as Ready promotes any attempt waiting for time or dependencies,
     including an automatic retry. Force Rerun creates a new execution for any
     terminal task, including one that closed before dispatch.
@@ -62,6 +64,7 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
             rejected.append(f"{message} Stop execution {task.active_id} first.")
             return
         active = runtime.queue_execution(task)
+        # Each forced run has the full retry allowance from the task definition.
         task.retries_used = 0
 
     runtime.executions[active.execution_id] = replace(active, manual_action=action)

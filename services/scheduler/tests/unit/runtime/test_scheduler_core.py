@@ -265,3 +265,32 @@ def test_seed_waiting_import_once():
     assert not scheduler.step_frame().dispatches
     assert scheduler.executions[eid].state == TaskState.SUCCESS
     assert task.attempts == [eid] and task.active_id is None
+
+
+@pytest.mark.parametrize("cancel_first", [True, False])
+def test_cancel_settlement_during_retry_creation(cancel_first):
+    """Cancel the settlement instance when the bank reports a failure in the same frame.
+
+    :param cancel_first: Whether the operator input arrives before the bank report.
+    :returns: None.
+    :raises AssertionError: Arrival order changes the outcome or a cancelled retry starts.
+    """
+    scheduler = StepScheduler()
+    key = make_settlement_key("bank")
+    scheduler.post_events(OPEN_TIME, LOCAL_WORKER, TaskSpec(key, retries=1, retry_delay=DAY))
+    scheduler.step_frame()
+    scheduler.post_events(OPEN_TIME, ExecutionStarted(1))
+    scheduler.step_frame()
+    events = (TaskControl(key, ControlAction.CANCEL), ExecutionFinished(1, 2))
+    scheduler.post_events(
+        OPEN_TIME + timedelta(minutes=1), *(events if cancel_first else events[::-1])
+    )
+    frame = scheduler.step_frame()
+    assert not frame.rejected and not frame.dispatches and frame.next_at is None
+    assert [(e.execution_id, e.outcome) for e in frame.completed] == [
+        (1, TaskState.FAILURE),
+        (2, TaskState.CANCELLED),
+    ]
+    assert scheduler.executions[2].dispatched_at is None
+    task = scheduler.tasks[key]
+    assert task.state == TaskState.CANCELLED and task.result_id == 2 and task.active_id is None

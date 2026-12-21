@@ -66,7 +66,7 @@ class TaskExecution:
 
 @dataclass(frozen=True)
 class TaskResult:
-    """Bind a terminal outcome to its execution or to a control without an execution."""
+    """Record the best outcome and its execution ID when available."""
 
     state: TaskState
     execution_id: int | None
@@ -230,7 +230,7 @@ class ControlAction(StrEnum):
 
 @dataclass(frozen=True)
 class TaskControl:
-    """Apply an operator action to one logical task."""
+    """Target a logical task as it stands after worker reports in the same frame."""
 
     key: InstanceKey
     action: ControlAction

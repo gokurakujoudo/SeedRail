@@ -134,3 +134,48 @@ def test_publish_snapshot_from_expedited_retry():
     )
     assert scheduler.tasks[SNAPSHOT].state == TaskState.SUCCESS
     assert scheduler.get_next_time() is None
+
+
+def test_renew_retries_for_each_price_correction():
+    """Give each manual import two retries after the previous import exhausted both.
+
+    :returns: None.
+    :raises AssertionError: A retry disappears, starts early or publishes unconfirmed prices.
+    """
+    scheduler = StepScheduler()
+    feed = TaskSpec(EXCHANGE, retries=2, retry_delay=MINUTE)
+    report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
+    frame = send_events(scheduler, OPEN_TIME, WorkerSnapshot("quotes", 1), feed, report)
+    task = scheduler.tasks[EXCHANGE]
+    force = TaskControl(EXCHANGE, ControlAction.FORCE_RERUN)
+    for batch in range(3):
+        if batch:
+            assert task.state == TaskState.FAILURE and task.retries_used == 2
+            assert scheduler.get_next_time() is None
+            frame = send_events(scheduler, frame.at + MINUTE, force)
+        for used in range(3):
+            (attempt,) = frame.dispatches
+            assert attempt.key == EXCHANGE and task.retries_used == used
+            assert attempt.attempt == batch * 3 + used + 1
+            manual = batch > 0 and used == 0
+            assert attempt.manual_action == (ControlAction.FORCE_RERUN if manual else None)
+            assert scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_DEPENDENCY
+            eid = attempt.execution_id
+            code = 0 if batch == 2 and used == 2 else 2
+            frame = send_events(
+                scheduler, frame.at, ExecutionStarted(eid), ExecutionFinished(eid, code)
+            )
+            if used < 2:
+                assert task.state == TaskState.WAIT_TIME and frame.next_at == frame.at + MINUTE
+                frame = scheduler.step_frame()
+    assert task.state == TaskState.SUCCESS and len(task.attempts) == 9
+    (snapshot,) = frame.dispatches
+    assert snapshot.key == SNAPSHOT and snapshot.inputs[0].execution_id == task.attempts[-1]
+    send_events(
+        scheduler,
+        frame.at,
+        ExecutionStarted(snapshot.execution_id),
+        ExecutionFinished(snapshot.execution_id, 0),
+    )
+    assert scheduler.tasks[SNAPSHOT].state == TaskState.SUCCESS
+    assert scheduler.get_next_time() is None

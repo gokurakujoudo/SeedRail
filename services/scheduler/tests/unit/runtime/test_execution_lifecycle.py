@@ -269,3 +269,31 @@ def test_restore_success_after_failed_refresh():
     assert frame.completed[0].outcome == TaskState.FAILURE
     assert frame.changes[-1].after == TaskState.SUCCESS
     assert "best result remains Success" in frame.changes[-1].reason
+
+
+@pytest.mark.parametrize(
+    "report, outcome",
+    [
+        (ExecutionFinished(1, 0), TaskState.SUCCESS),
+        (ExecutionFinished(1, 2), TaskState.FAILURE),
+        (ExecutionFinished(1, error="Lost bank connection"), TaskState.ERROR),
+    ],
+)
+def test_reopen_settlement_after_report(report, outcome):
+    """Reconcile a corrected bank statement after any worker result.
+
+    :param report: Worker response for the original statement.
+    :param outcome: Expected state before an operator requests a new import.
+    :returns: None.
+    :raises AssertionError: A worker result blocks a rerun or loses the original record.
+    """
+    scheduler = StepScheduler()
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE))
+    scheduler.step_frame()
+    scheduler.post_events(CUTOFF, ExecutionStarted(1), report)
+    (original,) = scheduler.step_frame().completed
+    assert scheduler.tasks[BALANCE].state == outcome
+    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
+    (rerun,) = scheduler.step_frame().dispatches
+    assert rerun.execution_id == 2 and rerun.state == TaskState.READY
+    assert scheduler.executions[1] == original and scheduler.tasks[BALANCE].result_id is None
