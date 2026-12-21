@@ -2,6 +2,45 @@
 
 Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。0.0.1 先实现后半段，输入是已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
 
+## 任务状态转移图
+
+[完整状态图（离线 HTML，支持分图打印）](task-state-transitions.html)分为等待与派发、七种终态与人工停止、人工运行与重试三幅图。下面的总图用实线表示自动调度，用虚线表示人工操作。方框中的 Ready 分成派发前后两处，方便判断何时可以跳过、废弃和重新检查依赖。
+
+```mermaid
+flowchart TD
+    Seed([Seed 创建首次执行]) --> I[Initialized]
+    I --> T{检查启动窗口}
+    T -->|尚早| W[WaitTime]
+    W -->|到点| T
+    T -->|窗口内| D{检查依赖}
+    D -->|WAITING 或 IMPOSSIBLE| P[WaitDependency]
+    P -->|上游变化| T
+    D -->|SATISFIED| Q[Ready · 未派发]
+    Q -->|普通执行的上游变化| T
+    W -. Mark as Ready .-> Q
+    P -. Mark as Ready .-> Q
+    Q -->|标签匹配且有容量| A[Ready · 已派发]
+    A -->|确认启动| R[Running]
+    R -->|退出码为 0| S[Success]
+    R -->|退出码非 0| F[Failure]
+    R -->|运行异常或超时| E[Error]
+    A -->|启动异常| E
+    T -->|已超期| O[Overdue]
+    A -->|已超期且确认未启动| O
+    F -->|还有额度| N[新建自动重试执行]
+    E -->|还有额度| N
+    N --> W
+    subgraph Manual[按任务实例当前状态执行人工操作]
+        U[任意未结束执行] -. Cancel .-> C[Cancelled]
+        B[未派发且未结束] -. Skip .-> K[Skipped]
+        B -. Abolish .-> H[Abolished]
+        Z[实例为任意终态] -. Force Rerun .-> X[新建执行并恢复重试额度]
+    end
+    X --> Q
+```
+
+普通执行在 WaitTime、WaitDependency 或未派发的 Ready 期间超过截止时间，直接进入 Overdue。Mark as Ready 和 Force Rerun 对本次执行跳过整个启动窗口和依赖检查。自动重试重新检查这两项。只有当前执行结束且没有新执行等待或运行时，实例才显示[历史最佳终态](#重试和任务实例状态)。
+
 ## 在 Windows 上验证
 
 从仓库根目录使用 conda 的 py314 创建项目 venv。已创建环境时可跳过第一条命令。
