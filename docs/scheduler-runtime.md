@@ -81,7 +81,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 每个任务实例可以保留多条执行记录，同时最多一条未结束。首次执行从等待、Ready、派发到完成沿用同一 ID，实际派发后才占用 Worker 容量。只有自动重试和 Force Rerun 会为已有实例追加执行记录。执行 ID 的分配顺序与实际派发顺序可以不同。
 
 1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
-2. 调度结束后，实例选择仍然有效且优先级最高的终态。同档取最近一次。优先级从高到低为有效的 Success、同档的 Abolished / Cancelled / Skipped、同档的 Failure / Error / Overdue。优先级相同只影响选取结果，依赖判断仍区分具体状态。
+2. 调度结束后，实例选择仍然有效且优先级最高的终态。同档取最近一次。优先级从高到低为有效的 Success、同档的 Abolished / Cancelled / Skipped、Failure、同档的 Error / Overdue。优先级相同只影响选取结果，依赖判断仍区分具体状态。
 3. `best_result` 保留最佳历史结果，`phase` 记录最近一次执行阶段或废弃操作，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
 
 [行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，第一次执行成功，第二次重跑失败，第三次自动重试也失败。重跑和重试期间下游一直等待。第三次结束后实例恢复 Success，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
@@ -126,6 +126,8 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 | 再次重跑后主动取消 | Cancelled | Cancelled，同档取最新 |
 | 再次重跑成功 | Success | Success，使用新执行的证据 |
 
+如果银行先返回业务失败，重试因连接异常结束，实例仍为 Failure，依赖 Failure 的下游引用第一次执行。只有 Error 与 Overdue 竞争时，取较新的结果。详见[银行对账回放](../services/scheduler/tests/unit/runtime/test_execution_lifecycle.py)。
+
 ### 为事件钩子区分两个对象
 
 当前 `SchedulerFrame.completed` 保存本帧关闭的执行，`changes` 保存实例的可见状态变化。后续事件钩子分别订阅 `TaskExecutionStatusChanged` 和 `TaskInstanceStatusChanged`。前者按执行 ID 区分，后者按实例唯一键区分。两者独立比较各自的前后状态，不能从一类事件推导另一类。
@@ -149,4 +151,4 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 
 ## 下一阶段的输入边界
 
-[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明新实例唯一键、日历表达式、运行参数与批量注册的交接方式。本分支先实现退出码和废弃规则，模板解析、Seeder 和实例键迁移尚未实施。
+[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明按 `(task_instance_id, as_of_date)` 识别任务、由 CLI 导出 Seed 文件、Scheduler 显式导入和按版本汇总结果的方案。版本从 0 递增，换版停止旧执行，各版本历史结果共同参与有效状态判断。换版停止未派发执行时记 Abolished，停止已派发执行时记 Error，均不重试。两张图描述当前已实现的单版本运行时。模板解析、Seeder、实例键迁移和换版尚未实施。

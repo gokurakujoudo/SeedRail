@@ -161,6 +161,8 @@ def test_expire_retry_without_worker_confirmation():
     assert expiry.at == CUTOFF + MINUTE + timedelta.resolution
     assert not expiry.reconcile and expiry.completed[0].execution_id == 2
     assert expiry.completed[0].outcome == TaskState.OVERDUE
+    assert scheduler.tasks[BALANCE].state == TaskState.FAILURE
+    assert scheduler.tasks[BALANCE].result_id == 1
     assert scheduler.tasks[BALANCE].active_id is None
     assert scheduler.get_next_time() is None
 

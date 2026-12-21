@@ -23,7 +23,14 @@ def test_reject_ambiguous_rerun():
 
 @pytest.mark.parametrize(
     "later",
-    [TaskState.FAILURE, TaskState.ERROR, TaskState.CANCELLED, TaskState.OVERDUE, TaskState.SUCCESS],
+    [
+        TaskState.FAILURE,
+        TaskState.ERROR,
+        TaskState.CANCELLED,
+        TaskState.OVERDUE,
+        TaskState.ABOLISHED,
+        TaskState.SUCCESS,
+    ],
 )
 def test_preserve_best_balance_result(later):
     """Wait for a cash refresh to finish before selecting the latest success.
@@ -60,6 +67,10 @@ def test_preserve_best_balance_result(later):
         (TaskState.CANCELLED, TaskState.SKIPPED, TaskState.SKIPPED),
         (TaskState.SKIPPED, TaskState.CANCELLED, TaskState.CANCELLED),
         (TaskState.OVERDUE, TaskState.FAILURE, TaskState.FAILURE),
+        (TaskState.FAILURE, TaskState.OVERDUE, TaskState.FAILURE),
+        (TaskState.OVERDUE, TaskState.ERROR, TaskState.ERROR),
+        (TaskState.FAILURE, TaskState.ERROR, TaskState.FAILURE),
+        (TaskState.ERROR, TaskState.FAILURE, TaskState.FAILURE),
         (TaskState.ERROR, TaskState.OVERDUE, TaskState.OVERDUE),
         (TaskState.SKIPPED, TaskState.SUCCESS, TaskState.SUCCESS),
     ],

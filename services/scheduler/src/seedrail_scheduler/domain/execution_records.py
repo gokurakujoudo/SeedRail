@@ -112,13 +112,15 @@ class TaskResult:
     def get_priority(self) -> int:
         """Rank a completed result for the same logical task.
 
-        :returns: Two for success, one for an operator decision and zero otherwise.
+        :returns: Three for success, two for a withdrawal, skip or cancellation,
+            one for a failed command and zero for an error or missed deadline.
         """
         return {
-            TaskState.SUCCESS: 2,
-            TaskState.CANCELLED: 1,
-            TaskState.SKIPPED: 1,
-            TaskState.ABOLISHED: 1,
+            TaskState.SUCCESS: 3,
+            TaskState.CANCELLED: 2,
+            TaskState.SKIPPED: 2,
+            TaskState.ABOLISHED: 2,
+            TaskState.FAILURE: 1,
         }.get(self.state, 0)
 
 
@@ -165,8 +167,9 @@ class TaskInstance:
 
         Waiting and active work mask all previous outcomes. A terminal phase
         publishes the highest-ranked result, taking the latest on a tie.
-        Abolishing a success withdraws all successes through the current
-        attempt number. The operator decision competes with future outcomes.
+        An operator withdrawal has no completed execution and invalidates all
+        successes through the current attempt number. An abolished attempt
+        alone does not withdraw earlier successes.
 
         :param phase: Scheduling progress, including any delay before a retry.
         :param completed: Attempt closed by this event, if any.
@@ -181,7 +184,7 @@ class TaskInstance:
                 f"Expected a terminal result for this task, received {completed.outcome} "
                 f"for {completed.key}."
             )
-        if phase == TaskState.ABOLISHED:
+        if phase == TaskState.ABOLISHED and completed is None:
             self.abolished_through = len(self.attempts)
             self.best_result = None
         self.phase = phase

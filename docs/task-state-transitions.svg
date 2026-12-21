@@ -62,8 +62,8 @@
 <rect x="274" y="832" width="108" height="24" fill="#fff"/><text x="328" y="849" class="accent" text-anchor="middle">Abolish</text>
 <g><rect x="40" y="824" width="192" height="80" rx="8" class="box "/><text x="136" y="860" class="name" text-anchor="middle">Success</text><text x="136" y="885" class="small" text-anchor="middle">实例当前结果</text></g>
 <g><rect x="424" y="824" width="192" height="80" rx="8" class="box focus"/><text x="520" y="860" class="name accent" text-anchor="middle">Abolished</text><text x="520" y="885" class="small" text-anchor="middle">实例成功结果已撤销</text></g>
-<text x="664" y="848" class="tag" text-anchor="start">废弃使当前及更早的成功失效，保留执行历史。</text><text x="664" y="880" class="note" text-anchor="start">只有尚未派发且依赖不再满足的下游回到等待。</text>
+<text x="664" y="848" class="tag" text-anchor="start">废弃使当前及更早的成功失效，保留执行历史。</text><text x="664" y="880" class="note" text-anchor="start">未派发的下游重算依赖，已派发的继续执行。</text>
 <text x="40" y="944" class="tag" text-anchor="start">自动重试</text><text x="156" y="944" class="note" text-anchor="start">Failure 或 Error 且有额度 → 新执行进入 WaitTime，重新检查时间与依赖。</text>
 <text x="40" y="984" class="accent" text-anchor="start">Force Rerun</text><text x="156" y="984" class="note" text-anchor="start">任意实例终态 → 新执行进入 Ready，恢复全部重试额度。Mark as Ready 沿用原执行和剩余额度。</text>
-<line class="rule" x1="40" y1="1016" x2="1240" y2="1016"/><text x="40" y="1056" class="small" text-anchor="start">实例优先级从高到低为未结束执行、有效 Success、Abolished / Skipped / Cancelled、Failure / Error / Overdue。同档取最新，执行本身始终保留原始结果。</text>
+<line class="rule" x1="40" y1="1016" x2="1240" y2="1016"/><text x="40" y="1056" class="small" text-anchor="start">实例优先级从高到低为活动执行、有效 Success、Abolished / Skipped / Cancelled、Failure、Error / Overdue。同档取最新。重跑失败时实例仍可为 Abolished。</text>
 </svg>

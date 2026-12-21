@@ -207,3 +207,32 @@ def test_restore_success_after_failed_refresh():
     assert frame.completed[0].outcome == TaskState.FAILURE
     assert frame.changes[-1].after == TaskState.SUCCESS
     assert "best result remains Success" in frame.changes[-1].reason
+
+
+def test_preserve_rejected_transfer_after_retry_error():
+    """Send the bank rejection alert after a retry fails to start.
+
+    :returns: None.
+    :raises AssertionError: An infrastructure error hides a business failure or its evidence.
+    """
+    scheduler = StepScheduler()
+    alert = make_settlement_key("rejection_report")
+    scheduler.post_events(
+        CUTOFF,
+        CASH_WORKER,
+        TaskSpec(BALANCE, expected_exit_codes=[0], retries=1),
+        TaskSpec(alert, TaskDependency(BALANCE, TaskState.FAILURE)),
+    )
+    (initial,) = scheduler.step_frame().dispatches
+    original = initial.execution_id
+    scheduler.post_events(CUTOFF, ExecutionStarted(original), ExecutionFinished(original, 6))
+    (retry,) = scheduler.step_frame().dispatches
+    scheduler.post_events(
+        CUTOFF + MINUTE, ExecutionFinished(retry.execution_id, error="Bank offline")
+    )
+    frame = scheduler.step_frame()
+    ledger = scheduler.tasks[BALANCE]
+    assert frame.completed[0].outcome == TaskState.ERROR
+    assert ledger.state == TaskState.FAILURE and ledger.result_id == original
+    (report,) = frame.dispatches
+    assert report.key == alert and report.inputs[0].execution_id == original
