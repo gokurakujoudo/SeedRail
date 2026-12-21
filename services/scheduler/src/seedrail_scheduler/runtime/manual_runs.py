@@ -28,9 +28,9 @@ def request_run(runtime: ExecutionLifecycle, task: TaskInstance, action: Control
                 f"{message} No waiting execution remains. Use Force Rerun to start a new attempt."
             )
             return
-        if active.state not in (TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY):
+        if active.state not in (TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY, TaskState.PAUSED):
             rejected.append(
-                f"{message} Mark as Ready requires WaitTime or WaitDependency. "
+                f"{message} Mark as Ready requires WaitTime, WaitDependency or Paused. "
                 f"Current execution={active.execution_id}, state={active.state}."
             )
             return

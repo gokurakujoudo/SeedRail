@@ -12,6 +12,7 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionAccepted,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSuperseded,
     SchedulerEvent,
     TaskControl,
     TaskInstance,
@@ -72,9 +73,12 @@ class StepScheduler(ExecutionLifecycle):
         if self.get_next_time() is None:
             raise StopIteration(f"No events remain at scheduler time {self.now}.")
         at = heapq.heappop(self._times)
+        self._timers.pop(at, None)
         events = [e for e in self._events.pop(at) if self._check_event_liveness(e, at)]
         self.now = at
         frame = self.current_frame = SchedulerFrame(at, tuple(events))
+        # A natural exit still wins, but cannot retry an obsolete version.
+        self._superseded = {e.execution_id for e in events if isinstance(e, ExecutionSuperseded)}
         try:
             added = self.graph.register_instances(e for e in events if isinstance(e, TaskSpec))
         except ValueError as exc:
@@ -82,7 +86,7 @@ class StepScheduler(ExecutionLifecycle):
             added = set[InstanceKey]()
         for key in sorted(added):
             self.queue_execution(self.tasks[key])
-            self._activate_task(self.tasks[key])
+            self.activate_task(self.tasks[key])
             self._dirty.update(self.graph.downstream.get(key, ()))
 
         # A completion takes precedence over a simultaneous timeout.
@@ -92,6 +96,7 @@ class StepScheduler(ExecutionLifecycle):
             ExecutionStarted,
             ExecutionFinished,
             DispatchExpired,
+            ExecutionSuperseded,
             TaskControl,
             TaskWakeup,
         ):
@@ -149,7 +154,7 @@ class StepScheduler(ExecutionLifecycle):
         :param task: Task affected by a change in this frame.
         :returns: None. An impossible dependency stays in ``WaitDependency``.
         """
-        if task.phase in TERMINAL_STATES:
+        if task.phase in TERMINAL_STATES or task.phase == TaskState.PAUSED:
             return
         assert task.active_id is not None
         pending = self.executions[task.active_id]

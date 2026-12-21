@@ -67,7 +67,7 @@ conda run -n py314 python -m venv venv
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
 | runtime | execution_lifecycle | 事件队列、状态变更、关闭执行与重试 |
 | runtime | worker_feedback | 接收、启动、退出码、异常和超期回报 |
-| runtime | operator_controls、manual_runs | 人工运行、停止、跳过和废弃 |
+| runtime | operator_controls、pause_controls、manual_runs | 人工运行、暂停、恢复、停止、跳过和废弃 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
 
 `StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
@@ -80,7 +80,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 
 每个任务实例可以保留多条执行记录，同时最多一条未结束。首次执行从等待、Ready、派发到完成沿用同一 ID，实际派发后才占用 Worker 容量。只有自动重试和 Force Rerun 会为已有实例追加执行记录。执行 ID 的分配顺序与实际派发顺序可以不同。
 
-1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
+1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 Paused、WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
 2. 调度结束后，实例选择仍然有效且优先级最高的终态。同档取最近一次。优先级从高到低为有效的 Success、同档的 Abolished / Cancelled / Skipped、Failure、同档的 Error / Overdue。优先级相同只影响选取结果，依赖判断仍区分具体状态。
 3. `best_result` 保留最佳历史结果，`phase` 记录最近一次执行阶段或废弃操作，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
 
@@ -94,11 +94,32 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 
 | 操作 | 适用条件 | 效果 |
 | --- | --- | --- |
-| Mark as Ready | 当前执行处于 WaitTime 或 WaitDependency，包括自动重试 | 将原执行标记为 Ready，跳过依赖和启动时间检查，保留执行 ID、创建时间、尝试序号和已用重试次数 |
+| Pause | Initialized、WaitTime 或 WaitDependency | 沿用当前执行并暂停自动调度，保留原时间和重试额度 |
+| Resume | Paused | 转入 WaitTime，同帧按原时间和依赖继续判断 |
+| Mark as Ready | Paused、WaitTime 或 WaitDependency，包括自动重试 | 将原执行标记为 Ready，跳过依赖和启动时间检查，保留执行 ID、创建时间、尝试序号和已用重试次数 |
 | Force Rerun | 任务实例处于任意终态，无需派发历史 | 保留原执行，新建一条执行，忽略依赖和启动时间，直接进入 Ready，恢复完整的自动重试次数 |
 | Skip | 未派发且尚未结束 | 关闭当前执行并记为 Skipped，默认可满足依赖 |
 | Abolish | 实例当前为 Success | 撤销该实例截至当前的全部成功结果，保留每次执行的原状态，实例变为 Abolished |
 | Cancel | 任意未结束的执行 | 关闭当前执行并释放已占用的容量，保留历史记录 |
+
+### 暂停与恢复
+
+`TaskSpec.initial_state` 默认是 Initialized，也可以设为 Paused。两种初态都会创建第一次执行。若与登记同帧提交 Pause，可在首次时间检查前暂停 Initialized。Paused 不是终态，不能 Force Rerun，不占 Worker 容量。原时间到达、上游成功或 Worker 上线都不会自动解除暂停。
+
+例如银行对账在 09:00 失败，第二条执行原定 09:05 重试，最晚 09:10 启动。09:01 暂停后，各种操作的效果如下。
+
+| 操作 | 结果 |
+| --- | --- |
+| 09:03 Resume | 同一条执行回到 WaitTime，仍等到 09:05 |
+| 09:06 Resume | 先进入 WaitTime，同帧检查依赖，条件满足且有容量即可派发 |
+| 09:11 仍未恢复 | 保持 Paused，原截止计时器不会终止执行 |
+| 09:11 Resume | 第二条执行进入 Overdue，实例仍采用第一次的 Failure |
+| 09:11 Mark as Ready | 第二条执行直接 Ready，绕过启动窗口和依赖 |
+| 暂停中 Cancel 或 Skip | 关闭当前执行，分别记录 Cancelled 或 Skipped |
+
+[暂停回放](../services/scheduler/tests/unit/runtime/test_pause_controls.py)覆盖暂停和恢复时保留或重建计时器的两种情况。
+
+### 手动放行与强制重跑
 
 例如，第一次执行失败后，第二次执行原定五分钟后重试。操作员可以在等待期间用 Mark as Ready 提前放行第二次执行。如果五分钟到期后它仍在等上游，也可以直接放行。原定时器不再触发，已用重试次数保持不变。
 
@@ -111,6 +132,12 @@ Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 
 例如，行情导入允许自动重试 2 次。初次执行和 2 次重试均失败后，每次 Force Rerun 都可以再执行 1 次并最多重试 2 次。连续强制重跑两轮，最多会留下 9 条执行记录，序号从 1 连续增长到 9。
 
 [人工估值集成测试](../services/scheduler/tests/integration/test_manual_valuation.py) 从行情缺失且尚未到点开始，验证提前放行、重复请求被拒绝、停止确认、截止后强制重跑、等待 Worker 恢复、旧回报迟到和最终发布。
+
+## 模拟换版停止
+
+`ExecutionSuperseded(execution_id)` 表示旧执行已因新版覆盖而停止。它是调度器内部的停止确认，使用执行 ID 定位。未派发且未暂停的执行记 Abolished，**Paused 即使未派发也记 Error**。已派发的执行须确认停止后记 Error。记录包含英文原因 `superseded by a new task instance version`、执行 ID 和任务键。任何换版停止都不重试。若同一帧已收到有效的自然完成回报，保留完成结果，仍不重试。重复确认不会修改历史。
+
+当前模拟器只处理停止确认。版本分配、发出停止请求、替换依赖图和激活新定义属于待审设计。换版时关闭一条执行不会撤销以前的成功。
 
 ## 废弃和历史证据
 
@@ -151,4 +178,4 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 
 ## 下一阶段的输入边界
 
-[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明按 `(task_instance_id, as_of_date)` 识别任务、由 CLI 导出 Seed 文件、Scheduler 显式导入和按版本汇总结果的方案。版本从 0 递增，换版停止旧执行，各版本历史结果共同参与有效状态判断。换版停止未派发执行时记 Abolished，停止已派发执行时记 Error，均不重试。两张图描述当前已实现的单版本运行时。模板解析、Seeder、实例键迁移和换版尚未实施。
+[任务模板与 Seeder 设计评审](task-template-seeder-design.md)说明按 `(task_instance_id, as_of_date)` 识别任务、由 CLI 导出 Seed 文件、Scheduler 显式导入和按版本汇总结果的方案。版本从 0 递增，换版停止旧执行，各版本历史结果共同参与有效状态判断。两张图描述当前已实现的单版本运行时。模板解析、Seeder、实例键迁移和完整换版流程尚未实施。

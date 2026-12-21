@@ -7,6 +7,7 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionAccepted,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSuperseded,
 )
 from seedrail_scheduler.domain.frame_events import TaskWakeup
 from seedrail_scheduler.domain.task_definitions import TaskState
@@ -16,7 +17,11 @@ from .execution_lifecycle import ExecutionLifecycle
 
 def record_feedback(
     runtime: ExecutionLifecycle,
-    event: ExecutionAccepted | ExecutionStarted | ExecutionFinished | DispatchExpired,
+    event: ExecutionAccepted
+    | ExecutionStarted
+    | ExecutionFinished
+    | DispatchExpired
+    | ExecutionSuperseded,
 ) -> None:
     """Update the active attempt, ignoring repeated and superseded reports.
 
@@ -24,7 +29,7 @@ def record_feedback(
     in the timer handler because the start report can arrive with the exit.
 
     :param runtime: Scheduler processing the current frame.
-    :param event: Worker report for an execution ID.
+    :param event: Worker report or confirmed replacement for an execution ID.
     :returns: None. Inconsistent reports appear in the frame diagnostics.
     """
     eid = event.execution_id
@@ -37,6 +42,18 @@ def record_feedback(
     task = runtime.tasks[execution.key]
     if task.active_id != eid:
         return  # Ignore duplicate reports for a closed attempt.
+    if isinstance(event, ExecutionSuperseded):
+        outcome = (
+            TaskState.ERROR
+            if execution.state == TaskState.PAUSED or execution.dispatched_at is not None
+            else TaskState.ABOLISHED
+        )
+        runtime.finish_execution(
+            task,
+            outcome,
+            error=f"Execution {eid} of {task.spec.key} was superseded by a new task instance version.",
+        )
+        return
     if execution.dispatched_at is None:
         runtime.current_frame.rejected.append(
             f"Cannot apply {type(event).__name__} to execution {eid} before dispatch."

@@ -23,6 +23,7 @@ class TaskState(StrEnum):
     """Track the lifecycle of one logical task across attempts."""
 
     INITIALIZED = "Initialized"
+    PAUSED = "Paused"
     WAIT_TIME = "WaitTime"
     WAIT_DEPENDENCY = "WaitDependency"
     READY = "Ready"
@@ -174,6 +175,7 @@ class TaskSpec:
     :param timeout: Maximum duration from actual start.
     :param argv: Resolved command and arguments.
     :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
+    :param initial_state: Seed the first execution as Initialized or Paused.
     """
 
     key: InstanceKey
@@ -187,6 +189,7 @@ class TaskSpec:
     timeout: timedelta | None = None
     argv: tuple[str, ...] = ()
     expected_exit_codes: list[int] | tuple[int, ...] | None = None
+    initial_state: TaskState = TaskState.INITIALIZED
 
     def __post_init__(self) -> None:
         """Freeze mutable inputs and normalize both inclusive time bounds to UTC.
@@ -197,8 +200,14 @@ class TaskSpec:
         :returns: None.
         :raises ValueError: A timestamp lacks an offset, the window is reversed,
             the retry policy is negative, the timeout is nonpositive or the
-            exit policy contains values other than integers.
+            exit policy or initial state is invalid.
         """
+        if self.initial_state not in (TaskState.INITIALIZED, TaskState.PAUSED):
+            raise ValueError(
+                f"Cannot seed {self.key}. Choose Initialized or Paused for initial_state. "
+                f"Received {self.initial_state!r}."
+            )
+        object.__setattr__(self, "initial_state", TaskState(self.initial_state))
         object.__setattr__(self, "tags", frozenset(self.tags))
         object.__setattr__(self, "argv", tuple(self.argv))
         codes = self.expected_exit_codes

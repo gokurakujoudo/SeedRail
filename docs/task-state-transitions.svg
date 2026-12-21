@@ -1,4 +1,4 @@
-<svg viewBox="0 0 1280 1080" role="img" aria-labelledby="rail-states-title rail-states-desc" xmlns="http://www.w3.org/2000/svg">
+<svg viewBox="0 0 1280 1320" role="img" aria-labelledby="rail-states-title rail-states-desc" xmlns="http://www.w3.org/2000/svg">
 <title id="rail-states-title">SeedRail · 任务状态总图</title><desc id="rail-states-desc">每个 TaskInstance 同时最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</desc>
 <defs>
 <style>text{fill:#273343;font:16px "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}
@@ -9,7 +9,7 @@
 .back{stroke-dasharray:6 5}.manual{stroke:#00533e;stroke-width:2.5}.rule{stroke:#cedcd6}
 .terminal{fill:#f6f9f7;stroke:#61747a}.tag{font-weight:650;font-size:16px}
 </style><marker id="states0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#475e65"/></marker><marker id="states1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#00533e"/></marker></defs>
-<rect width="1280" height="1080" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">01</text><text x="116" y="54" class="heading" text-anchor="start">任务状态总图</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2 · 设计</text>
+<rect width="1280" height="1320" fill="#fff"/><rect x="40" y="32" width="4" height="28" fill="#618f2c"/><text x="60" y="53" class="no" text-anchor="start">01</text><text x="116" y="54" class="heading" text-anchor="start">任务状态总图</text><text x="1240" y="52" class="small" text-anchor="end">SeedRail    /    0.0.2 · 设计</text>
 <text x="40" y="90" class="note" text-anchor="start">每个 TaskInstance 同时最多有一条未结束的 TaskExecution。操作员控制实例，Worker 按执行 ID 回报。深绿色箭头表示人工操作。</text><line class="rule" x1="40" y1="112" x2="1240" y2="112"/>
 <path class="edge " d="M236 220H356" marker-end="url(#states0)"/>
 <rect x="252" y="188" width="88" height="24" fill="#fff"/><text x="296" y="205" class="small" text-anchor="middle">首次检查</text>
@@ -38,32 +38,45 @@
 <g><rect x="40" y="376" width="208" height="88" rx="8" class="box "/><text x="144" y="416" class="name" text-anchor="middle">WaitTime</text><text x="144" y="441" class="small" text-anchor="middle">等启动窗口或重试时间</text></g>
 <g><rect x="356" y="376" width="288" height="88" rx="8" class="box "/><text x="500" y="416" class="name" text-anchor="middle">WaitDependency</text><text x="500" y="441" class="small" text-anchor="middle">WAITING 或 IMPOSSIBLE</text></g>
 <text x="988" y="322" class="tag" text-anchor="start">派发是分界点</text><text x="988" y="354" class="small" text-anchor="start">未派发时重新判断依赖。</text><text x="988" y="382" class="small" text-anchor="start">派发后保留当时的证据，</text><text x="988" y="410" class="small" text-anchor="start">上游废弃也继续执行。</text><text x="988" y="450" class="small" text-anchor="start">人工放行只跳过本次的</text><text x="988" y="478" class="small" text-anchor="start">启动窗口和依赖检查。</text>
-<line class="rule" x1="40" y1="540" x2="1240" y2="540"/><text x="40" y="578" class="name" text-anchor="start">执行如何结束</text><text x="248" y="576" class="note" text-anchor="start">命令在时限内正常退出时，期待码为空或命中即成功。省略、None 和空列表都表示接受任意正常退出码。</text>
-<path class="edge " d="M200 636H416" marker-end="url(#states0)"/>
-<rect x="230" y="604" width="156" height="24" fill="#fff"/><text x="308" y="621" class="small" text-anchor="middle">满足退出码规则</text>
-<text x="40" y="641" class="tag" text-anchor="start">Running</text><text x="440" y="642" class="name" text-anchor="start">Success</text>
-<path class="edge " d="M200 704H416" marker-end="url(#states0)"/>
-<rect x="230" y="672" width="156" height="24" fill="#fff"/><text x="308" y="689" class="small" text-anchor="middle">退出码不匹配</text>
-<text x="40" y="709" class="tag" text-anchor="start">Running</text><text x="440" y="710" class="name" text-anchor="start">Failure</text>
-<path class="edge " d="M200 772H416" marker-end="url(#states0)"/>
-<rect x="230" y="740" width="156" height="24" fill="#fff"/><text x="308" y="757" class="small" text-anchor="middle">异常或运行超时</text>
-<text x="40" y="777" class="tag" text-anchor="start">派发后</text><text x="440" y="778" class="name" text-anchor="start">Error</text>
-<path class="edge " d="M828 636H1044" marker-end="url(#states0)"/>
-<rect x="858" y="604" width="156" height="24" fill="#fff"/><text x="936" y="621" class="small" text-anchor="middle">超过截止时间</text>
-<text x="668" y="641" class="tag" text-anchor="start">未启动的普通执行</text><text x="1068" y="642" class="name" text-anchor="start">Overdue</text>
-<path class="edge manual" d="M828 704H1044" marker-end="url(#states1)"/>
-<rect x="858" y="672" width="156" height="24" fill="#fff"/><text x="936" y="689" class="accent" text-anchor="middle">Cancel</text>
-<text x="668" y="709" class="tag" text-anchor="start">任意未结束执行</text><text x="1068" y="710" class="name" text-anchor="start">Cancelled</text>
-<path class="edge manual" d="M828 772H1044" marker-end="url(#states1)"/>
-<rect x="858" y="740" width="156" height="24" fill="#fff"/><text x="936" y="757" class="accent" text-anchor="middle">Skip</text>
-<text x="668" y="777" class="tag" text-anchor="start">未派发且未结束</text><text x="1068" y="778" class="name" text-anchor="start">Skipped</text>
-<line class="rule" x1="40" y1="800" x2="1240" y2="800"/>
-<path class="edge manual" d="M232 864H424" marker-end="url(#states1)"/>
-<rect x="274" y="832" width="108" height="24" fill="#fff"/><text x="328" y="849" class="accent" text-anchor="middle">Abolish</text>
-<g><rect x="40" y="824" width="192" height="80" rx="8" class="box "/><text x="136" y="860" class="name" text-anchor="middle">Success</text><text x="136" y="885" class="small" text-anchor="middle">实例当前结果</text></g>
-<g><rect x="424" y="824" width="192" height="80" rx="8" class="box focus"/><text x="520" y="860" class="name accent" text-anchor="middle">Abolished</text><text x="520" y="885" class="small" text-anchor="middle">实例成功结果已撤销</text></g>
-<text x="664" y="848" class="tag" text-anchor="start">废弃使当前及更早的成功失效，保留执行历史。</text><text x="664" y="880" class="note" text-anchor="start">未派发的下游重算依赖，已派发的继续执行。</text>
-<text x="40" y="944" class="tag" text-anchor="start">自动重试</text><text x="156" y="944" class="note" text-anchor="start">Failure 或 Error 且有额度 → 新执行进入 WaitTime，重新检查时间与依赖。</text>
-<text x="40" y="984" class="accent" text-anchor="start">Force Rerun</text><text x="156" y="984" class="note" text-anchor="start">任意实例终态 → 新执行进入 Ready，恢复全部重试额度。Mark as Ready 沿用原执行和剩余额度。</text>
-<line class="rule" x1="40" y1="1016" x2="1240" y2="1016"/><text x="40" y="1056" class="small" text-anchor="start">实例优先级从高到低为活动执行、有效 Success、Abolished / Skipped / Cancelled、Failure、Error / Overdue。同档取最新。重跑失败时实例仍可为 Abolished。</text>
+<line class="rule" x1="40" y1="540" x2="1240" y2="540"/><text x="40" y="576" class="name" text-anchor="start">暂停与恢复</text><text x="248" y="574" class="note" text-anchor="start">Seed 可直接建立 Paused。暂停不占 Worker 容量，保留同一执行 ID、原时间窗口和重试额度。</text>
+<path class="edge manual" d="M400 652H536" marker-end="url(#states1)"/>
+<rect x="416" y="620" width="104" height="24" fill="#fff"/><text x="468" y="637" class="accent" text-anchor="middle">Pause</text>
+<path class="edge manual" d="M760 632H964" marker-end="url(#states1)"/>
+<rect x="790" y="600" width="144" height="24" fill="#fff"/><text x="862" y="617" class="accent" text-anchor="middle">Resume</text>
+<path class="edge manual" d="M760 676H964" marker-end="url(#states1)"/>
+<rect x="782" y="684" width="160" height="24" fill="#fff"/><text x="862" y="701" class="accent" text-anchor="middle">Mark as Ready</text>
+<g><rect x="40" y="608" width="360" height="88" rx="8" class="box "/><text x="220" y="648" class="name" text-anchor="middle">Initialized / WaitTime</text><text x="220" y="673" class="small" text-anchor="middle">或 WaitDependency，包括自动重试</text></g>
+<g><rect x="536" y="608" width="224" height="88" rx="8" class="box focus"/><text x="648" y="648" class="name accent" text-anchor="middle">Paused</text><text x="648" y="673" class="small" text-anchor="middle">不因截止时间到达而结束</text></g>
+<text x="984" y="638" class="name" text-anchor="start">WaitTime</text><text x="1100" y="636" class="small" text-anchor="start">本帧继续检查</text>
+<text x="984" y="682" class="name" text-anchor="start">Ready</text><text x="1100" y="680" class="small" text-anchor="start">跳过时间与依赖</text>
+<text x="40" y="732" class="note" text-anchor="start">恢复时已超期则进入 Overdue。暂停期间可直接 Cancel 或 Skip。</text>
+<text x="40" y="760" class="note" text-anchor="start">换版停止时，Paused 或已派发的执行记 Error，其他未派发执行记 Abolished。均记录覆盖原因且不重试。</text>
+<line class="rule" x1="40" y1="780" x2="1240" y2="780"/><text x="40" y="818" class="name" text-anchor="start">执行如何结束</text><text x="248" y="816" class="note" text-anchor="start">命令在时限内正常退出时，期待码为空或命中即成功。省略、None 和空列表都表示接受任意正常退出码。</text>
+<path class="edge " d="M200 876H416" marker-end="url(#states0)"/>
+<rect x="230" y="844" width="156" height="24" fill="#fff"/><text x="308" y="861" class="small" text-anchor="middle">满足退出码规则</text>
+<text x="40" y="881" class="tag" text-anchor="start">Running</text><text x="440" y="882" class="name" text-anchor="start">Success</text>
+<path class="edge " d="M200 944H416" marker-end="url(#states0)"/>
+<rect x="230" y="912" width="156" height="24" fill="#fff"/><text x="308" y="929" class="small" text-anchor="middle">退出码不匹配</text>
+<text x="40" y="949" class="tag" text-anchor="start">Running</text><text x="440" y="950" class="name" text-anchor="start">Failure</text>
+<path class="edge " d="M200 1012H416" marker-end="url(#states0)"/>
+<rect x="230" y="980" width="156" height="24" fill="#fff"/><text x="308" y="997" class="small" text-anchor="middle">异常或运行超时</text>
+<text x="40" y="1017" class="tag" text-anchor="start">派发后</text><text x="440" y="1018" class="name" text-anchor="start">Error</text>
+<path class="edge " d="M828 876H1044" marker-end="url(#states0)"/>
+<rect x="858" y="844" width="156" height="24" fill="#fff"/><text x="936" y="861" class="small" text-anchor="middle">超过截止时间</text>
+<text x="668" y="881" class="tag" text-anchor="start">未启动的普通执行</text><text x="1068" y="882" class="name" text-anchor="start">Overdue</text>
+<path class="edge manual" d="M828 944H1044" marker-end="url(#states1)"/>
+<rect x="858" y="912" width="156" height="24" fill="#fff"/><text x="936" y="929" class="accent" text-anchor="middle">Cancel</text>
+<text x="668" y="949" class="tag" text-anchor="start">任意未结束执行</text><text x="1068" y="950" class="name" text-anchor="start">Cancelled</text>
+<path class="edge manual" d="M828 1012H1044" marker-end="url(#states1)"/>
+<rect x="858" y="980" width="156" height="24" fill="#fff"/><text x="936" y="997" class="accent" text-anchor="middle">Skip</text>
+<text x="668" y="1017" class="tag" text-anchor="start">未派发且未结束</text><text x="1068" y="1018" class="name" text-anchor="start">Skipped</text>
+<line class="rule" x1="40" y1="1040" x2="1240" y2="1040"/>
+<path class="edge manual" d="M232 1104H424" marker-end="url(#states1)"/>
+<rect x="274" y="1072" width="108" height="24" fill="#fff"/><text x="328" y="1089" class="accent" text-anchor="middle">Abolish</text>
+<g><rect x="40" y="1064" width="192" height="80" rx="8" class="box "/><text x="136" y="1100" class="name" text-anchor="middle">Success</text><text x="136" y="1125" class="small" text-anchor="middle">实例当前结果</text></g>
+<g><rect x="424" y="1064" width="192" height="80" rx="8" class="box "/><text x="520" y="1100" class="name" text-anchor="middle">Abolished</text><text x="520" y="1125" class="small" text-anchor="middle">实例成功结果已撤销</text></g>
+<text x="664" y="1088" class="tag" text-anchor="start">废弃使当前及更早的成功失效，保留执行历史。</text><text x="664" y="1120" class="note" text-anchor="start">未派发的下游重算依赖，已派发的继续执行。</text>
+<text x="40" y="1184" class="tag" text-anchor="start">自动重试</text><text x="156" y="1184" class="note" text-anchor="start">Failure 或 Error 且有额度 → 新执行进入 WaitTime，重查时间与依赖。换版停止不重试。</text>
+<text x="40" y="1224" class="accent" text-anchor="start">Force Rerun</text><text x="156" y="1224" class="note" text-anchor="start">任意实例终态 → 新执行进入 Ready，恢复全部重试额度。Mark as Ready 沿用原执行和剩余额度。</text>
+<line class="rule" x1="40" y1="1256" x2="1240" y2="1256"/><text x="40" y="1296" class="small" text-anchor="start">实例优先级从高到低为活动执行、有效 Success、Abolished / Skipped / Cancelled、Failure、Error / Overdue。同档取最新。重跑失败时实例仍可为 Abolished。</text>
 </svg>

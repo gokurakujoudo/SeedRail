@@ -11,6 +11,7 @@ from seedrail_scheduler.domain.task_definitions import (
     InstanceKey,
     TaskDependency,
     TaskSpec,
+    TaskState,
 )
 
 
@@ -111,3 +112,17 @@ def test_freeze_exit_codes():
     assert spec == TaskSpec(BALANCE, expected_exit_codes=[0, 2])
     assert TaskSpec(BALANCE).expected_exit_codes is None
     assert TaskSpec(BALANCE, expected_exit_codes=[]) == TaskSpec(BALANCE)
+
+
+def test_validate_initial_state():
+    """Keep a newly imported ledger from bypassing its release conditions.
+
+    :returns: None.
+    :raises AssertionError: A seed starts ready, running or completed.
+    """
+    for state in TaskState:
+        if state in (TaskState.INITIALIZED, TaskState.PAUSED):
+            assert TaskSpec(BALANCE, initial_state=state).initial_state == state
+        else:
+            with pytest.raises(ValueError, match="roll_balance.*Initialized or Paused"):
+                TaskSpec(BALANCE, initial_state=state)

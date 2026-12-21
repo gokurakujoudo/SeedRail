@@ -35,9 +35,11 @@ class ExecutionLifecycle:
         self.workers: dict[str, WorkerSnapshot] = {}
         self._slots: dict[str, set[int]] = defaultdict(set)
         self._ready: set[InstanceKey] = set()
+        self._superseded: set[int] = set()
         self._dirty: set[InstanceKey] = set()
         self._times: list[datetime] = []
         self._events: dict[datetime, list[SchedulerEvent | TaskWakeup]] = {}
+        self._timers: dict[datetime, set[TaskWakeup]] = defaultdict(set)
         self.now: datetime | None = None
         self.current_frame: SchedulerFrame
 
@@ -67,6 +69,11 @@ class ExecutionLifecycle:
         if at not in self._events:
             self._events[at] = []
             heapq.heappush(self._times, at)
+        if isinstance(event, TaskWakeup):
+            # A resume may restore a timer still queued behind another live frame.
+            if event in self._timers[at]:
+                return
+            self._timers[at].add(event)
         self._events[at].append(event)
 
     def _check_event_liveness(self, event: SchedulerEvent | TaskWakeup, at: datetime) -> bool:
@@ -79,6 +86,8 @@ class ExecutionLifecycle:
         if not isinstance(event, TaskWakeup):
             return True
         task = self.tasks[event.key]
+        if task.phase == TaskState.PAUSED:
+            return False
         if task.phase in TERMINAL_STATES or task.phase == TaskState.RUNNING:
             return event.reason == "timeout" and task.active_id == event.execution_id
         if task.active_id is not None and self.executions[task.active_id].manual_action:
@@ -101,18 +110,23 @@ class ExecutionLifecycle:
                 return at
             heapq.heappop(self._times)
             del self._events[at]
+            self._timers.pop(at, None)
         return None
 
-    def _activate_task(self, task: TaskInstance) -> None:
-        """Schedule the time window for an initial attempt or an automatic retry.
+    def activate_task(self, task: TaskInstance) -> None:
+        """Schedule the original window for a new, resumed or retried attempt.
 
         :param task: Registered task whose time window should be checked.
         :returns: None.
         """
         spec = task.spec
+        if task.phase == TaskState.PAUSED:
+            return
         self._dirty.add(spec.key)
-        if not task.retry_at and spec.not_before and spec.not_before > self.current_frame.at:
-            self.queue_event(spec.not_before, TaskWakeup(spec.key, "not_before"))
+        earliest = task.retry_at or spec.not_before
+        if earliest and earliest > self.current_frame.at:
+            reason = "retry_at" if task.retry_at else "not_before"
+            self.queue_event(earliest, TaskWakeup(spec.key, reason, attempt=len(task.attempts)))
         # Wake just after the inclusive deadline.
         if (
             spec.deadline
@@ -172,7 +186,11 @@ class ExecutionLifecycle:
             )
         eid = len(self.executions) + 1
         execution = TaskExecution(
-            eid, task.spec.key, len(task.attempts) + 1, queued_at=self.current_frame.at
+            eid,
+            task.spec.key,
+            len(task.attempts) + 1,
+            queued_at=self.current_frame.at,
+            state=TaskState.INITIALIZED if task.attempts else task.spec.initial_state,
         )
         self.executions[eid] = execution
         task.attempts.append(eid)
@@ -211,7 +229,11 @@ class ExecutionLifecycle:
         task.retry_at = None
         task.active_id = None
         spec = task.spec
-        if outcome in (TaskState.FAILURE, TaskState.ERROR) and task.retries_used < spec.retries:
+        if (
+            eid not in self._superseded
+            and outcome in (TaskState.FAILURE, TaskState.ERROR)
+            and task.retries_used < spec.retries
+        ):
             self.queue_execution(task)
             task.retries_used += 1
             task.retry_at = max(
@@ -223,8 +245,6 @@ class ExecutionLifecycle:
                 f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}.",
                 completed,
             )
-            if task.retry_at > self.current_frame.at:
-                self.queue_event(task.retry_at, TaskWakeup(spec.key, "retry_at"))
-            self._activate_task(task)
+            self.activate_task(task)
             return
         self.change_state(task, outcome, error or outcome.value, completed)

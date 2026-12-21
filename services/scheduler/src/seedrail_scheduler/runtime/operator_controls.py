@@ -5,6 +5,7 @@ from seedrail_scheduler.domain.task_definitions import TaskState
 
 from .execution_lifecycle import ExecutionLifecycle
 from .manual_runs import request_run
+from .pause_controls import apply_hold
 
 STOP_ACTIONS = {
     ControlAction.CANCEL: TaskState.CANCELLED,
@@ -28,6 +29,9 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     rejected = runtime.current_frame.rejected
     if task is None:
         rejected.append(f"Cannot {action} {event.key}. The task has not been registered.")
+        return
+    if action in (ControlAction.PAUSE, ControlAction.RESUME):
+        apply_hold(runtime, task, action)
         return
     active = runtime.executions[task.active_id] if task.active_id is not None else None
     message = f"Cannot {action} {event.key} during {task.state}."

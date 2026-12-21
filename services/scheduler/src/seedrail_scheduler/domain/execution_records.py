@@ -158,6 +158,8 @@ class TaskInstance:
 
         :returns: None.
         """
+        if self.state == TaskState.INITIALIZED:
+            self.state = self.spec.initial_state
         self.phase = self.state
         if self.state in TERMINAL_STATES:
             self.best_result = TaskResult(self.state, self.result_id)
@@ -210,6 +212,8 @@ class ControlAction(StrEnum):
     SKIP = "skip"
     CANCEL = "cancel"
     ABOLISH = "abolish"
+    PAUSE = "pause"
+    RESUME = "resume"
     MARK_AS_READY = "mark_as_ready"
     FORCE_RERUN = "force_rerun"
 
@@ -240,6 +244,19 @@ class TaskControl:
             ) from exc
 
 
+@dataclass(frozen=True)
+class ExecutionSuperseded:
+    """Confirm that a new task version has stopped the old execution.
+
+    The scheduler may emit this immediately for an undispatched attempt.
+    Dispatched work requires confirmation that the worker has stopped it.
+
+    :param execution_id: Old attempt that can no longer start or run.
+    """
+
+    execution_id: int
+
+
 type SchedulerEvent = (
     TaskSpec
     | WorkerSnapshot
@@ -247,5 +264,6 @@ type SchedulerEvent = (
     | ExecutionStarted
     | ExecutionFinished
     | DispatchExpired
+    | ExecutionSuperseded
     | TaskControl
 )

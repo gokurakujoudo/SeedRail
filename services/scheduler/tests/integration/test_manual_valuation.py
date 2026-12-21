@@ -13,6 +13,7 @@ from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSuperseded,
     TaskControl,
     WorkerSnapshot,
 )
@@ -133,6 +134,72 @@ def test_publish_snapshot_from_expedited_retry():
         ExecutionFinished(snapshot.execution_id, 0),
     )
     assert scheduler.tasks[SNAPSHOT].state == TaskState.SUCCESS
+    assert scheduler.get_next_time() is None
+
+
+def test_hold_publication_through_feed_arrival():
+    """Keep a price publication on hold when the exchange feed arrives.
+
+    :returns: None.
+    :raises AssertionError: An upstream event bypasses a hold or a resume loses its evidence.
+    """
+    scheduler = StepScheduler()
+    worker = WorkerSnapshot("quotes", 1)
+    task = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
+    send_events(scheduler, OPEN_TIME, worker, task)
+    report = scheduler.tasks[SNAPSHOT]
+    original = report.active_id
+    assert report.state == TaskState.WAIT_DEPENDENCY
+    hold = TaskControl(SNAPSHOT, ControlAction.PAUSE)
+    resume = TaskControl(SNAPSHOT, ControlAction.RESUME)
+    frame = send_events(scheduler, OPEN_TIME, hold, TaskSpec(EXCHANGE))
+    (feed,) = frame.dispatches
+    arrival = send_events(
+        scheduler,
+        OPEN_TIME + MINUTE,
+        ExecutionStarted(feed.execution_id),
+        ExecutionFinished(feed.execution_id, 0),
+    )
+    assert not arrival.dispatches and report.state == TaskState.PAUSED
+    assert report.decision is None and scheduler.get_next_time() is None
+    released = send_events(scheduler, OPEN_TIME + 2 * MINUTE, resume)
+    assert [e.after for e in released.changes] == [TaskState.WAIT_TIME, TaskState.READY]
+    (snapshot,) = released.dispatches
+    assert (
+        snapshot.execution_id == original and snapshot.inputs[0].execution_id == feed.execution_id
+    )
+    send_events(scheduler, released.at, ExecutionStarted(original), ExecutionFinished(original, 0))
+    assert report.state == TaskState.SUCCESS
+
+
+def test_replace_paused_price_retry():
+    """Close a paused retry as an error when a new price task supersedes it.
+
+    :returns: None.
+    :raises AssertionError: A superseded retry restarts or exposes the wrong upstream result.
+    """
+    scheduler = StepScheduler()
+    quote = TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=3, retry_delay=5 * MINUTE)
+    report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE))
+    first = send_events(scheduler, OPEN_TIME, WorkerSnapshot("quotes", 1), quote, report)
+    eid = first.dispatches[0].execution_id
+    send_events(
+        scheduler,
+        OPEN_TIME,
+        ExecutionStarted(eid),
+        ExecutionFinished(eid, 9),
+        TaskControl(EXCHANGE, ControlAction.PAUSE),
+    )
+    feed = scheduler.tasks[EXCHANGE]
+    assert feed.state == TaskState.PAUSED and scheduler.get_next_time() is None
+    retry = feed.active_id
+    replaced = send_events(scheduler, OPEN_TIME + MINUTE, ExecutionSuperseded(retry))
+    (closed,) = replaced.completed
+    assert closed.execution_id == retry and closed.outcome == TaskState.ERROR
+    assert "new task instance version" in closed.error
+    assert feed.state == TaskState.FAILURE and feed.result_id == eid
+    assert feed.attempts == [eid, retry] and feed.active_id is None
+    assert not replaced.dispatches and scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_DEPENDENCY
     assert scheduler.get_next_time() is None
 
 

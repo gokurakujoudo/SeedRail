@@ -24,13 +24,13 @@
 <rect x="92" y="136" width="368" height="48" rx="20" class="box"/><text x="276" y="166" class="tag" text-anchor="middle">取最近有效时刻 t，合并同刻输入</text>
 <text x="604" y="155" class="tag" text-anchor="start">过滤失效计时器，固定本帧事件集合</text><text x="604" y="182" class="small" text-anchor="start">没有有效事件时不创建帧。取出后才到达的同刻事件进入下一帧。</text>
 <g><rect x="92" y="216" width="368" height="80" rx="8" class="box "/><text x="276" y="252" class="name" text-anchor="middle">01　登记实例</text><text x="276" y="277" class="small" text-anchor="middle">整批校验 → 拓扑排序 → 创建首次执行</text></g>
-<text x="604" y="251" class="tag" text-anchor="start">重复定义不增建执行。冲突或环路使本批注册整体失败。</text><text x="604" y="278" class="small" text-anchor="start">记录拒绝原因，继续处理已有实例的事件。成功后安排时间唤醒，并标记受影响的下游。</text>
-<g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理 Worker 回报</text><text x="276" y="405" class="small" text-anchor="middle">容量更新 → 接收 → 启动 → 完成 → 未启动确认</text></g>
-<text x="604" y="379" class="tag" text-anchor="start">按执行 ID 定位。完成回报先于同刻的超时。</text><text x="604" y="406" class="small" text-anchor="start">忽略已关闭执行的迟到回报。关闭时释放容量，按退出码判定结果，必要时创建重试。</text>
+<text x="604" y="251" class="tag" text-anchor="start">重复定义不增建执行。冲突或环路使本批注册整体失败。</text><text x="604" y="278" class="small" text-anchor="start">登记为 Initialized 或 Paused。失败时保留已有实例，继续处理其事件。</text>
+<g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理回报和换版停止确认</text><text x="276" y="405" class="small" text-anchor="middle">容量 → 接收 → 启动 → 完成 → 超期确认 → 覆盖</text></g>
+<text x="604" y="379" class="tag" text-anchor="start">按执行 ID 定位。完成回报先于同刻的超时。</text><text x="604" y="406" class="small" text-anchor="start">关闭执行时释放容量。确认被换版覆盖的旧执行不得重试，Paused 被覆盖记为 Error。</text>
 <g><rect x="92" y="472" width="368" height="80" rx="8" class="box focus"/><text x="276" y="508" class="name accent" text-anchor="middle">03　处理人工操作和计时器</text><text x="276" y="533" class="small" text-anchor="middle">先按提交顺序操作实例，再检查有效计时器</text></g>
-<text x="604" y="507" class="tag" text-anchor="start">以此刻的实例为准。操作后重新核对计时器所属的执行。</text><text x="604" y="534" class="small" text-anchor="start">若失败回报刚创建重试，Cancel 会取消这条重试。Abolish 使未派发下游重新判断依赖。</text>
+<text x="604" y="507" class="tag" text-anchor="start">以此刻的实例为准。操作后重新核对计时器所属的执行。</text><text x="604" y="534" class="small" text-anchor="start">Pause 使原计时器失效。Resume 恢复原时间，先进入 WaitTime，本帧继续判断。</text>
 <g><rect x="92" y="600" width="368" height="80" rx="8" class="box "/><text x="276" y="636" class="name" text-anchor="middle">04　按拓扑顺序重新求值</text><text x="276" y="661" class="small" text-anchor="middle">只处理新增、变化和受影响的实例</text></g>
-<text x="604" y="635" class="tag" text-anchor="start">依次检查截止时间、最早开始或重试时间、依赖条件。</text><text x="604" y="662" class="small" text-anchor="start">跳过终态、已派发和人工放行的执行。状态变化可能使更多下游需要检查。</text>
+<text x="604" y="635" class="tag" text-anchor="start">依次检查截止时间、最早开始或重试时间、依赖条件。</text><text x="604" y="662" class="small" text-anchor="start">跳过 Paused、终态、已派发和人工放行的执行。Abolish 会触发未派发下游重新判断。</text>
 <path d="M276 712L444 768L276 824L108 768Z" class="box"/><text x="276" y="774" class="tag" text-anchor="middle">还有待检查实例？</text>
 <text x="604" y="763" class="tag" text-anchor="start">同帧内重复求值，直到没有待检查的实例。</text><text x="604" y="790" class="small" text-anchor="start">此处只处理本帧产生的状态变化。新的同刻外部输入留给下一帧。</text>
 <g><rect x="92" y="856" width="368" height="80" rx="8" class="box "/><text x="276" y="892" class="name" text-anchor="middle">05　派发 Ready 执行</text><text x="276" y="917" class="small" text-anchor="middle">按优先级降序，同级按实例键排序</text></g>

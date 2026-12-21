@@ -11,6 +11,7 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionAccepted,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSuperseded,
     TaskControl,
     WorkerSnapshot,
 )
@@ -236,3 +237,47 @@ def test_preserve_rejected_transfer_after_retry_error():
     assert ledger.state == TaskState.FAILURE and ledger.result_id == original
     (report,) = frame.dispatches
     assert report.key == alert and report.inputs[0].execution_id == original
+
+
+@pytest.mark.parametrize(
+    "stage, expected",
+    [
+        ("paused", TaskState.ERROR),
+        ("queued", TaskState.ABOLISHED),
+        ("assigned", TaskState.ERROR),
+        ("running", TaskState.ERROR),
+        ("returned", TaskState.FAILURE),
+    ],
+)
+def test_close_superseded_import(stage, expected):
+    """Close the old bank import after replacement without consuming a retry.
+
+    :param stage: Point at which the replacement takes effect.
+    :param expected: Outcome of the old execution after the frame settles.
+    :returns: None.
+    :raises AssertionError: The old attempt restarts, keeps its slot or loses its reason.
+    """
+    scheduler = StepScheduler()
+    initial = TaskState.PAUSED if stage == "paused" else TaskState.INITIALIZED
+    ledger = TaskSpec(BALANCE, initial_state=initial, expected_exit_codes=[0], retries=3)
+    scheduler.post_events(CUTOFF, ledger)
+    if stage != "queued":
+        scheduler.post_events(CUTOFF, CASH_WORKER)
+    scheduler.step_frame()
+    if stage in ("running", "returned"):
+        scheduler.post_events(CUTOFF, ExecutionStarted(1))
+        scheduler.step_frame()
+    scheduler.post_events(CUTOFF + MINUTE, ExecutionSuperseded(1), ExecutionSuperseded(1))
+    if stage == "returned":
+        scheduler.post_events(CUTOFF + MINUTE, ExecutionFinished(1, 3))
+    frame = scheduler.step_frame()
+    (closed,) = frame.completed
+    assert closed.outcome == expected and not frame.dispatches and not frame.rejected
+    assert not any(frame.occupied.values()) and frame.next_at is None
+    assert scheduler.tasks[BALANCE].attempts == [1]
+    if stage == "returned":
+        assert closed.exit_code == 3 and closed.error is None
+    else:
+        assert "new task instance version" in closed.error
+    scheduler.post_events(frame.at, ExecutionSuperseded(99))
+    assert "99" in scheduler.step_frame().rejected[0]

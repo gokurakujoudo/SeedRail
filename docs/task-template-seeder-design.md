@@ -2,7 +2,7 @@
 
 **评审范围**　把一份 Task Group 模板、一个 `as_of_date` 和一组运行参数解析成确定的任务定义，由独立的 Seeder CLI 导出 Seed 文件，再由 Scheduler 显式导入。本阶段先评审输入、唯一键、跨日解析、导入与换版边界。模板和 Seeder 代码等待评审通过。
 
-开发分支已实现 [Scheduler 的退出码、废弃与汇总规则](scheduler-runtime.md)。当前包版本为 `0.0.2.dev0`。正式 0.0.2 要在分步验收完成后发布。仓库只管理平台代码和测试样本，生产配置留在独立仓库。
+开发分支已实现 [Scheduler 的退出码、废弃、暂停与汇总规则](scheduler-runtime.md)。当前包版本为 `0.0.2.dev0`。正式 0.0.2 要在分步验收完成后发布。仓库只管理平台代码和测试样本，生产配置留在独立仓库。
 
 ## 复审发现
 
@@ -30,7 +30,7 @@
 | 归属 | 字段及约束 |
 | --- | --- |
 | Task Group | 组名、参数声明、`task_instance_id_template`、任务集合。ID 模板采用 lclang f-string，可引用组内任务、业务日期与声明的运行参数。 |
-| Task | `task_id`、`business_calendar`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
+| Task | `task_id`、`business_calendar`、`initial_state`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
 | Seed 请求 | `as_of_date`、组模板引用、运行参数键值。人工触发与自动触发走同一入口。 |
 | 规范化定义 | ID、日期、来源组和任务、已求值的执行参数、依赖目标、日历与配置来源。冻结输入，重跑沿用原定义。 |
 
@@ -43,6 +43,10 @@
 所有日期时间类参数都使用 lclang 表达式，求值上下文包含本次 `as_of_date` 和本任务的 `business_calendar`。绝对时刻必须带时区，传给调度器时统一为 UTC。运行超时与重试间隔求值为时长。区分交易日、休市日和日历未定义。如规则需要确定业务日而日历无法给出答案，返回任务、日历、日期和表达式位置，禁止悄悄改用自然日。
 
 每条原子依赖最终给出上游 ID、上游业务日期和可选要求状态。跨组、跨日与同日使用相同的二元键。目标未登记时允许延迟绑定，不读取上游版本和返回码。ALL、ANY、AT_LEAST_N、EXACTLY_N 继续由 Scheduler 求值。配置不传递上游数据，执行仅上报退出码、运行状态和输出流日志。
+
+### 初态和暂停
+
+Task 模板的 `initial_state` 只允许 Initialized（缺省）或 Paused。预览和 Seed 文件都要列出求值结果。版本激活时按此初态创建首次执行。重复导入相同定义不改变已经暂停或恢复的运行状态。人工暂停针对逻辑任务，不改变冻结的模板。暂停期间既不超期也不自动放行。Resume 在同一帧恢复原时间判断，Mark as Ready 可以绕过窗口，Cancel 和 Skip 可以关闭暂停中的执行。
 
 ### 退出码
 
@@ -111,17 +115,18 @@ Seeder Task 正常完成只说明文件导出成功。要使下个日期的任�
 - 任一版本仍在等待或运行时，显示当前活动阶段。全部结束后，按以下优先级选择有效 Success、同档最新的 Abolished / Skipped / Cancelled、Failure、同档最新的 Error / Overdue。
 - v0 已成功，v1 正在运行时下游等待。若 v1 最终失败，仍可采用 v0 的有效成功。不能用最大版本号代替成功优先级。
 - Abolish 撤销该逻辑任务跨所有版本截至操作时的成功，保留各次执行的原结果。后续重跑失败时，执行是 Failure，逻辑状态仍为 Abolished，依赖 Failure 的条件不成立。之后的新成功可以重新放行。
-- 换版时只关闭尚未结束的旧执行。按是否已派发区分，未派发记 Abolished，已派发（含尚未确认启动）在确认停止后记 Error。两者均记录换版原因，均禁止自动重试。该规则只针对换版，不能给旧版所有已完成执行改写结果。
+- 换版时只关闭尚未结束的旧执行。先判断 Paused，覆盖暂停执行记 Error，注明因新版本任务覆盖而停止。其余未派发执行记 Abolished，已派发（含尚未确认启动）在确认停止后记 Error。均保留换版原因并禁止自动重试。该规则只针对换版，不能给旧版所有已完成执行改写结果。
 - 将来 `TaskExecutionStatusChanged` 带版本、执行 ID 和执行前后状态，`TaskInstanceStatusChanged` 带逻辑键、状态前后值和结果来源版本。一次完成可能同时产生两类不同的变化。若只有证据来源变化，保留新证据，不伪造状态变化。
 
 **换版停止的影响**　系统停止旧执行与人工撤销成功分别记录。前者结束那一次执行，后者才会使此前成功失效。下表只考虑列出的结果。
 
 | v0 导入变更时的情况 | v0 处理 | v1 最终结果 | 下游看到的状态 |
 | --- | --- | --- | --- |
-| WaitTime、WaitDependency 或未派发的 Ready | 关闭为 Abolished | Failure | Abolished |
+| Paused（包括暂停的自动重试） | 记 Error，注明新版本任务覆盖 | Failure | Failure |
+| Initialized、WaitTime、WaitDependency 或未派发的 Ready | 关闭为 Abolished | Failure | Abolished |
 | 已派发的 Ready 或 Running | 确认停止后关闭为 Error | Failure | Failure |
 | 已成功，当前无活动执行 | 保留 Success | Error | Success |
-| 先前已有有效 Success，当前在等重试 | 关闭当前重试为 Abolished，历史成功仍有效 | Failure | Success |
+| 先前已有有效 Success，当前在等重试且未暂停 | 关闭当前重试为 Abolished，历史成功仍有效 | Failure | Success |
 | 任意上述情况 | 保留旧版本记录 | Success | 新一次 Success |
 
 换版停止记录不能通过人工 Abolish 入口模拟。人工 Abolish 要求当前有效状态为 Success，既不停止活动执行也不创建执行。
@@ -134,7 +139,7 @@ Seeder Task 正常完成只说明文件导出成功。要使下个日期的任�
 | 2 | 组参数声明、lclang 加载、按任务求值和类型校验 | 两个组合并行求值互不污染。漏参、错误类型、空 ID、无时区时刻及未定义日历都给出上下文。 |
 | 3 | 实例快照、依赖树、预览和文件导出 | 复现周五持仓、周一估值、两地假期不同和供应商择一。预览不触发调度。每条任务都显示期待退出码。 |
 | 4 | 显式文件导入和回执 | 对照预览与已登记定义。反序提交、重复请求、批内冲突、延迟绑定形成环时，检查实例、首次执行、时钟及依赖索引。 |
-| 5 | 实例版本、停止确认和跨版本汇总 | 验证 A → A → B → A 对应 v0 → v0 → v1 → v2、等待和运行中换版、过期定时器与迟到回报、同档优先级、跨版废弃、当前版重跑及已派发下游的历史证据。 |
+| 5 | 实例版本、停止确认和跨版本汇总 | 验证 A → A → B → A 对应 v0 → v0 → v1 → v2、等待、暂停和运行中换版、过期定时器与迟到回报、同档优先级、跨版废弃、当前版重跑及已派发下游的历史证据。 |
 | 6 | 当日 Seeder Task 命令、独立入口与业务回放 | 核对下一目标日期、组引用和参数。首次人工 Seed、延后执行与历史补 Seed 复用一套解析逻辑，不自动展开无限日期。 |
 | 7 | 开发后再审、独立安装和发布验证 | 各包源码和 wheel 在临时目录运行，测试仅用 tests 自带数据。复核用户决策、失败场景、类型、英文 rST、文档、版本和 PR。 |
 
