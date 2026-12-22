@@ -19,6 +19,11 @@ from seedrail_scheduler.domain.execution_records import (
     WorkerSnapshot,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, StateChange, TaskWakeup
+from seedrail_scheduler.domain.status_events import (
+    record_completion,
+    record_execution,
+    record_instance,
+)
 
 
 class ExecutionLifecycle:
@@ -175,7 +180,11 @@ class ExecutionLifecycle:
         task.update_phase(phase, completed)
         if task.active_id is not None:
             eid = task.active_id
-            self.executions[eid] = replace(self.executions[eid], state=phase)
+            previous = self.executions[eid]
+            self.executions[eid] = replace(previous, state=phase)
+            record_execution(
+                self.current_frame.notifications, self.executions[eid], previous.state, reason
+            )
         if before != task.state:
             if task.state != phase:
                 reason = (
@@ -183,6 +192,7 @@ class ExecutionLifecycle:
                     f"for {key}."
                 )
             self.current_frame.changes.append(StateChange(key, before, task.state, reason))
+        record_instance(self.current_frame.notifications, task, before, reason, completed)
         if phase == TaskState.READY:
             self._ready.add(key)
         else:
@@ -210,6 +220,9 @@ class ExecutionLifecycle:
             queued_at=self.current_frame.at,
             state=TaskState.INITIALIZED if task.attempts else task.spec.initial_state,
         )
+        record_execution(
+            self.current_frame.notifications, execution, None, f"Queued execution {eid}."
+        )
         self.executions[eid] = execution
         task.attempts.append(eid)
         task.active_id = eid
@@ -222,6 +235,7 @@ class ExecutionLifecycle:
         *,
         exit_code: int | None = None,
         error: str | None = None,
+        superseded: bool = False,
     ) -> None:
         """Close an attempt, release its slot and retry eligible failures.
 
@@ -229,6 +243,7 @@ class ExecutionLifecycle:
         :param outcome: Final state for this attempt.
         :param exit_code: Process exit status, when available.
         :param error: Execution error, when available.
+        :param superseded: The scheduler stopped this attempt for a revision.
         :returns: None. Each closed execution contributes to the aggregate result.
         """
         eid = task.active_id
@@ -242,6 +257,7 @@ class ExecutionLifecycle:
             error=error,
         )
         self.current_frame.completed.append(completed)
+        record_completion(self.current_frame.notifications, execution, completed, superseded)
         if execution.worker is not None:
             self._slots[execution.worker].remove(eid)
         task.retry_at = None
