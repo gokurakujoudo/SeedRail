@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from lclang.cli import CliContext, CliResult, ParameterDoc, cli
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
-SUITES = ("unit", "integration", "quality")
+SUITES = ("unit", "integration", "quality", "web")
 
 
 def run_module(root: Path, module: str, *arguments: str) -> None:
@@ -38,10 +38,11 @@ def run_module(root: Path, module: str, *arguments: str) -> None:
     )
 
 
-def prepare_workspace(root: Path, wheel: bool) -> None:
+def prepare_workspace(root: Path, wheel: bool, browser: bool = False) -> None:
     """Copy local scenarios and supply either source modules or an installed wheel.
 
     :param root: Empty workspace for this suite.
+    :param browser: Compile the monitor and copy browser scenarios.
     :param wheel: Build and install the five packages from a disposable source copy.
     :returns: None.
     :raises OSError: Project files cannot be copied or Python cannot start.
@@ -73,6 +74,14 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
         if wheel:
             shutil.copyfile(package / "pyproject.toml", project / "pyproject.toml")
             build_paths.append(f"./{package.name}")
+    if browser:
+        location = SERVICE_ROOT.parents[1] / "web"
+        sys.path.insert(0, str(location))
+        from build_monitor import prepare_browser
+
+        module = (root / "management" if wheel else root) / "src/seedrail_management"
+        prepare_browser(root, module, True)
+        shutil.copytree(location / "tests", root / "tests/web")
     if wheel:
         run_module(
             root,
@@ -98,7 +107,7 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
 def run_suite(suite: str, wheel: bool) -> None:
     """Run a single suite and clean up its inputs, outputs and coverage data on exit.
 
-    :param suite: Unit, integration or structural checks.
+    :param suite: Unit, integration, structural or browser checks.
     :param wheel: Test the installed package instead of copied source.
     :returns: None.
     :raises OSError: Workspace setup, command execution or cleanup failed.
@@ -108,7 +117,7 @@ def run_suite(suite: str, wheel: bool) -> None:
     with TemporaryDirectory(prefix=f"seedrail-{suite}-") as folder:
         root = Path(folder).resolve()
         print(f"Running {suite} in {root}", flush=True)
-        prepare_workspace(root, wheel)
+        prepare_workspace(root, wheel, suite == "web")
         config = "tests/pyproject.toml"
         args = ("-c", config, "-q", f"tests/{suite}")
         if suite == "unit":
@@ -126,7 +135,7 @@ def run_suite(suite: str, wheel: bool) -> None:
     "Run SeedRail suites inside disposable Python workspaces.",
     parameter_docs=(
         ParameterDoc(
-            "suite", str, False, "Choose unit, integration or quality. Omit to run all three."
+            "suite", str, False, "Choose unit, integration, quality or web. Omit to run all four."
         ),
         ParameterDoc(
             "wheel",
@@ -155,7 +164,7 @@ async def run_tests(context: CliContext) -> CliResult:
         or wheel not in (True, False, "true", "false")
     ):
         return CliResult.fail(
-            f"Choose -o suite unit, integration or quality and optionally -o wheel. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
+            f"Choose -o suite unit, integration, quality or web and optionally -o wheel. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
         )
     if context.dryrun:
         return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")

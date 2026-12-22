@@ -22,11 +22,15 @@ class ManagementSettings(WireRecord):
     """Describe the local monitor and its private connection.
 
     :param port: Loopback listening port.
+    :param idle_seconds: Inactivity limit for a browser session.
+    :param lifetime_seconds: Maximum time after login.
     :param database: Private Management database.
     :param scheduler: Local Scheduler and dedicated service credential.
     """
 
     port: int = Field(gt=0, le=65535)
+    idle_seconds: int = Field(default=1800, gt=0)
+    lifetime_seconds: int = Field(default=43200, gt=0)
     database: Path
     scheduler: ServiceAddress
 
@@ -84,6 +88,10 @@ class AccessStore:
         self.db.executescript("""
         PRAGMA application_id=1397902669;
         CREATE TABLE IF NOT EXISTS principals(name TEXT PRIMARY KEY,digest TEXT UNIQUE,rights TEXT);
+        CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY,password TEXT,enabled INTEGER DEFAULT 1,reset INTEGER DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY,principal TEXT,created REAL,active REAL,csrf TEXT);
+        CREATE TABLE IF NOT EXISTS login_failures(name TEXT,at REAL);
+        CREATE TABLE IF NOT EXISTS preview_claims(owner TEXT,preview TEXT,request_id TEXT, PRIMARY KEY(owner,preview));
         CREATE TABLE IF NOT EXISTS previews(id TEXT PRIMARY KEY,owner TEXT,payload TEXT);
         CREATE TABLE IF NOT EXISTS requests(actor TEXT,id TEXT,body TEXT,command TEXT,receipt TEXT,
           PRIMARY KEY(actor,id));
@@ -113,18 +121,25 @@ class AccessStore:
 
         :param user: Stable principal and complete replacement grant.
         :returns: One-time secret for local issuance, empty on revocation.
+        :raises ProtocolError: A disabled account cannot receive a fresh token.
         :raises sqlite3.Error: The previous grant remains effective on rollback.
         """
         token = secrets.token_urlsafe(32) if user.rights else ""
         with self.db:
-            self.db.execute(
-                "INSERT OR REPLACE INTO principals VALUES(?,?,?)",
+            # A concurrent disable must not slip between the account check and token issuance.
+            if not self.db.execute(
+                """INSERT INTO principals SELECT ?,?,?
+                WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE name=? AND enabled=0)
+                ON CONFLICT(name) DO UPDATE SET digest=excluded.digest,
+                rights=CASE WHEN excluded.digest IS NULL THEN principals.rights ELSE excluded.rights END""",
                 (
                     user.principal,
                     hashlib.sha256(token.encode()).hexdigest() if token else None,
                     user.model_dump_json(),
+                    user.principal,
                 ),
-            )
+            ).rowcount:
+                raise ProtocolError("account_disabled", 403)
             self.write_event(
                 user.principal,
                 "local_access",

@@ -1,0 +1,189 @@
+import { useQuery } from '@tanstack/react-query'
+import { createContext, useContext } from 'react'
+export type TaskKey = { task_instance_id: string; as_of_date: string }
+export type DeskSession = { principal: string; csrf: string; rights: string[]; expires_at: number; must_change: boolean }
+export type FeedNode = { target?: TaskKey; required?: string; rule?: string; n?: number; children?: FeedNode[] }
+export type InputFact = { key: TaskKey; state: string; execution_id: number }
+export type TaskRecord = {
+  key: TaskKey
+  source: string
+  version: number
+  owner?: string
+  group: string
+  active_id: number
+  latest_id: number
+  state: string
+  reason: string
+  actions: string[]
+  not_before: string
+  retry_at: string
+  deadline: string
+  workers: WorkerRecord[]
+  dependencies?: FeedNode
+  decision?: { verdict: string; evidence: InputFact[] }
+  best_result?: { state: string; execution_id: number; task_instance_version: number }
+}
+export type ExecutionFact = {
+  execution_id: number
+  version: number
+  worker: string
+  state: string
+  started_at: string
+  finished_at: string
+  exit_code: number
+  stop_pending: boolean
+  inputs: InputFact[]
+  reason: string
+  assignments: { worker: string; dispatch_seq: number }[]
+}
+export type WorkerRecord = {
+  name: string
+  tags: string[]
+  connected: boolean
+  reason: string
+  blocked_reason: string
+  heartbeat: string
+  capacity: number
+  reserved: number
+  occupied: number
+  available: number
+}
+export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
+export type DeskReceipt = {
+  key: TaskKey
+  request_id: string
+  status: string
+  reason: string
+  source: string
+  action: string
+  execution_id: number
+  execution?: ExecutionFact
+  definition?: Record<string, unknown>
+  preview_id?: string
+}
+export type DeskEvent = {
+  principal: string
+  operation: string
+  at: string
+  result: string
+  seq: number
+  request_id: string
+  execution_id: number
+  task_instance_id: string
+  as_of_date: string
+  context: string
+}
+export type RouteState = Record<string, string>
+export const SessionContext = createContext<DeskSession>(null!)
+export const actions: RouteState = {
+  pause: '暂停',
+  resume: '恢复',
+  cancel: '取消执行',
+  skip: '跳过',
+  mark_as_ready: '直接放行',
+  force_rerun: '强制重跑',
+  abolish: '废弃成功结果',
+  temporary: '新建临时任务',
+}
+export const meanings: RouteState = {
+  session_expired: '会话已过期，请重新登录',
+  invalid_csrf: '会话已变更，请重新登录',
+  login_changed: '密码已更新，请重新登录',
+  grants_changed: '权限已变更，请刷新视图',
+  login_required: '请重新登录',
+  invalid_login: '用户名或密码不正确',
+  login_throttled: '尝试次数过多，请稍后再登录',
+  password_length: '密码长度须为 12 至 256 个字符',
+  unchanged_password: '新密码必须与原密码不同',
+  invalid_input: '请检查填写的内容',
+  permission_denied: '没有执行此操作的权限',
+  temporary_owner_required: '临时任务仅允许创建者或管理员操作',
+  runtime_changed: '运行库已更换，请返回列表重新选择',
+  unknown_instance: '上游实例尚未登记',
+  unknown_operation: '未找到请求，请先核对历史',
+  preview_unavailable: '无法访问此预览',
+  worker_offline: '原 Worker 已离线',
+  not_dispatched: '尚未派发',
+  stream_unavailable: '日志文件不存在',
+  awaiting_worker_record: '正在等待 Worker 建档',
+  log_offset_beyond_end: '日志已截断，请从头重读',
+  scheduler_unreachable: '无法连接 Scheduler',
+  offline: '离线',
+  available: '可接单',
+  full: '满载',
+  storage_blocked: '存储故障，已停接',
+  reconciling: '对账中',
+  tag_mismatch: '标签不匹配',
+  waiting_for_worker: '等待可用 Worker',
+  dispatched: '已派发，等待受理',
+  accepted: '已受理',
+  switching: '正在换版',
+  not_before: '等待最早启动时刻',
+  retry_at: '等待重试时刻',
+  pending_lookup: '待核对',
+  confirmation_required: '未受理，等待人工确认',
+  stopping: '等待停止确认',
+  stop_resolved: '已确认执行结束',
+  rejected: '已拒绝',
+}
+export function showText(value: string) {
+  return meanings[value] || value
+}
+export function showTime(value: string) {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
+}
+export function canAccess(s: DeskSession, right: string) {
+  return s.rights.includes(right) || (right != 'logs' && s.rights.includes('admin'))
+}
+export function changeView(route: RouteState) {
+  location.hash = new URLSearchParams(route).toString()
+}
+export function openTask(key: TaskKey, source: string, params: RouteState = {}) {
+  changeView({ ...params, page: 'tasks', id: key.task_instance_id, date: key.as_of_date, source, run: '' })
+}
+export function readRoute(): RouteState {
+  return Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
+}
+export function notifyTabs(kind: string) {
+  if (typeof BroadcastChannel != 'undefined') {
+    const channel = new BroadcastChannel('seedrail')
+    channel.postMessage(kind)
+    channel.close()
+  }
+}
+export async function sendRequest<T>(path: string, session?: DeskSession, body?: unknown, signal?: AbortSignal): Promise<T> {
+  let reply: Response
+  try {
+    reply = await fetch('/v1/' + path, {
+      method: body === undefined ? 'GET' : 'POST',
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', ...(session ? { 'X-SeedRail-CSRF': session.csrf } : {}) },
+      cache: 'no-store',
+      signal,
+    })
+  } catch {
+    throw Error('连接中断，请核对请求记录')
+  }
+  const data = await reply.json()
+  if (!reply.ok) {
+    if (session && !path.startsWith('session') && [401, 403].includes(reply.status))
+      window.dispatchEvent(new Event('verify-session'))
+    const fields = data.fields?.map((x: string[]) => x.join('.')).join('、')
+    throw Error((showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : ''))
+  }
+  return data
+}
+export function useSnapshot<T>(path: string, source?: string, interval = 4000) {
+  const session = useContext(SessionContext)
+  return useQuery({
+    queryKey: [path, source],
+    queryFn: async ({ signal }) => {
+      const data = await sendRequest<T>(path, session, undefined, signal)
+      if (source && (data as ViewPage<unknown>).source !== source) throw Error(meanings.runtime_changed)
+      return data
+    },
+    retry: false,
+    refetchInterval: interval,
+    gcTime: 0,
+  })
+}

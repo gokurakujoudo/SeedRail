@@ -1,0 +1,120 @@
+import { vi } from 'vitest'
+export const taskKey = { task_instance_id: 'valuation.A', as_of_date: '2026-02-09' }
+export const fridayKey = { task_instance_id: 'quotes', as_of_date: '2026-02-06' }
+export const logTime = '2026-02-09T09:00:00Z'
+export const profile = {
+  principal: 'Alice',
+  csrf: 's77',
+  rights: ['admin', 'logs'],
+  expires_at: Date.now() / 1000 + 3200,
+  must_change: false,
+}
+export const initialRun = {
+  execution_id: 1,
+  version: 0,
+  worker: 'market',
+  state: 'Failure',
+  started_at: logTime,
+  finished_at: logTime,
+  exit_code: 2,
+  inputs: [{ key: fridayKey, state: 'Success', execution_id: 44 }],
+  assignments: [{ worker: 'market', dispatch_seq: 1 }],
+}
+export const workerRow = {
+  name: 'market',
+  tags: ['prices'],
+  reason: 'full',
+  connected: true,
+  heartbeat: logTime,
+  blocked_reason: '',
+  capacity: 1,
+  reserved: 1,
+  occupied: 1,
+  available: 0,
+}
+export const observed = { source: 'run-a', revision: 23, observed_at: logTime }
+export const taskRow = {
+  ...observed,
+  key: taskKey,
+  group: 'prices.A',
+  version: 0,
+  owner: null,
+  active_id: 2,
+  latest_id: 2,
+  best_result: { state: 'Success', task_instance_version: 0, execution_id: 1 },
+  reason: 'waiting_for_worker',
+  state: 'Ready',
+  actions: ['cancel', 'skip'],
+  not_before: logTime,
+  workers: [workerRow],
+  dependencies: { rule: 'ANY', children: [{ target: fridayKey }] },
+  decision: { verdict: 'WAITING', evidence: initialRun.inputs },
+}
+export const receipt = {
+  ...observed,
+  key: taskKey,
+  request_id: 'retry',
+  action: 'cancel',
+  status: 'accepted',
+  execution_id: 1,
+  execution: initialRun,
+}
+export function makeNetwork() {
+  const data: Record<string, unknown> = {
+    session: profile,
+    'session/login': profile,
+    'session/activity': profile,
+    'session/logout': {},
+    'account/password': {},
+    instances: { ...observed, total: 33, items: [taskRow] },
+    'instances/detail': taskRow,
+    executions: {
+      ...observed,
+      items: [initialRun, { ...initialRun, execution_id: 2, state: 'Ready', stop_pending: false }],
+    },
+    workers: { ...observed, items: [workerRow] },
+    operations: { items: [receipt] },
+    'operations/retry': receipt,
+    'operations/retry/reconfirm': receipt,
+    audit: {
+      items: [
+        {
+          at: logTime,
+          principal: 'alice',
+          seq: 1,
+          operation: 'cancel',
+          result: 'stopping',
+          task_instance_id: 'valuation.A',
+          as_of_date: '2026-02-09',
+          context: 'Waiting for Worker',
+          request_id: 'retry',
+          execution_id: 2,
+        },
+      ],
+    },
+    'temporary-tasks/preview': { preview_id: 'tmp77' },
+    'temporary-tasks/previews/tmp77': { status: 'preview', definition: { argv: ['check.exe', 'A'] } },
+    'temporary-tasks/previews/tmp77/confirm': receipt,
+  }
+  const handle = vi.fn(async (path: string, opts: RequestInit) => {
+    const addr = new URL(path, 'http://desk'),
+      key = addr.pathname.slice(4)
+    let row = data[key]
+    if (key === 'operations' && opts.method === 'POST') row = data.control ?? receipt
+    if (!row && key.endsWith('/logs'))
+      row = {
+        ...observed,
+        execution_id: Number(key.split('/')[1]),
+        stream: addr.searchParams.get('stream'),
+        ended: true,
+        complete: true,
+        next_offset: 3,
+        data: btoa('ABC'),
+      }
+    if (typeof row === 'function') row = row(addr)
+    if (row instanceof Error) throw row
+    return row instanceof Response ? row.clone() : Response.json(row)
+  })
+  vi.stubGlobal('fetch', handle)
+  return { data, handle }
+}

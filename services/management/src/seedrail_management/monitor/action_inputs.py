@@ -7,11 +7,13 @@ from seedrail_contracts.rpc_messages import WireRecord
 class ActionInput(DeskControl):
     """Identify a public request without accepting an actor from the client.
 
+    :param expected_source: Database displayed when opening a control.
     :param request_id: Stable retry key.
     :param reconfirm: Explicit operator decision after an unknown delivery.
     """
 
     request_id: RequestKey
+    expected_source: str | None = None
     reconfirm: bool = False
 
 

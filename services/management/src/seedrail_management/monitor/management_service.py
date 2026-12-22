@@ -1,25 +1,51 @@
 """Offer authenticated business queries, temporary commands and operator controls."""
 
 import json
+from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlencode
 
 import httpx
 from fastapi import Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError, make_server
 from seedrail_contracts.seed_batches import collect_fields
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from ..identity.access_store import (
     AccessStore,
     DeskIdentity,
     ManagementSettings,
 )
-from .action_inputs import ActionInput, PreviewConfirmation
-from .desk_actions import RIGHTS, DeskActions
+from .action_inputs import ActionInput
+from .browser_requests import BrowserRequests
+from .desk_actions import RIGHTS
 
 
-class ManagementService(DeskActions):
+async def secure_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    """Prevent credential-bearing data from being cached or framed.
+
+    :param request: Local browser or automation request.
+    :param call_next: Management endpoint.
+    :returns: Original response with browser protections.
+    """
+    response = await call_next(request)
+    response.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+        }
+    )
+    return response
+
+
+class ManagementService(BrowserRequests):
     """Expose only the public operations of the monitor."""
 
     def __init__(
@@ -34,6 +60,8 @@ class ManagementService(DeskActions):
         """
         super().__init__(store, config, client)
         self.app = make_server()
+        self.sessions.mount_routes(self.app)
+        self.app.middleware("http")(secure_response)
         for path in (
             "instances",
             "instances/detail",
@@ -43,12 +71,24 @@ class ManagementService(DeskActions):
             "executions/{eid:int}/logs",
             "audit",
             "operations/{request_id}",
+            "operations",
+            "temporary-tasks/previews/{preview}",
         ):
             self.app.get("/v1/" + path, response_model=None)(self.handle_request)
-        for path in ("operations", "temporary-tasks", "temporary-tasks/preview"):
+        for path in (
+            "operations",
+            "temporary-tasks",
+            "temporary-tasks/preview",
+            "temporary-tasks/previews/{preview}/confirm",
+            "operations/{request_id}/reconfirm",
+        ):
             self.app.post("/v1/" + path, response_model=None)(self.handle_request)
 
-    async def handle_request(self, request: Request) -> dict[str, object]:
+        static = Path(__file__).resolve().parents[1] / "web_static"
+        if static.is_dir():
+            self.app.mount("/", StaticFiles(directory=static, html=True), name="monitor")
+
+    async def handle_request(self, request: Request) -> dict[str, object] | JSONResponse:
         """Authenticate before reading input and audit refusals without echoing secrets.
 
         :param request: User HTTP request.
@@ -57,32 +97,31 @@ class ManagementService(DeskActions):
         :raises ValueError: The input is invalid.
         :raises sqlite3.Error: The local journal could not persist the request.
         """
-        header = request.headers.get("authorization", "")
         actor = None
         route = request.scope["route"].path
         context: dict[str, str] = {}
         try:
-            user = self.store.check_identity(header)
+            user = self.sessions.check_request(request)
             actor = user.principal
             if request.method == "GET":
-                return await self.read_resource(user, request)
+                result = await self.read_resource(user, request)
+                if self.sessions.check_request(request) != user:
+                    raise ProtocolError("grants_changed", 403)
+                return result
             body = await request.body()
             json.loads(body, object_pairs_hook=collect_fields)
-            user = self.store.check_identity(header)
+            user = self.sessions.check_request(request)
             if route.endswith("/preview"):
                 return self.save_preview(user, body)
-            item: ActionInput | PreviewConfirmation
-            if route.endswith("/operations"):
-                item = ActionInput.model_validate_json(body, strict=True, extra="forbid")
+            item = self.resolve_input(user, request, body)
+            if isinstance(item, ActionInput):
                 route = item.action
                 context = dict(
                     task_instance_id=item.key.task_instance_id,
                     as_of_date=item.key.as_of_date.isoformat(),
                 )
-            else:
-                item = PreviewConfirmation.model_validate_json(body, strict=True, extra="forbid")
             context["request_id"] = item.request_id
-            return await self.submit_action(user, item, header)
+            return await self.submit_action(user, item, request)
         except (ProtocolError, ValueError) as error:
             with self.db:
                 self.store.write_event(
@@ -92,6 +131,18 @@ class ManagementService(DeskActions):
                     request_id=context.get("request_id"),
                     task_instance_id=context.get("task_instance_id"),
                     as_of_date=context.get("as_of_date"),
+                )
+            if isinstance(error, ValidationError):
+                fields = [
+                    list(e["loc"]) for e in error.errors(include_input=False, include_context=False)
+                ]
+                return JSONResponse(
+                    {
+                        "code": "invalid_input",
+                        "fields": fields,
+                        "detail": "Check the indicated fields before submitting.",
+                    },
+                    status_code=422,
                 )
             raise
 
@@ -122,6 +173,10 @@ class ManagementService(DeskActions):
         :raises ValueError: A range or filter is invalid.
         """
         path = request.scope["route"].path.removeprefix("/v1/")
+        if path == "operations":
+            return self.list_requests(user)
+        if "preview" in request.path_params:
+            return self.read_snapshot(user, request.path_params["preview"])
         if path == "audit":
             user.require_access("audit")
             return self.read_audit(request)

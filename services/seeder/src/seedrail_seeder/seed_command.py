@@ -190,7 +190,7 @@ def run_command(argv: list[str] | None = None) -> int:
     group = scan_commands(
         sys.modules[__name__], "seedrail_seeder", "Create Seed files for explicit Scheduler import."
     )
-    entrance = CliEntrance(group, version="0.0.6")
+    entrance = CliEntrance(group, version="0.0.7")
     # lclang expects a Python script label even for a Windows console launcher.
     return asyncio.run(
         entrance.run(
