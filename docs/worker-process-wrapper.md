@@ -1,10 +1,10 @@
-# SeedRail 0.0.4 本机 Worker 与 Process Wrapper
+# SeedRail 0.0.5 本机 Worker 与 Process Wrapper
 
-本阶段可以在 Windows 10 x64 和 Python 3.14 上独立运行真实命令。宿主通过 `LocalWorker` 提交、查询和停止执行。Worker 使用自己的目录和 SQLite 文件，可以与 Scheduler 同机运行。0.0.5 再接入 Scheduler 派发、网络重连、心跳和结果补报。当前 Monitor 的接收端是本地回调。
+本阶段可以在 Windows 10 x64 和 Python 3.14 上独立运行真实命令。宿主通过 `LocalWorker` 提交、查询和停止执行。Worker 使用自己的目录和 SQLite 文件，可以与 Scheduler 同机运行。启动[本机通信服务](local-rpc.md)后，Worker 会向 Scheduler 注册、发送心跳并补报结果。当前 Monitor 的接收端是本地回调。
 
 ## 如何运行
 
-在仓库根目录用项目虚拟环境安装 `packages/contracts` 和 `services/worker`。两个包同为 0.0.4。Worker 的运行依赖中没有 Scheduler 或 Seeder。
+在仓库根目录用项目虚拟环境安装 `packages/contracts` 和 `services/worker`。两个包同为 0.0.5。Worker 的运行依赖中没有 Scheduler 或 Seeder。
 
 ```powershell
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/worker

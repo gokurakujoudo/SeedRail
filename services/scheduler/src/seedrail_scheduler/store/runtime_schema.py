@@ -42,8 +42,14 @@ CREATE TABLE IF NOT EXISTS hook_offsets (
     subscription TEXT PRIMARY KEY, topics TEXT NOT NULL,
     event_id INTEGER REFERENCES hook_events
 );
+CREATE TABLE service_identity (source TEXT PRIMARY KEY);
+INSERT INTO service_identity VALUES(lower(hex(randomblob(16))));
+CREATE TABLE worker_stores (name TEXT PRIMARY KEY,store_id TEXT,boot INTEGER,generation TEXT);
+CREATE TABLE submissions (id TEXT PRIMARY KEY, request TEXT);
+CREATE TABLE seed_results (id TEXT,task TEXT,receipt TEXT,PRIMARY KEY(id,task));
+CREATE TABLE assignments (eid INTEGER,seq INTEGER,worker TEXT,PRIMARY KEY(eid,seq));
 PRAGMA application_id=1397902412;
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 COMMIT;
 """
 
@@ -60,7 +66,7 @@ def open_database(path: Path) -> sqlite3.Connection:
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         identity = db.execute("PRAGMA application_id").fetchone()[0]
-        if (identity, version) != (1397902412, 1) and (
+        if (identity, version) != (1397902412, 2) and (
             identity or version or db.execute("SELECT 1 FROM sqlite_master").fetchone()
         ):
             raise ValueError(

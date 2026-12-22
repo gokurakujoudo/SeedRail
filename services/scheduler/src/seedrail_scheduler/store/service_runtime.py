@@ -1,0 +1,175 @@
+"""Commit RPC inputs and scheduling decisions together before answering a peer."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from seedrail_contracts.rpc_messages import WorkerPulse
+from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.seed_batches import SeedBatch, encode_batch
+from seedrail_contracts.worker_dispatch import DispatchRequest
+from seedrail_scheduler.domain.execution_records import (
+    SchedulerEvent,
+    TaskExecution,
+)
+from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+
+from .frame_records import save_frame
+from .journal_codec import decode_inputs, encode_frame, encode_inputs
+from .sqlite_scheduler import SQLiteScheduler
+
+
+class ServiceRuntime(SQLiteScheduler):
+    """Own the network-facing journal on a single event-loop thread."""
+
+    def __init__(self, path: Path) -> None:
+        """Revoke replayed capacity before processing downtime timers.
+
+        :param path: Persistent Scheduler journal.
+        :returns: None.
+        :raises ValueError: A database or replay record is incompatible.
+        :raises sqlite3.Error: The runtime cannot be recovered.
+        """
+        super().__init__(path)
+        self.source: str = self._db.execute("SELECT source FROM service_identity").fetchone()[0]
+        if self.workers:
+            assert self.now
+            self.commit_inputs(self.now, *(replace(w, online=False) for w in self.workers.values()))
+
+    def register_store(self, pulse: WorkerPulse) -> None:
+        """Prevent a replacement directory or an older boot from taking ownership.
+
+        :param pulse: Verified Worker registration.
+        :returns: None.
+        :raises ProtocolError: The previous journal cannot be reconciled.
+        :raises sqlite3.Error: Identity persistence failed.
+        """
+        name = pulse.health.worker
+        old = self._db.execute(
+            "SELECT store_id,boot,generation FROM worker_stores WHERE name=?", (name,)
+        ).fetchone()
+        if old and (
+            old[0] != pulse.store_id
+            or old[1] > pulse.boot
+            or old[1] == pulse.boot
+            and old[2] != pulse.health.generation
+        ):
+            raise ProtocolError("worker_identity_conflict")
+        self._db.execute(
+            "INSERT OR REPLACE INTO worker_stores VALUES(?,?,?,?)",
+            (name, pulse.store_id, pulse.boot, pulse.health.generation),
+        )
+
+    def commit_inputs(self, at: datetime, *events: SchedulerEvent) -> None:
+        """Persist a single ordered input batch, its frame and outgoing intents.
+
+        :param at: Receiver time, always at or after the previous frame.
+        :param events: Snapshot, command, submission or execution evidence.
+        :returns: None.
+        :raises ValueError: An input is not replayable.
+        :raises sqlite3.Error: The entire transaction rolled back.
+        :raises RuntimeError: Another writer advanced the journal.
+        """
+        while (due := self.get_next_time()) is not None and due < at:
+            self.step_frame()
+        payload = encode_inputs(events)
+        with self._write_revision() as rev:
+            for item in events:
+                if isinstance(item, SeedBatch):
+                    self._db.execute(
+                        "INSERT INTO submissions VALUES(?,?)",
+                        (item.submission_id, encode_batch(item)),
+                    )
+            StepScheduler.post_events(self, at, *decode_inputs(payload))
+            self._db.execute(
+                "INSERT INTO runtime_log VALUES(?,'inputs',?,?)", (rev, at.isoformat(), payload)
+            )
+            frame = StepScheduler.step_frame(self)
+            self._db.execute(
+                "INSERT INTO runtime_log VALUES(?,'frame',?,?)",
+                (rev + 1, at.isoformat(), encode_frame(frame)),
+            )
+            save_frame(self._db, self, frame, rev + 1)
+            self._revision += 1
+
+    def submit_batch(self, submission: str, batch: SeedBatch) -> list[object]:
+        """Compare a retry against the original request, not its trace label.
+
+        :param submission: Unique business submission identifier.
+        :param batch: Resolved immutable definitions.
+        :returns: Most recent per-task receipts.
+        :raises ProtocolError: The identifier was reused for another payload.
+        :raises ValueError: A command is not valid for a Worker.
+        :raises sqlite3.Error: The input could not be committed.
+        """
+        item = replace(batch, submission_id=submission)
+        row = self._db.execute(
+            "SELECT request FROM submissions WHERE id=?", (submission,)
+        ).fetchone()
+        if row:
+            if row[0] != encode_batch(item):
+                raise ProtocolError("submission_conflict")
+        else:
+            for task in item.tasks:
+                DispatchRequest(
+                    source=self.source,
+                    execution_id=1,
+                    key=task.key,
+                    version=0,
+                    attempt=1,
+                    worker="validation",
+                    argv=task.argv,
+                    env=task.env,
+                    cwd=task.cwd,
+                )
+            self.commit_inputs(datetime.now(UTC), item)
+        return self.read_receipts(submission)
+
+    def read_receipts(self, submission: str) -> list[object]:
+        """Return the latest verdict for every task in a submission.
+
+        :param submission: Original submission identifier.
+        :returns: JSON-ready receipt list.
+        :raises ProtocolError: No matching request was found.
+        :raises sqlite3.Error: Reading the journal failed.
+        """
+        rows = self._db.execute(
+            "SELECT receipt FROM seed_results WHERE id=? ORDER BY task", (submission,)
+        ).fetchall()
+        if not rows:
+            raise ProtocolError("unknown_submission", 404)
+        return [json.loads(row[0]) for row in rows]
+
+    def list_bindings(self, name: str) -> list[TaskExecution]:
+        """Include accepted and running attempts even after their intent was acknowledged.
+
+        :param name: Selected Worker name.
+        :returns: All reserved slots for that Worker.
+        """
+        return [self.executions[eid] for eid in sorted(self._slots[name])]
+
+    def make_order(self, attempt: TaskExecution) -> DispatchRequest:
+        """Freeze the exact dispatched task version, including manual bypasses.
+
+        :param attempt: Current reservation.
+        :returns: Replayable command for the Worker.
+        :raises ValueError: The dispatched command is invalid.
+        """
+        spec = self.versions[attempt.key][attempt.task_instance_version].spec
+        assert attempt.worker
+        return DispatchRequest(
+            source=self.source,
+            execution_id=attempt.execution_id,
+            key=attempt.key,
+            version=attempt.task_instance_version,
+            attempt=attempt.attempt,
+            worker=attempt.worker,
+            argv=spec.argv,
+            env=spec.env,
+            cwd=spec.cwd,
+            deadline=spec.deadline,
+            manual=bool(attempt.manual_action),
+            timeout=spec.timeout,
+            dispatch_seq=attempt.dispatch_seq,
+        )

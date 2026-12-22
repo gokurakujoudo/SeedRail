@@ -112,7 +112,6 @@ class ExecutionLifecycle:
 
         :returns: Next UTC timestamp, or no value when no events remain.
         """
-        # Discard stale timers before advancing the clock.
         while self._times:
             at = self._times[0]
             if any(self._check_event_liveness(e, at) for e in self._events[at]):
@@ -144,7 +143,6 @@ class ExecutionLifecycle:
                     task_instance_version=task.task_instance_version,
                 ),
             )
-        # Wake just after the inclusive deadline.
         if (
             spec.deadline
             and spec.deadline >= self.current_frame.at
@@ -228,6 +226,20 @@ class ExecutionLifecycle:
         task.active_id = eid
         return execution
 
+    def release_binding(self, execution: TaskExecution) -> None:
+        """Requeue a verified unaccepted attempt without invalidating its inputs.
+
+        :param execution: Attempt whose previous dispatch can never start.
+        :returns: None.
+        """
+        assert execution.worker
+        self._slots[execution.worker].remove(execution.execution_id)
+        self.executions[execution.execution_id] = replace(
+            execution, worker=None, dispatched_at=None
+        )
+        self._ready.add(execution.key)
+        self._dirty.add(execution.key)
+
     def finish_execution(
         self,
         task: TaskInstance,
@@ -236,6 +248,7 @@ class ExecutionLifecycle:
         exit_code: int | None = None,
         error: str | None = None,
         superseded: bool = False,
+        completed_at: datetime | None = None,
     ) -> None:
         """Close an attempt, release its slot and retry eligible failures.
 
@@ -243,6 +256,7 @@ class ExecutionLifecycle:
         :param outcome: Final state for this attempt.
         :param exit_code: Process exit status, when available.
         :param error: Execution error, when available.
+        :param completed_at: Confirmed tree end, independent of report delivery.
         :param superseded: The scheduler stopped this attempt for a revision.
         :returns: None. Each closed execution contributes to the aggregate result.
         """
@@ -251,7 +265,7 @@ class ExecutionLifecycle:
         execution = self.executions[eid]
         completed = self.executions[eid] = replace(
             execution,
-            finished_at=self.current_frame.at,
+            finished_at=completed_at or self.current_frame.at,
             outcome=outcome,
             exit_code=exit_code,
             error=error,
@@ -271,7 +285,8 @@ class ExecutionLifecycle:
             self.queue_execution(task)
             task.retries_used += 1
             task.retry_at = max(
-                self.current_frame.at + spec.retry_delay, spec.not_before or self.current_frame.at
+                (completed_at or self.current_frame.at) + spec.retry_delay,
+                spec.not_before or self.current_frame.at,
             )
             self.change_state(
                 task,

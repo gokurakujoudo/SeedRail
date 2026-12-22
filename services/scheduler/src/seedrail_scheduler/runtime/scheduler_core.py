@@ -24,9 +24,11 @@ from seedrail_scheduler.domain.execution_records import (
     TaskControl,
     TaskInstance,
     WorkerSnapshot,
+    WorkerUpdate,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, TaskWakeup
 
+from .live_feedback import apply_update
 from .operator_controls import apply_control
 from .version_switch import VersionRequest, VersionScheduler
 from .worker_feedback import record_feedback
@@ -86,6 +88,7 @@ class StepScheduler(VersionScheduler):
         # A completion takes precedence over a simultaneous timeout.
         for kind in (
             WorkerSnapshot,
+            WorkerUpdate,
             ExecutionAccepted,
             ExecutionStarted,
             ExecutionFinished,
@@ -125,11 +128,18 @@ class StepScheduler(VersionScheduler):
         ):
             return
         match event:
+            case WorkerUpdate():
+                apply_update(self, event)
             case WorkerSnapshot():
                 self.workers[event.name] = event
             case TaskWakeup(key, "timeout", eid):
                 task = self.tasks[key]
                 if task.active_id == eid:
+                    assert eid is not None
+                    owner = self.executions[eid].worker
+                    if owner and self.workers[owner].managed:
+                        self.current_frame.reconcile.append(eid)
+                        return
                     self.finish_execution(
                         task,
                         TaskState.ERROR,
@@ -169,6 +179,9 @@ class StepScheduler(VersionScheduler):
         if spec.deadline and self.current_frame.at > spec.deadline:
             self.finish_execution(task, TaskState.OVERDUE)
             return
+        if pending.dispatch_seq:
+            self._ready.add(task.spec.key)
+            return
         earliest = task.retry_at or spec.not_before
         if earliest and self.current_frame.at < earliest:
             self.change_state(
@@ -206,12 +219,15 @@ class StepScheduler(VersionScheduler):
             pending = self.executions[task.active_id]
             eid = pending.execution_id
             inputs: tuple[DependencyEvidence, ...] = ()
-            if not pending.manual_action:
+            if pending.dispatch_seq:
+                inputs = pending.inputs
+            elif not pending.manual_action:
                 assert task.decision is not None
                 inputs = task.decision.evidence
             execution = replace(
                 pending,
                 worker=name,
+                dispatch_seq=pending.dispatch_seq + 1,
                 dispatched_at=self.current_frame.at,
                 inputs=inputs,
             )

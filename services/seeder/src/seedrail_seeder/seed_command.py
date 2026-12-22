@@ -143,6 +143,43 @@ async def seed_group(context: CliContext) -> CliResult:
     return CliResult.success("")
 
 
+@cli.command(
+    "submit",
+    "Submit an exported Seed with a stable retry identifier.",
+    parameter_docs=(
+        ParameterDoc("config", str, True, "Scheduler address JSON file."),
+        ParameterDoc("file", str, True, "Seed file."),
+        ParameterDoc("submission", str, True, "Idempotency key for this submission."),
+    ),
+)
+async def submit_seed(context: CliContext) -> CliResult:
+    """Send validated definitions without evaluating the template again.
+
+    :param context: Parsed invocation.
+    :returns: Current registration receipts or a dry-run confirmation.
+    :raises Exception: File validation, delivery or submission failed.
+    """
+    from urllib.parse import quote
+
+    import httpx
+    from seedrail_contracts.rpc_messages import SeedDocument, ServiceAddress
+    from seedrail_contracts.rpc_transport import send_message
+    from seedrail_contracts.seed_batches import read_batch
+
+    config = ServiceAddress.model_validate_json(
+        Path(str(await context.frame.get("config"))).read_bytes()
+    )
+    batch = read_batch(Path(str(await context.frame.get("file"))))
+    submission = quote(str(await context.frame.get("submission")), safe="")
+    if context.dryrun:
+        return CliResult.success(f"Would submit {len(batch.tasks)} tasks.")
+    async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+        response = await send_message(
+            client, config, f"seeds?submission_id={submission}", SeedDocument(batch)
+        )
+        return CliResult.success(response.text)
+
+
 def run_command(argv: list[str] | None = None) -> int:
     """Run the installed console entry through the lclang command group.
 
@@ -153,7 +190,7 @@ def run_command(argv: list[str] | None = None) -> int:
     group = scan_commands(
         sys.modules[__name__], "seedrail_seeder", "Create Seed files for explicit Scheduler import."
     )
-    entrance = CliEntrance(group, version="0.0.4")
+    entrance = CliEntrance(group, version="0.0.5")
     # lclang expects a Python script label even for a Windows console launcher.
     return asyncio.run(
         entrance.run(

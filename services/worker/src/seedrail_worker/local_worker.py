@@ -21,6 +21,7 @@ from seedrail_contracts.worker_dispatch import (
 )
 
 from .execution_store import (
+    AdmissionClosed,
     check_admission,
     find_record,
     finish_report,
@@ -125,7 +126,8 @@ class LocalWorker:
         :param request: Version-bound immutable dispatch.
         :returns: Reservation or prior report.
         :raises ValueError: Conflicting payload or wrong destination.
-        :raises RuntimeError: Closed, stopped or out of capacity.
+        :raises RuntimeError: Closed, conflicting or out of capacity.
+        :raises AdmissionClosed: Storage cannot accept new work.
         :raises sqlite3.Error: Admission could not be committed.
         """
         with self.lock:
@@ -141,13 +143,14 @@ class LocalWorker:
                 fault = db.execute("SELECT fault FROM worker").fetchone()[0] or check_admission(
                     self.root
                 )
-                if fault or not health.available:
-                    raise RuntimeError(
-                        f"Worker {self.name} declined execution {request.execution_id}. {fault or health.reason or 'All slots are occupied.'}"
+                if fault or health.reason:
+                    raise AdmissionClosed(
+                        f"Worker {self.name} stopped admission. {fault or health.reason}"
                     )
-                for row in db.execute(
-                    "SELECT request FROM executions WHERE source=? AND done=0", (request.source,)
-                ):
+                if not health.available:
+                    raise RuntimeError(f"All slots on Worker {self.name} are occupied.")
+                sql = "SELECT request FROM executions WHERE source=? AND done=0"
+                for row in db.execute(sql, (request.source,)):
                     active = DispatchRequest.model_validate_json(row[0])
                     if active.key == request.key:
                         raise RuntimeError(

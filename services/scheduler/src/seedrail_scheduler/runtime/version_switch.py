@@ -49,7 +49,12 @@ class VersionRequest:
         :returns: Immutable receipt for the frame.
         """
         return ImportReceipt(
-            self.source.seed_id if self.source else "direct", key, status, version, reason
+            self.source.seed_id if self.source else "direct",
+            key,
+            status,
+            version,
+            reason,
+            self.source.submission_id if self.source else None,
         )
 
 

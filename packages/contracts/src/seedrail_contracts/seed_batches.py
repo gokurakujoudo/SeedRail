@@ -24,6 +24,7 @@ class SeedBatch:
     :param task_group_id: Group identity rendered for this business date and request.
     :param template: Configuration reference used for evaluation.
     :param parameters: Supplied and defaulted request arguments.
+    :param submission_id: Optional transport receipt key assigned by the receiving service.
     :param tasks: Fully resolved definitions, sorted by logical key.
     """
 
@@ -35,6 +36,7 @@ class SeedBatch:
     template: str
     parameters: tuple[tuple[str, ParameterValue], ...]
     tasks: tuple[TaskSpec, ...]
+    submission_id: str | None = None
 
     def __post_init__(self) -> None:
         """Check provenance, commands and every logical key before publication.
@@ -100,6 +102,7 @@ class ImportReceipt:
 
     :param seed_id: Label provided by the caller.
     :param key: Logical identity, absent for malformed documents.
+    :param submission_id: Idempotency key of the original submission.
     :param status: Current registration decision.
     :param task_instance_version: Current or reserved version, if known.
     :param reason: Context for a delay or rejection.
@@ -110,6 +113,7 @@ class ImportReceipt:
     status: ImportStatus
     task_instance_version: int | None = None
     reason: str = ""
+    submission_id: str | None = None
 
 
 _BATCH = TypeAdapter(SeedBatch)
@@ -142,6 +146,17 @@ def collect_fields(items: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def parse_batch(raw: str | bytes) -> SeedBatch:
+    """Decode a Seed using one policy for files and service submissions.
+
+    :param raw: UTF-8 JSON document.
+    :returns: Validated batch with no unknown or repeated fields.
+    :raises ValueError: A field violates the Seed contract.
+    """
+    json.loads(raw, object_pairs_hook=collect_fields)
+    return _BATCH.validate_json(raw, strict=True, extra="forbid")
+
+
 def read_batch(path: Path) -> SeedBatch:
     """Read one explicit file without evaluating any template expressions.
 
@@ -151,7 +166,6 @@ def read_batch(path: Path) -> SeedBatch:
     """
     try:
         raw = path.read_text(encoding="utf-8")
-        json.loads(raw, object_pairs_hook=collect_fields)
-        return _BATCH.validate_json(raw, strict=True, extra="forbid")
+        return parse_batch(raw)
     except (OSError, ValueError, RecursionError, OverflowError) as exc:
         raise ValueError(f"Cannot import seed file {path}. {exc}") from exc

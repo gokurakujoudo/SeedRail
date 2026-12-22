@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from seedrail_contracts.task_definitions import normalize_instant
+from seedrail_contracts.worker_dispatch import ExecutionReport
 
 
 @dataclass(frozen=True)
@@ -13,6 +14,7 @@ class WorkerSnapshot:
     :param name: Worker identity.
     :param capacity: Total concurrent slots, including occupied slots.
     :param tags: Routing labels supported by the worker.
+    :param managed: Require real completion and stop confirmation.
     :param online: Whether the worker may receive new work.
     """
 
@@ -20,6 +22,7 @@ class WorkerSnapshot:
     capacity: int
     tags: frozenset[str] = frozenset()
     online: bool = True
+    managed: bool = False
 
     def __post_init__(self) -> None:
         """Validate the worker and copy its routing tags.
@@ -110,3 +113,19 @@ class ExecutionFinished:
                 f"Execution {self.execution_id} requires an integer exit code. "
                 f"Received {self.exit_code!r}."
             )
+
+
+@dataclass(frozen=True)
+class WorkerUpdate:
+    """Apply a verified report or a durable withdrawal of an unaccepted binding.
+
+    :param execution_id: Original attempt ID.
+    :param worker: Worker that owns this binding.
+    :param dispatch_seq: Binding number under reconciliation.
+    :param report: Cumulative evidence, or None for confirmed withdrawal.
+    """
+
+    execution_id: int
+    worker: str
+    dispatch_seq: int
+    report: ExecutionReport | None

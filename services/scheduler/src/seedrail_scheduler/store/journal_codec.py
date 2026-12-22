@@ -16,6 +16,7 @@ from seedrail_scheduler.domain.execution_records import (
     SchedulerEvent,
     TaskControl,
     WorkerSnapshot,
+    WorkerUpdate,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame
 
@@ -25,6 +26,7 @@ _INPUTS: dict[str, TypeAdapter[Any]] = {
     for kind in (
         SeedBatch,
         TaskSpec,
+        WorkerUpdate,
         WorkerSnapshot,
         ExecutionAccepted,
         ExecutionStarted,

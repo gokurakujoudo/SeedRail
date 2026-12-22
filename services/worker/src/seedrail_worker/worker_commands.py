@@ -29,6 +29,37 @@ async def wrap_command(context: CliContext) -> CliResult:
     return CliResult.success("")
 
 
+@cli.command(
+    "serve",
+    "Start the local Worker service.",
+    parameter_docs=(ParameterDoc("config", str, True, "Private Worker JSON settings."),),
+)
+async def serve_worker(context: CliContext) -> CliResult:
+    """Register with the Scheduler and serve local execution requests.
+
+    :param context: Parsed lclang invocation.
+    :returns: Native CLI result after preview or shutdown.
+    :raises Exception: Configuration, ownership or service startup failed.
+    """
+    import httpx
+    from seedrail_contracts.rpc_messages import WorkerSettings
+    from seedrail_contracts.rpc_transport import serve_application
+
+    from .local_worker import LocalWorker
+    from .rpc.worker_service import WorkerService
+
+    path = Path(str(await context.frame.get("config")))
+    config = WorkerSettings.model_validate_json(path.read_bytes())
+    if not context.dryrun:
+        with LocalWorker(
+            config.root, config.name, config.capacity, logs=config.logs, interval=config.interval
+        ) as host:
+            async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
+                service = WorkerService(host, config, client)
+                await serve_application(service.app, config.port, service.run_cycle)
+    return CliResult.success("")
+
+
 def run_command(argv: list[str] | None = None) -> int:
     """Enter the installed Worker command group.
 
@@ -38,7 +69,7 @@ def run_command(argv: list[str] | None = None) -> int:
     """
     group = scan_commands(sys.modules[__name__], "seedrail_worker", "Run SeedRail Worker commands.")
     return asyncio.run(
-        CliEntrance(group, version="0.0.4").run(
+        CliEntrance(group, version="0.0.5").run(
             [sys.executable, "seedrail-worker.py", *(sys.argv[1:] if argv is None else argv)]
         )
     )

@@ -16,6 +16,7 @@ type FinishReason = Literal[
 class DispatchRequest(BaseModel):
     """Bind a single execution to its frozen task version.
 
+    :param dispatch_seq: Monotonic binding number within one execution.
     :param source: Stable identity of the Scheduler database.
     :param execution_id: Attempt ID within that database.
     :param key: Logical task and business date.
@@ -31,6 +32,7 @@ class DispatchRequest(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid", hide_input_in_errors=True)
+    dispatch_seq: int = Field(default=1, gt=0)
     source: str = Field(min_length=1)
     execution_id: int = Field(gt=0)
     key: InstanceKey
@@ -72,6 +74,7 @@ class ExecutionReport(BaseModel):
 
     :param source: Originating database.
     :param execution_id: Execution within the source.
+    :param revision: Monotonic evidence revision, scoped to a ticket.
     :param ticket: Unique local log and process identifier.
     :param accepted_at: Time of durable reservation.
     :param started_at: Actual business start.
@@ -87,6 +90,7 @@ class ExecutionReport(BaseModel):
     model_config = ConfigDict(frozen=True)
     source: str
     execution_id: int
+    revision: int = Field(default=1, ge=1)
     ticket: str
     accepted_at: datetime
     started_at: datetime | None = None
