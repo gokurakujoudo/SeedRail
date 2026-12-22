@@ -132,7 +132,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 
 Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 和 Abolished。即使没有 Worker 接到过任务，操作员也能在任务进入终态后强制重跑。例如，任务在派发前已超期，强制重跑会保留第一条 Overdue 记录并创建第二条 Ready 执行。
 
-等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认，真实 Worker 的停止握手留待后续阶段。
+等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认。[本机 Worker](worker-process-wrapper.md)将停止请求和停止确认分开。0.0.5 接入真实派发时，需要等确认后再释放 Scheduler 容量。
 
 两种人工运行只对本次执行跳过依赖、最早启动时间和最晚启动时间。执行记录保留人工操作类型，依赖证据为空。Worker 标签、容量、优先级和运行超时照常生效。若本次失败触发自动重试，新的尝试重新检查原时间窗口和依赖。
 

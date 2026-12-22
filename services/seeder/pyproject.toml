@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seedrail-seeder"
-version = "0.0.3"
+version = "0.0.4"
 requires-python = ">=3.14"
-dependencies = ["seedrail-contracts==0.0.3", "lclang==1.1.4", "pydantic>=2.12,<3"]
+dependencies = ["seedrail-contracts==0.0.4", "lclang==1.1.4", "pydantic>=2.12,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seedrail-worker"
+version = "0.0.4"
+requires-python = ">=3.14"
+dependencies = ["seedrail-contracts==0.0.4", "lclang==1.1.4", "pydantic>=2.12,<3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+seedrail-worker = "seedrail_worker.worker_commands:run_command"
