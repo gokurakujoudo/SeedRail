@@ -48,8 +48,13 @@ CREATE TABLE worker_stores (name TEXT PRIMARY KEY,store_id TEXT,boot INTEGER,gen
 CREATE TABLE submissions (id TEXT PRIMARY KEY, request TEXT);
 CREATE TABLE seed_results (id TEXT,task TEXT,receipt TEXT,PRIMARY KEY(id,task));
 CREATE TABLE assignments (eid INTEGER,seq INTEGER,worker TEXT,PRIMARY KEY(eid,seq));
+CREATE TABLE operator_receipts (
+    principal TEXT, request_id TEXT, command TEXT NOT NULL, receipt TEXT NOT NULL,
+    PRIMARY KEY(principal,request_id));
+CREATE TABLE temporary_owners (
+    task TEXT, day TEXT, principal TEXT NOT NULL, PRIMARY KEY(task,day));
 PRAGMA application_id=1397902412;
-PRAGMA user_version=2;
+PRAGMA user_version=3;
 COMMIT;
 """
 
@@ -66,7 +71,7 @@ def open_database(path: Path) -> sqlite3.Connection:
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         identity = db.execute("PRAGMA application_id").fetchone()[0]
-        if (identity, version) != (1397902412, 2) and (
+        if (identity, version) != (1397902412, 3) and (
             identity or version or db.execute("SELECT 1 FROM sqlite_master").fetchone()
         ):
             raise ValueError(

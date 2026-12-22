@@ -67,7 +67,7 @@ class SQLiteScheduler(StepScheduler):
         """
         super().__init__()
         self.__dict__.pop("current_frame", None)
-        self._revision = 0
+        self._revision: int = 0
         rows = self._db.execute(
             "SELECT revision,kind,at,payload FROM runtime_log ORDER BY revision"
         )

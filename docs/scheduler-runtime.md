@@ -1,4 +1,4 @@
-# SeedRail 调度引擎 · 0.0.5
+# SeedRail 调度引擎 · 0.0.6
 
 Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。`StepScheduler` 在内存中运行，`SQLiteScheduler` 支持同版重启恢复和[提交后事件钩子](scheduler-store.md)。两者共用同一套调度规则，调度器不会启动业务子进程。
 
@@ -132,7 +132,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 
 Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 和 Abolished。即使没有 Worker 接到过任务，操作员也能在任务进入终态后强制重跑。例如，任务在派发前已超期，强制重跑会保留第一条 Overdue 记录并创建第二条 Ready 执行。
 
-等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认。[本机 Worker](worker-process-wrapper.md)将停止请求和停止确认分开。0.0.5 接入真实派发时，需要等确认后再释放 Scheduler 容量。
+等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认。[本机 Worker](worker-process-wrapper.md)将停止请求和停止确认分开。真实派发时，需要等确认后再释放 Scheduler 容量。
 
 两种人工运行只对本次执行跳过依赖、最早启动时间和最晚启动时间。执行记录保留人工操作类型，依赖证据为空。Worker 标签、容量、优先级和运行超时照常生效。若本次失败触发自动重试，新的尝试重新检查原时间窗口和依赖。
 
@@ -192,3 +192,5 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 ## 文件交接
 
 参见 [Task Template 和 Seeder 使用说明](seed-handoff.md)及[设计与验收](task-template-seeder-design.md)。依赖关系调整安排在不运行任务的维护窗口，在新业务日首次 Seed 时生效。已经 Seed 的旧日期沿用原依赖。
+
+[Management API](management-api.md) 按逻辑键和预期版本提交人工操作。同一版本内操作当前执行，版本不符时拒绝并提示刷新。

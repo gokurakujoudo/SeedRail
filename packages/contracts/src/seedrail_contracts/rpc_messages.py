@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, model_validator
 
 from .seed_batches import SeedBatch
 from .worker_dispatch import DispatchRequest, ExecutionReport, StopReason, WorkerHealth
@@ -33,14 +33,30 @@ class ServiceAddress(WireRecord):
 class SchedulerSettings(ServiceAddress):
     """Configure a single Scheduler writer.
 
+    :param management_token: Optional separate credential for Management.
     :param database: SQLite file.
     :param workers: Allowed identities and fixed endpoints.
     :param silence: Maximum heartbeat silence in seconds.
     """
 
+    management_token: str | None = Field(default=None, min_length=16, repr=False)
     database: Path
     workers: dict[str, ServiceAddress]
     silence: float = Field(default=15, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def check_credentials(self) -> SchedulerSettings:
+        """Keep Management operations isolated from publisher and Worker grants.
+
+        :returns: Validated local settings.
+        :raises ValueError: Management shares a credential with a different role.
+        """
+        if self.management_token in {
+            self.token,
+            *(worker.token for worker in self.workers.values()),
+        }:
+            raise ValueError("Use a separate token for Management on this Scheduler.")
+        return self
 
 
 class WorkerSettings(ServiceAddress):
@@ -79,7 +95,7 @@ class WorkerPulse(WireRecord):
     """
 
     protocol: Literal[1] = 1
-    release: Literal["0.0.5"] = "0.0.5"
+    release: Literal["0.0.6"] = "0.0.6"
     store_id: str
     boot: int
     session: str = ""

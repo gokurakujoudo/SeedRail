@@ -42,7 +42,7 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
     """Copy local scenarios and supply either source modules or an installed wheel.
 
     :param root: Empty workspace for this suite.
-    :param wheel: Build and install the four packages from a disposable source copy.
+    :param wheel: Build and install the five packages from a disposable source copy.
     :returns: None.
     :raises OSError: Project files cannot be copied or Python cannot start.
     :raises subprocess.CalledProcessError: Building or installing a package failed.
@@ -54,12 +54,20 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
         SERVICE_ROOT.parents[1] / "packages/contracts",
         SERVICE_ROOT.parent / "seeder",
         SERVICE_ROOT.parent / "worker",
+        SERVICE_ROOT.parent / "management",
         SERVICE_ROOT,
     )
     build_paths: list[str] = []
     for package in projects:
         if package != SERVICE_ROOT:
-            shutil.copytree(package / "tests", root / "tests", ignore=ignore, dirs_exist_ok=True)
+            source = package / "tests"
+            for file in source.rglob("*.py"):
+                relative = file.relative_to(source)
+                if (root / "tests" / relative).exists():
+                    raise RuntimeError(
+                        f"Test module {relative} from {package.name} would replace another package's tests."
+                    )
+            shutil.copytree(source, root / "tests", ignore=ignore, dirs_exist_ok=True)
         project = root / package.name if wheel else root
         shutil.copytree(package / "src", project / "src", ignore=ignore, dirs_exist_ok=True)
         if wheel:

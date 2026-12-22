@@ -57,6 +57,9 @@ async def exercise_drop(wire, runtime, host):
         assert received.is_success
     assert base64.b64decode(received.json()["data"]).strip() == b"done"
     assert received.json()["complete"]
+    with pytest.raises(httpx.HTTPStatusError) as truncated:
+        await send_message(wire.client, wire.operator, "executions/1/logs?stream=stdout&offset=999")
+    assert truncated.value.response.status_code == 416
     for path in [
         "executions/77",
         "executions/77/logs?stream=stderr",

@@ -1,0 +1,244 @@
+"""Record operator intent before delivery and reconcile uncertain requests by reading only."""
+
+import json
+import time
+from dataclasses import replace
+from typing import cast
+from urllib.parse import urlencode
+from uuid import uuid4
+
+import httpx
+from seedrail_contracts.management_messages import DeskControl, OperatorCommand, TemporaryTask
+from seedrail_contracts.rpc_transport import ProtocolError, send_message
+
+from ..identity.access_store import (
+    AccessStore,
+    DeskIdentity,
+    ManagementSettings,
+)
+from .action_inputs import ActionInput, PreviewConfirmation
+
+RIGHTS = {"force_rerun": "rerun", "mark_as_ready": "release", "abolish": "abolish"}
+
+
+class DeskActions:
+    """Manage the two durable halves of an operator request."""
+
+    def __init__(
+        self, store: AccessStore, config: ManagementSettings, client: httpx.AsyncClient
+    ) -> None:
+        """Connect to one preconfigured runtime.
+
+        :param store: Operator journal.
+        :param config: Management settings.
+        :param client: Host-owned loopback transport.
+        :returns: None.
+        """
+        self.store = store
+        self.db = store.db
+        self.peer = config.scheduler
+        self.client = client
+        self.next_check = 0.0
+
+    async def call_scheduler(
+        self, path: str, command: OperatorCommand | None = None
+    ) -> dict[str, object]:
+        """Deliver a single operation without following redirects or retrying writes.
+
+        :param path: Internal route.
+        :param command: Authenticated operation, absent on reads.
+        :returns: Parsed response.
+        :raises ProtocolError: The upstream service declined or did not answer.
+        """
+        try:
+            response = await send_message(self.client, self.peer, "management/" + path, command)
+            return dict(response.json())
+        except httpx.HTTPStatusError as error:
+            raise ProtocolError(
+                error.response.json()["code"], error.response.status_code
+            ) from error
+        except httpx.HTTPError as error:
+            raise ProtocolError("scheduler_unreachable", 503) from error
+
+    def save_preview(self, user: DeskIdentity, body: bytes) -> dict[str, object]:
+        """Persist a private preview without reserving a task or a Worker.
+
+        :param user: Authenticated creator.
+        :param body: Resolved command fields.
+        :returns: Opaque snapshot ID and normalized constraints.
+        :raises ProtocolError: Temporary execution is forbidden.
+        :raises ValueError: A field violates the Seed or Worker contract.
+        """
+        user.require_access("temporary")
+        task = TemporaryTask.model_validate_json(body, strict=True, extra="forbid")
+        spec = task.freeze_task("preview")
+        identity = uuid4().hex
+        with self.db:
+            self.db.execute(
+                "INSERT INTO previews VALUES(?,?,?)",
+                (identity, user.principal, task.model_dump_json()),
+            )
+            self.store.write_event(user.principal, "preview", "created", context=identity)
+        return dict(
+            preview_id=identity,
+            as_of_date=task.as_of_date,
+            definition=replace(spec, env=tuple((key, "[hidden]") for key, _ in spec.env)),
+            reserved=False,
+        )
+
+    def read_preview(self, user: DeskIdentity, identity: str) -> TemporaryTask:
+        """Allow only the original caller to confirm a frozen snapshot.
+
+        :param user: Current identity.
+        :param identity: Opaque preview ID.
+        :returns: Unchanged definition.
+        :raises ProtocolError: The snapshot is unavailable to this caller.
+        """
+        row = self.db.execute(
+            "SELECT payload FROM previews WHERE id=? AND owner=?", (identity, user.principal)
+        ).fetchone()
+        if not row:
+            raise ProtocolError("preview_unavailable", 403)
+        return TemporaryTask.model_validate_json(row[0])
+
+    async def lookup_request(self, cmd: OperatorCommand) -> dict[str, object]:
+        """Query the original database without resending the action.
+
+        :param cmd: Stored delivery envelope.
+        :returns: Original decision and current execution facts or a reconfirmation prompt.
+        :raises ProtocolError: Runtime unavailable or replaced.
+        """
+        result = await self.call_scheduler(
+            f"receipts/{cmd.request_id}?principal={cmd.principal}&source={cmd.source}"
+        )
+        receipt = cast(dict[str, object] | None, result["receipt"])
+        if isinstance(receipt, dict):
+            self.store.save_decision(cmd, receipt)
+            execution = cast(dict[str, object] | None, result["execution"])
+            if receipt.get("status") == "stopping" and execution and execution["finished_at"]:
+                self.store.record_stop(cmd, execution)
+            return {**receipt, "execution": execution}
+        return dict(request_id=cmd.request_id, status="confirmation_required")
+
+    async def submit_action(
+        self, user: DeskIdentity, item: ActionInput | PreviewConfirmation, header: str
+    ) -> dict[str, object]:
+        """Authorize each attempt, serialize first registration and fence later resends.
+
+        :param user: Verified caller.
+        :param item: Public action or confirmation.
+        :param header: Credential rechecked immediately before delivery.
+        :returns: Original decision, pending lookup or reconfirmation prompt.
+        :raises ProtocolError: Permission, idempotency or Scheduler conflict.
+        :raises sqlite3.Error: No mutation is sent if intent storage failed.
+        """
+        control = None
+        task = None
+        right = "temporary"
+        if isinstance(item, ActionInput):
+            right = RIGHTS.get(item.action, "operate")
+            control = DeskControl(
+                key=item.key,
+                action=item.action,
+                expected_version=item.expected_version,
+                reason=item.reason,
+            )
+        user.require_access(right)
+        if isinstance(item, PreviewConfirmation):
+            task = self.read_preview(user, item.preview_id)
+        body = item.model_dump_json(exclude={"reconfirm"})
+        actor = user.principal
+        admin = "admin" in user.rights
+        if control and not admin:
+            params = urlencode(
+                dict(
+                    task_instance_id=control.key.task_instance_id, as_of_date=control.key.as_of_date
+                )
+            )
+            snapshot = await self.call_scheduler("identity?" + params)
+            if snapshot["owner"] not in (None, actor):
+                raise ProtocolError("temporary_owner_required", 403)
+        else:
+            snapshot = await self.call_scheduler("identity")
+        source = str(snapshot["source"])
+        cmd = OperatorCommand(
+            source=source,
+            principal=actor,
+            admin=admin,
+            request_id=item.request_id,
+            control=control,
+            temporary=task,
+            identity=uuid4().hex if task else "",
+        )
+        self.store.check_identity(header).require_access(right)
+        with self.db:
+            fresh = self.db.execute(
+                "INSERT OR IGNORE INTO requests VALUES(?,?,?,?,NULL)",
+                (actor, item.request_id, body, cmd.model_dump_json()),
+            ).rowcount
+            if fresh:
+                self.store.record_action(
+                    cmd,
+                    "submitted",
+                    context=item.preview_id if isinstance(item, PreviewConfirmation) else "",
+                )
+        if not fresh:
+            saved = self.db.execute(
+                "SELECT * FROM requests WHERE actor=? AND id=?", (actor, item.request_id)
+            ).fetchone()
+            if saved["body"] != body:
+                raise ProtocolError("operation_conflict")
+            cmd = OperatorCommand.model_validate_json(saved["command"]).model_copy(
+                update={"admin": admin}
+            )
+            if cmd.source != source:
+                raise ProtocolError("runtime_changed")
+            if saved["receipt"]:
+                return dict(json.loads(saved["receipt"]))
+            decision = await self.lookup_request(cmd)
+            if not item.reconfirm or decision["status"] != "confirmation_required":
+                return decision
+            current = self.store.check_identity(header)
+            current.require_access(right)
+            with self.db:
+                self.store.record_action(cmd, "reconfirmed")
+        try:
+            result = await self.call_scheduler("commands", cmd)
+        except ProtocolError as error:
+            if error.status < 500:
+                with self.db:
+                    self.db.execute(
+                        "UPDATE requests SET receipt=? WHERE actor=? AND id=? AND receipt IS NULL",
+                        (
+                            json.dumps(
+                                dict(
+                                    status="rejected", reason=error.code, request_id=cmd.request_id
+                                )
+                            ),
+                            actor,
+                            item.request_id,
+                        ),
+                    )
+                raise
+            with self.db:
+                self.store.record_action(cmd, "pending_lookup", context=error.code)
+            return dict(request_id=cmd.request_id, status="pending_lookup")
+        self.store.save_decision(cmd, result)
+        return result
+
+    async def run_cycle(self) -> None:
+        """Poll uncertain receipts without sending any delayed user command.
+
+        :returns: None. Unreachable runtimes remain pending for later lookup.
+        """
+        if time.monotonic() < self.next_check:
+            return
+        self.next_check = time.monotonic() + 5
+        rows = self.db.execute(
+            "SELECT command FROM requests LEFT JOIN stop_watch USING(actor,id) WHERE receipt IS NULL OR stop_watch.actor IS NOT NULL"
+        ).fetchall()
+        for row in rows:
+            try:
+                await self.lookup_request(OperatorCommand.model_validate_json(row[0]))
+            except ProtocolError:
+                continue

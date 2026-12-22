@@ -35,6 +35,11 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
     if task is None:
         rejected.append(f"Cannot {action} {event.key}. The task has not been registered.")
         return
+    if event.expected_version is not None and event.expected_version != task.task_instance_version:
+        rejected.append(
+            f"Refresh {event.key}. Requested version {event.expected_version}, current version {task.task_instance_version}."
+        )
+        return
     if action in (ControlAction.PAUSE, ControlAction.RESUME):
         apply_hold(runtime, task, action)
         return

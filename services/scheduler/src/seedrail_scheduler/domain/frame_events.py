@@ -59,6 +59,7 @@ class SchedulerFrame:
     :param receipts: Decisions for imported definitions in submission order.
     :param stop_requests: Dispatched executions awaiting confirmation from their workers.
     :param notifications: Execution and instance events in creation order.
+    :param control_errors: One result per control, empty for accepted actions.
     :param next_at: Next scheduled event time, if any.
     """
 
@@ -76,5 +77,6 @@ class SchedulerFrame:
     occupied: dict[str, int] = field(default_factory=dict[str, int])
     receipts: list[ImportReceipt] = field(default_factory=list[ImportReceipt])
     stop_requests: list[int] = field(default_factory=list[int])
+    control_errors: list[str] = field(default_factory=list[str])
     next_at: datetime | None = None
     notifications: list[StatusEvent] = field(default_factory=list[StatusEvent])
