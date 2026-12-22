@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1224" role="img" aria-labelledby="task-state-transitions-title task-state-transitions-desc">
+<title id="task-state-transitions-title">SeedRail · 任务状态转移图</title><desc id="task-state-transitions-desc">从首次 Seed 到各终态，按连线追踪时间、依赖、派发、人工操作、超时、重试及版本切换，边框上的圆点代表框内符合条件的任意状态。</desc>
+<defs><style>.sr{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-size:17px;fill:#273343}.sr .head{font-size:30px;font-weight:700}.sr .key{font-size:21px;font-weight:700}.sr .sub{fill:#475e65;font-size:16px}.sr .cap{font-size:17px;font-weight:700}.sr .edge{font-size:16px;font-weight:600}</style>
+<marker id="rail-go0" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#435d67"/></marker>
+<marker id="rail-go1" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#00533e"/></marker>
+<marker id="rail-go2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#775928"/></marker>
+<marker id="rail-go3" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#436994"/></marker>
+</defs><g class="sr">
+<rect x="0" y="0" width="1760" height="1224" rx="0" fill="#fff" stroke="none" stroke-width="1.6"/>
+<rect x="0" y="0" width="1760" height="8" rx="0" fill="#00533e" stroke="none" stroke-width="1.6"/>
+<text class="head" x="48" y="59" text-anchor="start" style="fill:#00533e">SeedRail   /   任务状态转移图</text>
+<text class="cap" x="1712" y="55" text-anchor="end">13 个状态　·　7 项人工操作　·　每个逻辑任务同时最多一次活动执行</text>
+<text class="sub" x="48" y="100" text-anchor="start">从 Seed 开始沿箭头阅读。边框上的实心圆是共用出口，适用于框内全部符合标注条件的状态。菱形只做判断。</text>
+<rect x="112" y="200" width="1512" height="532" rx="12" fill="white" stroke="#90aaa0" stroke-width="2"/>
+<rect x="112" y="892" width="1512" height="176" rx="12" fill="white" stroke="#90aaa0" stroke-width="2"/>
+<text class="cap" x="136" y="233" text-anchor="start" style="fill:#00533e">活动执行</text>
+<text class="cap" x="136" y="925" text-anchor="start" style="fill:#00533e">终态</text>
+<text class="sub" x="716" y="925" text-anchor="middle">换版停止不重试</text>
+<g><title>Seed 或新版本激活，创建首次执行</title><path d="M152 288 L276 288 Q284 288 284 296 L284 332" fill="none" stroke="#fff" stroke-width="8"/><path d="M152 288 L276 288 Q284 288 284 296 L284 332" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>模板 initial_state 为 Paused</title><path d="M152 288 L152 576 Q152 584 160 584 L420 584" fill="none" stroke="#fff" stroke-width="8"/><path d="M152 288 L152 576 Q152 584 160 584 L420 584" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>未到 not_before</title><path d="M372 372 L476 372" fill="none" stroke="#fff" stroke-width="8"/><path d="M372 372 L476 372" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>初次求值已到启动时间，直接判断依赖</title><path d="M324 332 L324 304 Q324 296 332 296 L828 296 Q836 296 836 304 L836 328" fill="none" stroke="#fff" stroke-width="8"/><path d="M324 332 L324 304 Q324 296 332 296 L828 296 Q836 296 836 304 L836 328" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>到达 not_before 或 retry_at</title><path d="M652 372 L772 372" fill="none" stroke="#fff" stroke-width="8"/><path d="M652 372 L772 372" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>依赖满足或没有依赖</title><path d="M900 372 L1032 372" fill="none" stroke="#fff" stroke-width="8"/><path d="M900 372 L1032 372" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>依赖尚未满足或已不可能满足，记录原因</title><path d="M836 416 L836 544" fill="none" stroke="#fff" stroke-width="8"/><path d="M836 416 L836 544" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>上游变化，重新判定</title><path d="M904 544 L904 440 Q904 432 896 432 L880 432 Q872 432 872 424 L872 392" fill="none" stroke="#fff" stroke-width="8"/><path d="M904 544 L904 440 Q904 432 896 432 L880 432 Q872 432 872 424 L872 392" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>普通 Ready 在派发前失去放行条件</title><path d="M1080 412 L1080 576 Q1080 584 1072 584 L946 584" fill="none" stroke="#fff" stroke-width="8"/><path d="M1080 412 L1080 576 Q1080 584 1072 584 L946 584" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>匹配容量和标签后派发，收到 ExecutionStarted 才切换状态</title><path d="M1224 372 L1388 372" fill="none" stroke="#fff" stroke-width="8"/><path d="M1224 372 L1388 372" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>Pause · Initialized</title><path d="M284 412 L284 484 Q284 492 292 492 L448 492 Q456 492 456 500 L456 544" fill="none" stroke="#fff" stroke-width="8"/><path d="M284 412 L284 484 Q284 492 292 492 L448 492 Q456 492 456 500 L456 544" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Pause · WaitTime</title><path d="M520 412 L520 544" fill="none" stroke="#fff" stroke-width="8"/><path d="M520 412 L520 544" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Resume · 保留 not_before 和 retry_at，原窗口过期则 Overdue</title><path d="M584 544 L584 412" fill="none" stroke="#fff" stroke-width="8"/><path d="M584 544 L584 412" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Pause · WaitDependency</title><path d="M726 584 L612 584" fill="none" stroke="#fff" stroke-width="8"/><path d="M726 584 L612 584" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Mark as Ready · WaitTime 或自动重试等待，保持执行 ID</title><path d="M624 412 L624 508 Q624 516 632 516 L1152 516 Q1160 516 1160 508 L1160 412" fill="none" stroke="#fff" stroke-width="8"/><path d="M624 412 L624 508 Q624 516 632 516 L1152 516 Q1160 516 1160 508 L1160 412" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Mark as Ready · Paused，跳过时间及依赖检查</title><path d="M540 624 L540 656 Q540 664 548 664 L1152 664 Q1160 664 1160 656 L1160 516" fill="none" stroke="#fff" stroke-width="8"/><path d="M540 624 L540 656 Q540 664 548 664 L1152 664 Q1160 664 1160 656 L1160 516" fill="none" stroke="#00533e" stroke-width="2.5" /></g>
+<g><title>Mark as Ready · WaitDependency，接入就绪路径</title><path d="M836 624 L836 664" fill="none" stroke="#fff" stroke-width="8"/><path d="M836 624 L836 664" fill="none" stroke="#00533e" stroke-width="2.5" /></g>
+<g><title>Cancel · 所有活动状态，派发后须先确认已停止</title><path d="M216 732 L216 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M216 732 L216 960" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Skip · 任意未派发的活动执行，包括 Paused</title><path d="M416 732 L416 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M416 732 L416 960" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Initialized、WaitTime、WaitDependency、普通 Ready 超过 deadline，已派发需 DispatchExpired</title><path d="M616 732 L616 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M616 732 L616 960" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>新版本覆盖未派发且未暂停的执行</title><path d="M816 732 L816 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M816 732 L816 960" fill="none" stroke="#775928" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#rail-go2)"/></g>
+<g><title>换版覆盖 Paused 或已派发执行，派发后等待停止确认</title><path d="M1216 732 L1216 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M1216 732 L1216 960" fill="none" stroke="#775928" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#rail-go2)"/></g>
+<g><title>时限内退出，期待退出码为空或匹配</title><path d="M1416 412 L1416 704 Q1416 712 1408 712 L1024 712 Q1016 712 1016 720 L1016 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M1416 412 L1416 704 Q1416 712 1408 712 L1024 712 Q1016 712 1016 720 L1016 960" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>异常回报或运行超时，恰好超时同时收到正常退出按退出判断</title><path d="M1448 412 L1448 744 Q1448 752 1440 752 L1324 752 Q1316 752 1316 760 L1316 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M1448 412 L1448 744 Q1448 752 1440 752 L1324 752 Q1316 752 1316 760 L1316 960" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>已派发，启动失败</title><path d="M1200 412 L1200 604 Q1200 612 1208 612 L1256 612 Q1264 612 1264 620 L1264 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M1200 412 L1200 604 Q1200 612 1208 612 L1256 612 Q1264 612 1264 620 L1264 960" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>时限内正常退出，期待列表非空且不匹配</title><path d="M1516 412 L1516 960" fill="none" stroke="#fff" stroke-width="8"/><path d="M1516 412 L1516 960" fill="none" stroke="#435d67" stroke-width="2.5" marker-end="url(#rail-go0)"/></g>
+<g><title>Abolish · 撤销全部版本此前成功，保留执行历史</title><path d="M968 1000 L904 1000" fill="none" stroke="#fff" stroke-width="8"/><path d="M968 1000 L904 1000" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>Force Rerun · 任意终态，新建执行并重置重试额度，绕过时间与依赖</title><path d="M1624 984 L1692 984 Q1700 984 1700 976 L1700 160 Q1700 152 1692 152 L1136 152 Q1128 152 1128 160 L1128 332" fill="none" stroke="#fff" stroke-width="8"/><path d="M1624 984 L1692 984 Q1700 984 1700 976 L1700 160 Q1700 152 1692 152 L1136 152 Q1128 152 1128 160 L1128 332" fill="none" stroke="#00533e" stroke-width="2.5" marker-end="url(#rail-go1)"/></g>
+<g><title>定义改变，整批旧执行结束后统一激活下一版，按初态创建首次执行</title><path d="M112 1000 L40 1000 Q32 1000 32 992 L32 296 Q32 288 40 288 L152 288" fill="none" stroke="#fff" stroke-width="8"/><path d="M112 1000 L40 1000 Q32 1000 32 992 L32 296 Q32 288 40 288 L152 288" fill="none" stroke="#775928" stroke-width="2.5" stroke-dasharray="8 5" /></g>
+<g><title>Failure 或 Error 还有自动重试额度且不在换版中，创建新执行，重新检查时间及依赖</title><path d="M1516 1040 L1516 1104 Q1516 1112 1508 1112 L80 1112 Q72 1112 72 1104 L72 256 Q72 248 80 248 L556 248 Q564 248 564 256 L564 332" fill="none" stroke="#fff" stroke-width="8"/><path d="M1516 1040 L1516 1104 Q1516 1112 1508 1112 L80 1112 Q72 1112 72 1104 L72 256 Q72 248 80 248 L556 248 Q564 248 564 256 L564 332" fill="none" stroke="#436994" stroke-width="2.5" stroke-dasharray="8 5" marker-end="url(#rail-go3)"/></g>
+<g><title>Error 可自动重试</title><path d="M1280 1040 L1280 1112" fill="none" stroke="#fff" stroke-width="8"/><path d="M1280 1040 L1280 1112" fill="none" stroke="#436994" stroke-width="2.5" stroke-dasharray="8 5" /></g>
+<circle cx="216" cy="732" r="5" fill="#00533e"/>
+<circle cx="416" cy="732" r="5" fill="#00533e"/>
+<circle cx="616" cy="732" r="5" fill="#435d67"/>
+<circle cx="816" cy="732" r="5" fill="#775928"/>
+<circle cx="1216" cy="732" r="5" fill="#775928"/>
+<circle cx="1624" cy="984" r="5" fill="#00533e"/>
+<circle cx="112" cy="1000" r="5" fill="#775928"/>
+<circle cx="1280" cy="1112" r="5" fill="#436994"/>
+<circle cx="836" cy="664" r="5" fill="#00533e"/>
+<circle cx="1160" cy="516" r="5" fill="#00533e"/>
+<circle cx="152" cy="288" r="9" fill="#435d67"/>
+<text class="cap" x="178" y="319" text-anchor="start">Seed</text>
+<g><rect x="183" y="253" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="220" y="272" text-anchor="middle" style="fill:#435d67">默认初态</text></g>
+<g><rect x="215.5" y="549" width="137" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="284" y="568" text-anchor="middle" style="fill:#435d67">初态指定 Paused</text></g>
+<g><rect x="387" y="337" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="424" y="356" text-anchor="middle" style="fill:#435d67">时间未到</text></g>
+<g><rect x="619" y="261" width="154" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="696" y="280" text-anchor="middle" style="fill:#435d67">已到时间，检查依赖</text></g>
+<g><rect x="675" y="337" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="712" y="356" text-anchor="middle" style="fill:#435d67">到时检查</text></g>
+<g><rect x="913" y="337" width="106" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="966" y="356" text-anchor="middle" style="fill:#435d67">满足或无依赖</text></g>
+<g><rect x="742" y="434" width="58" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="771" y="453" text-anchor="middle" style="fill:#435d67">未满足</text></g>
+<g><rect x="927" y="448" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="964" y="467" text-anchor="middle" style="fill:#435d67">上游变化</text></g>
+<g><rect x="965" y="549" width="90" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1010" y="568" text-anchor="middle" style="fill:#435d67">派发前失效</text></g>
+<g><rect x="1245" y="337" width="122" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1306" y="356" text-anchor="middle" style="fill:#435d67">派发后确认启动</text></g>
+<g><rect x="334.5" y="457" width="55" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="362" y="476" text-anchor="middle" style="fill:#00533e">Pause</text></g>
+<g><rect x="450.5" y="435" width="55" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="478" y="454" text-anchor="middle" style="fill:#00533e">Pause</text></g>
+<g><rect x="634" y="444" width="64" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="666" y="463" text-anchor="middle" style="fill:#00533e">Resume</text></g>
+<g><rect x="640.5" y="549" width="55" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="668" y="568" text-anchor="middle" style="fill:#00533e">Pause</text></g>
+<g><rect x="655.5" y="481" width="127" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="719" y="500" text-anchor="middle" style="fill:#00533e">Mark as Ready</text></g>
+<g><rect x="948.5" y="629" width="127" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1012" y="648" text-anchor="middle" style="fill:#00533e">Mark as Ready</text></g>
+<g><rect x="238" y="782" width="64" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="270" y="801" text-anchor="middle" style="fill:#00533e">Cancel</text></g>
+<g><rect x="245" y="810" width="122" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="306" y="829" text-anchor="middle" style="fill:#00533e">派发后确认停止</text></g>
+<g><rect x="444" y="782" width="46" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="467" y="801" text-anchor="middle" style="fill:#00533e">Skip</text></g>
+<g><rect x="435" y="810" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="472" y="829" text-anchor="middle" style="fill:#00533e">仅未派发</text></g>
+<g><rect x="640.5" y="782" width="123" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="702" y="801" text-anchor="middle" style="fill:#435d67">超过 deadline</text></g>
+<g><rect x="631" y="810" width="154" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="708" y="829" text-anchor="middle" style="fill:#435d67">已派发须确认未启动</text></g>
+<g><rect x="844" y="782" width="124" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="906" y="801" text-anchor="middle" style="fill:#775928">换版 · 未派发</text></g>
+<g><rect x="840.5" y="810" width="105" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="893" y="829" text-anchor="middle" style="fill:#775928">排除 Paused</text></g>
+<g><rect x="1074" y="782" width="124" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1136" y="801" text-anchor="middle" style="fill:#775928">换版 · 已暂停</text></g>
+<g><rect x="1075" y="810" width="122" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1136" y="829" text-anchor="middle" style="fill:#775928">或派发后已停止</text></g>
+<g><rect x="1287" y="677" width="106" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1340" y="696" text-anchor="middle" style="fill:#435d67">符合退出策略</text></g>
+<g><rect x="1355" y="762" width="122" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1416" y="781" text-anchor="middle" style="fill:#435d67">运行异常或超时</text></g>
+<g><rect x="1279" y="577" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1316" y="596" text-anchor="middle" style="fill:#435d67">启动失败</text></g>
+<g><rect x="1531" y="604" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1568" y="623" text-anchor="middle" style="fill:#435d67">及时退出</text></g>
+<g><rect x="1536" y="632" width="74" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1573" y="651" text-anchor="middle" style="fill:#435d67">码不匹配</text></g>
+<g><rect x="905" y="965" width="62" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="936" y="984" text-anchor="middle" style="fill:#00533e">Abolish</text></g>
+<g><rect x="1244.5" y="117" width="303" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1396" y="136" text-anchor="middle" style="fill:#00533e">Force Rerun · 新执行，重置重试额度</text></g>
+<g><rect x="528" y="1077" width="476" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="766" y="1096" text-anchor="middle" style="fill:#436994">自动重试 · 还有次数且未换版，新建执行，重新检查时间和依赖</text></g>
+<g><rect x="289.5" y="213" width="155" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="367" y="232" text-anchor="middle" style="fill:#436994">重试进入 WaitTime</text></g>
+<g><rect x="133" y="690" width="320" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="293" y="709" text-anchor="middle" style="fill:#775928">换版不重试，整批停止后从 Seed 激活新版</text></g>
+<g><rect x="535" y="690" width="330" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="700" y="709" text-anchor="middle" style="fill:#435d67">仅普通任务在未启动、未暂停时检查截止时间</text></g>
+<g><rect x="1265.5" y="265" width="227" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1379" y="284" text-anchor="middle" style="fill:#00533e">Mark as Ready 保留执行 ID</text></g>
+<g><rect x="1262" y="292" width="234" height="26" rx="3" fill="white" stroke="none" stroke-width="1.6"/><text class="edge" x="1379" y="311" text-anchor="middle" style="fill:#00533e">两种人工放行均跳过时间与依赖</text></g>
+<g data-state="Initialized"><rect x="196" y="332" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="284" y="368" text-anchor="middle">Initialized</text><text class="sub" x="284" y="395" text-anchor="middle">已创建首次执行</text></g>
+<g data-state="WaitTime"><rect x="476" y="332" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="564" y="368" text-anchor="middle">WaitTime</text><text class="sub" x="564" y="395" text-anchor="middle">等窗口或重试时刻</text></g>
+<g data-state="WaitDependency"><rect x="726" y="544" width="220" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="836" y="580" text-anchor="middle">WaitDependency</text><text class="sub" x="836" y="607" text-anchor="middle">等待或 IMPOSSIBLE</text></g>
+<g data-state="Ready"><rect x="1032" y="332" width="192" height="80" rx="8" fill="#e2f3de" stroke="#00533e" stroke-width="2.6"/><text class="key" x="1128" y="368" text-anchor="middle" style="fill:#00533e">Ready</text><text class="sub" x="1128" y="395" text-anchor="middle">派发、接收仍为就绪</text></g>
+<g data-state="Running"><rect x="1388" y="332" width="184" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="1480" y="368" text-anchor="middle">Running</text><text class="sub" x="1480" y="395" text-anchor="middle">已确认启动</text></g>
+<g data-state="Paused"><rect x="420" y="544" width="192" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="516" y="580" text-anchor="middle">Paused</text><text class="sub" x="516" y="607" text-anchor="middle">暂停期间不过期</text></g>
+<g data-state="Cancelled"><rect x="128" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="216" y="996" text-anchor="middle">Cancelled</text><text class="sub" x="216" y="1023" text-anchor="middle">取消已确认</text></g>
+<g data-state="Skipped"><rect x="328" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="416" y="996" text-anchor="middle">Skipped</text><text class="sub" x="416" y="1023" text-anchor="middle">人工跳过</text></g>
+<g data-state="Overdue"><rect x="528" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="616" y="996" text-anchor="middle">Overdue</text><text class="sub" x="616" y="1023" text-anchor="middle">错过启动窗口</text></g>
+<g data-state="Abolished"><rect x="728" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="816" y="996" text-anchor="middle">Abolished</text><text class="sub" x="816" y="1023" text-anchor="middle">废弃或换版终止</text></g>
+<g data-state="Success"><rect x="968" y="960" width="176" height="80" rx="8" fill="#e2f3de" stroke="#00533e" stroke-width="2.6"/><text class="key" x="1056" y="996" text-anchor="middle" style="fill:#00533e">Success</text><text class="sub" x="1056" y="1023" text-anchor="middle">及时正常退出</text></g>
+<g data-state="Error"><rect x="1192" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="1280" y="996" text-anchor="middle">Error</text><text class="sub" x="1280" y="1023" text-anchor="middle">执行异常</text></g>
+<g data-state="Failure"><rect x="1428" y="960" width="176" height="80" rx="8" fill="#fff" stroke="#547078" stroke-width="1.8"/><text class="key" x="1516" y="996" text-anchor="middle">Failure</text><text class="sub" x="1516" y="1023" text-anchor="middle">退出码不匹配</text></g>
+<g><path d="M836 328L900 372L836 416L772 372Z" fill="#f4f8f4" stroke="#547078" stroke-width="1.8"/><text class="cap" x="836" y="378" text-anchor="middle">依赖</text></g>
+<path d="M68 1156h48" stroke="#435d67" stroke-width="3"  marker-end="url(#rail-go0)"/>
+<text class="cap" x="132" y="1162" text-anchor="start" style="fill:#435d67">调度与回报</text>
+<path d="M312 1156h48" stroke="#00533e" stroke-width="3"  marker-end="url(#rail-go1)"/>
+<text class="cap" x="376" y="1162" text-anchor="start" style="fill:#00533e">人工操作</text>
+<path d="M548 1156h48" stroke="#775928" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#rail-go2)"/>
+<text class="cap" x="612" y="1162" text-anchor="start" style="fill:#775928">版本切换</text>
+<path d="M780 1156h48" stroke="#436994" stroke-width="3" stroke-dasharray="8 5" marker-end="url(#rail-go3)"/>
+<text class="cap" x="844" y="1162" text-anchor="start" style="fill:#436994">自动重试</text>
+<text class="sub" x="1692" y="1162" text-anchor="end">及时退出时，期待码为空则任意码成功，否则须匹配。</text>
+<text class="sub" x="68" y="1200" text-anchor="start">实例优先级　活动执行 ＞ Success ＞ Abolished / Skipped / Cancelled ＞ Failure ＞ Error / Overdue。Abolish 废弃历次成功，保留已派发下游的证据。</text>
+</g></svg>

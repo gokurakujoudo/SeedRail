@@ -13,6 +13,11 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
+from seedrail_contracts.task_definitions import (
+    TaskDependency,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -21,11 +26,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
     WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
-    TaskDependency,
-    TaskSpec,
-    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -156,14 +156,24 @@ def test_skip_abolish_and_invalid_commands():
         TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE)),
         TaskSpec(ALERT, TaskDependency(VENDOR)),
     )
-    frame = send_events(
+    opening = send_events(
         scheduler,
         OPEN_TIME,
         LOCAL_WORKER,
         TaskControl(EXCHANGE, ControlAction.SKIP),
-        TaskControl(VENDOR, ControlAction.ABOLISH),
     )
-    assert list_dispatches(frame) == [SNAPSHOT]
+    assert set(list_dispatches(opening)) == {SNAPSHOT, VENDOR}
+    vendor = scheduler.tasks[VENDOR].active_id
+    frame = send_events(
+        scheduler,
+        OPEN_TIME,
+        TaskControl(VENDOR, ControlAction.ABOLISH),
+        ExecutionStarted(vendor),
+        ExecutionFinished(vendor, 2),
+    )
+    assert not frame.dispatches
+    assert scheduler.tasks[VENDOR].state == TaskState.ABOLISHED
+    assert scheduler.executions[vendor].state == TaskState.SUCCESS
     assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.IMPOSSIBLE
     assert scheduler.get_next_time() is None
     scheduler.post_events(
@@ -174,7 +184,9 @@ def test_skip_abolish_and_invalid_commands():
     )
     rerun = scheduler.step_frame()
     assert len(rerun.rejected) == 2
-    assert scheduler.tasks[SNAPSHOT].active_id == frame.dispatches[0].execution_id
+    assert scheduler.tasks[SNAPSHOT].active_id == next(
+        e.execution_id for e in opening.dispatches if e.key == SNAPSHOT
+    )
     assert list_dispatches(rerun) == [VENDOR]
     assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.WAITING
     attempt = rerun.dispatches[0]

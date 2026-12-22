@@ -1,0 +1,227 @@
+"""Serialize overlapping imports and switch the graph only after confirmed stops."""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
+from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
+from seedrail_scheduler.dependencies.instance_graph import collect_edges
+from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
+from seedrail_scheduler.domain.frame_events import StateChange
+
+from .execution_lifecycle import ExecutionLifecycle
+from .worker_feedback import record_feedback
+
+
+@dataclass
+class VersionRequest:
+    """Keep one submission intact while the previous definitions drain.
+
+    :param specs: All submitted tasks, including unchanged keys.
+    :param source: Original file, absent for direct event batches.
+    :param changes: Revisions reserved after graph validation.
+    :param reported: Whether the host has already received a queue notice.
+    """
+
+    specs: tuple[TaskSpec, ...]
+    source: SeedBatch | None
+    changes: dict[InstanceKey, TaskSpec] = field(default_factory=dict[InstanceKey, TaskSpec])
+    reported: bool = False
+
+    def get_keys(self) -> set[InstanceKey]:
+        """List all keys whose comparison must be serialized.
+
+        :returns: Unique keys in this submission.
+        """
+        return {spec.key for spec in self.specs}
+
+    def make_receipt(
+        self, key: InstanceKey, status: ImportStatus, version: int | None = None, reason: str = ""
+    ) -> ImportReceipt:
+        """Attach the original trace label to a registration decision.
+
+        :param key: Task addressed by the receipt.
+        :param status: Interim or final outcome.
+        :param version: Assigned or reserved version.
+        :param reason: Explanation for a delay or rejection.
+        :returns: Immutable receipt for the frame.
+        """
+        return ImportReceipt(
+            self.source.seed_id if self.source else "direct", key, status, version, reason
+        )
+
+
+class VersionScheduler(ExecutionLifecycle):
+    """Coordinate stop requests with the scheduler's single writer."""
+
+    def __init__(self) -> None:
+        """Start with no reserved keys or deferred submissions.
+
+        :returns: None.
+        """
+        super().__init__()
+        self.versions = self.graph.versions
+        self._waiting: list[VersionRequest] = []
+        self._pending: list[VersionRequest] = []
+
+    def import_seed(self, path: Path, at: datetime) -> ImportReceipt | None:
+        """Read a file once and submit it for processing at the specified instant.
+
+        :param path: Explicitly selected local JSON document.
+        :param at: Offset-aware scheduler delivery time.
+        :returns: Immediate rejection for unreadable input, otherwise None.
+            Read the processing frame's receipts for actual registration.
+        :raises ValueError: Delivery time is naive or earlier than the current clock.
+        """
+        try:
+            batch = read_batch(path)
+        except ValueError as exc:
+            return ImportReceipt(str(path), None, ImportStatus.REJECTED, reason=str(exc))
+        self.post_events(at, batch)
+        return None
+
+    def process_requests(self) -> None:
+        """Admit independent submissions and preserve order on overlapping keys.
+
+        :returns: None. Each delay is reported once, followed by a final receipt.
+        """
+        blocked = set(self.switching)
+        queue, self._waiting = self._waiting, []
+        for request in queue:
+            keys = request.get_keys()
+            if keys & blocked or self._check_interference(request):
+                blocked.update(keys)
+                self._waiting.append(request)
+                if not request.reported:
+                    request.reported = True
+                    for key in sorted(keys):
+                        self.current_frame.receipts.append(
+                            request.make_receipt(
+                                key,
+                                ImportStatus.QUEUED,
+                                reason="An earlier version change must finish first.",
+                            )
+                        )
+                continue
+            try:
+                request.changes = self.graph.plan_changes(request.specs)
+            except ValueError as exc:
+                self.current_frame.rejected.append(str(exc))
+                for key in sorted(keys):
+                    self.current_frame.receipts.append(
+                        request.make_receipt(key, ImportStatus.REJECTED, reason=str(exc))
+                    )
+                continue
+            self._reserve_changes(request)
+            blocked.update(self.switching)
+
+    def _check_interference(self, request: VersionRequest) -> bool:
+        """Delay a submission that could close a cycle with an uncommitted graph.
+
+        Follow both current and reserved edges. A new path back to its source
+        through a reservation must wait until the actual graph is known.
+
+        :param request: Submission with no direct write conflict.
+        :returns: Whether any proposed edge could create a mixed-version cycle.
+        """
+        if not self._pending:
+            return False
+        edges = self.graph.upstream | collect_edges({spec.key: spec for spec in request.specs})
+        for pending in self._pending:
+            for key, parents in collect_edges(pending.changes).items():
+                edges[key] = edges.get(key, frozenset()) | parents
+        for origin in request.get_keys():
+            stack = [(origin, False)]
+            visited: set[tuple[InstanceKey, bool]] = set()
+            while stack:
+                key, reserved = stack.pop()
+                if key == origin and reserved:
+                    return True
+                if (key, reserved) not in visited:
+                    visited.add((key, reserved))
+                    stack.extend(
+                        (target, reserved or key in self.switching) for target in edges.get(key, ())
+                    )
+        return False
+
+    def _reserve_changes(self, request: VersionRequest) -> None:
+        """Freeze definitions and close only work that needs no worker acknowledgement.
+
+        :param request: Validated definitions and their source.
+        :returns: None. A dispatched attempt retains its slot until confirmed stopped.
+        """
+        for key in sorted(request.get_keys() - request.changes.keys()):
+            self.current_frame.receipts.append(
+                request.make_receipt(
+                    key, ImportStatus.UNCHANGED, self.tasks[key].task_instance_version
+                )
+            )
+        if not request.changes:
+            return
+        self.switching = self.switching.union(request.changes)
+        for key in request.changes:
+            self._dirty.update(self.graph.downstream.get(key, ()))
+            task = self.tasks.get(key)
+            if task and task.active_id is not None:
+                eid = task.active_id
+                if self.executions[eid].dispatched_at is None:
+                    record_feedback(self, ExecutionSuperseded(eid))
+                else:
+                    self.current_frame.stop_requests.append(eid)
+        if self._needs_confirmation(request):
+            self._pending.append(request)
+            for key in request.changes:
+                self.current_frame.receipts.append(
+                    request.make_receipt(
+                        key,
+                        ImportStatus.WAITING,
+                        len(self.versions.get(key, ())),
+                        "Waiting for all displaced workers to stop.",
+                    )
+                )
+        else:
+            self._activate_request(request)
+
+    def _needs_confirmation(self, request: VersionRequest) -> bool:
+        """Check worker ownership across the entire batch.
+
+        :param request: Frozen replacement definitions.
+        :returns: True while a displaced execution still owns a reservation.
+        """
+        return any(
+            key in self.tasks and self.tasks[key].active_id is not None for key in request.changes
+        )
+
+    def complete_requests(self) -> None:
+        """Commit fully drained batches and retry any deferred comparisons.
+
+        :returns: None. No version becomes visible halfway through a batch.
+        """
+        for request in self._pending.copy():
+            if not self._needs_confirmation(request):
+                self._pending.remove(request)
+                self._activate_request(request)
+        self.process_requests()
+
+    def _activate_request(self, request: VersionRequest) -> None:
+        """Replace all edges, create first attempts and wake undispatched children.
+
+        :param request: Accepted definitions with no outstanding reservations.
+        :returns: None. The scheduler assigns attempt IDs in logical key order.
+        """
+        self.graph.activate_changes(request.changes, request.source)
+        self.switching = self.switching.difference(request.changes)
+        for key in request.changes:
+            task = self.tasks[key]
+            version = task.task_instance_version
+            if version:
+                previous = self.versions[key][-2]
+                self.current_frame.changes.append(
+                    StateChange(key, previous.state, task.state, f"Activated version {version}.")
+                )
+            self.queue_execution(task)
+            self.activate_task(task)
+            self._dirty.update(self.graph.downstream.get(key, ()))
+            status = ImportStatus.REPLACED if version else ImportStatus.ADDED
+            self.current_frame.receipts.append(request.make_receipt(key, status, version))

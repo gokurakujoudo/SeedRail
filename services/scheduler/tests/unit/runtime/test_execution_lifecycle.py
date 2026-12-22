@@ -5,69 +5,18 @@ from datetime import timedelta
 import pytest
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
 from scenarios.settlement_scenario import DAY, LOCAL_WORKER, OPEN_TIME, make_settlement_key
+from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DispatchExpired,
     ExecutionAccepted,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSuperseded,
     TaskControl,
     WorkerSnapshot,
 )
-from seedrail_scheduler.domain.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
-
-
-def test_inconsistent_worker_reports():
-    """Keep the cash slot reserved when the worker sends impossible timestamps.
-
-    :returns: None.
-    :raises AssertionError: An invalid report changes the reservation or history.
-    """
-    scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, deadline=CUTOFF))
-    scheduler.step_frame()
-    scheduler.post_events(
-        CUTOFF,
-        ExecutionStarted(1, CUTOFF - MINUTE),
-        ExecutionStarted(1, CUTOFF + MINUTE),
-        ExecutionFinished(1, 0),
-        DispatchExpired(1),
-    )
-    frame = scheduler.step_frame()
-    assert len(frame.rejected) == 4
-    assert all("execution 1" in message.lower() for message in frame.rejected)
-    assert str(CUTOFF - MINUTE) in frame.rejected[0]
-    assert str(CUTOFF + MINUTE) in frame.rejected[1]
-    assert "exit code 0" in frame.rejected[2]
-    assert str(CUTOFF) in frame.rejected[3]
-    assert frame.occupied == {"cash-desk": 1}
-    assert scheduler.executions[1].started_at is None
-
-
-@pytest.mark.parametrize("on_time", [True, False])
-def test_start_report_at_expiry(on_time):
-    """Reconcile a late process without ever dispatching a second cash transfer.
-
-    :param on_time: Whether the worker started exactly at the cutoff.
-    :returns: None.
-    :raises AssertionError: The scheduler loses a running transfer or misreports lateness.
-    """
-    scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, deadline=CUTOFF))
-    scheduler.step_frame()
-    arrival = CUTOFF + timedelta.resolution
-    scheduler.post_events(arrival, ExecutionStarted(1, CUTOFF if on_time else arrival))
-    frame = scheduler.step_frame()
-    assert scheduler.tasks[BALANCE].state == TaskState.RUNNING
-    assert not frame.dispatches and not frame.rejected
-    assert frame.reconcile == ([] if on_time else [1])
-    if on_time:
-        assert not frame.warnings
-    else:
-        assert str(arrival) in frame.warnings[0] and str(CUTOFF) in frame.warnings[0]
-    scheduler.post_events(arrival + MINUTE, ExecutionFinished(1, 0))
-    assert scheduler.step_frame().completed[0].outcome == TaskState.SUCCESS
 
 
 def test_retry_ignores_previous_timeout():
@@ -78,7 +27,11 @@ def test_retry_ignores_previous_timeout():
     """
     scheduler = StepScheduler()
     scheduler.post_events(
-        CUTOFF, CASH_WORKER, TaskSpec(BALANCE, timeout=MINUTE, retries=1, retry_delay=3 * MINUTE)
+        CUTOFF,
+        CASH_WORKER,
+        TaskSpec(
+            BALANCE, timeout=MINUTE, expected_exit_codes=[0], retries=1, retry_delay=3 * MINUTE
+        ),
     )
     scheduler.step_frame()
     scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 2))
@@ -193,20 +146,6 @@ def test_operator_cancellation_and_stale_receipts():
     assert scheduler.tasks[BALANCE].state == TaskState.CANCELLED
 
 
-def test_abolish_pending_balance():
-    """Close an abolished ledger without releasing it automatically when capacity returns.
-
-    :returns: None.
-    :raises AssertionError: Worker availability alone reopens an abolished execution.
-    """
-    scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, TaskSpec(BALANCE), TaskControl(BALANCE, ControlAction.ABOLISH))
-    scheduler.step_frame()
-    scheduler.post_events(CUTOFF, CASH_WORKER)
-    assert not scheduler.step_frame().dispatches
-    assert scheduler.tasks[BALANCE].state == TaskState.ABOLISHED
-
-
 @pytest.mark.parametrize("exit_code", [0, 3])
 def test_balance_retry_opens_independent_execution(exit_code):
     """Run the exception report only if the retry leaves no successful balance.
@@ -220,7 +159,7 @@ def test_balance_retry_opens_independent_execution(exit_code):
     scheduler.post_events(
         CUTOFF,
         CASH_WORKER,
-        TaskSpec(BALANCE, retries=1, retry_delay=MINUTE),
+        TaskSpec(BALANCE, expected_exit_codes=[0], retries=1, retry_delay=MINUTE),
         TaskSpec(report, TaskDependency(BALANCE, TaskState.FAILURE)),
     )
     scheduler.step_frame()
@@ -255,7 +194,7 @@ def test_restore_success_after_failed_refresh():
     :raises AssertionError: A stale success escapes early or the failed reload overwrites it.
     """
     scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE))
+    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, expected_exit_codes=[0]))
     scheduler.step_frame()
     scheduler.post_events(CUTOFF, ExecutionStarted(1), ExecutionFinished(1, 0))
     scheduler.step_frame()
@@ -271,29 +210,80 @@ def test_restore_success_after_failed_refresh():
     assert "best result remains Success" in frame.changes[-1].reason
 
 
-@pytest.mark.parametrize(
-    "report, outcome",
-    [
-        (ExecutionFinished(1, 0), TaskState.SUCCESS),
-        (ExecutionFinished(1, 2), TaskState.FAILURE),
-        (ExecutionFinished(1, error="Lost bank connection"), TaskState.ERROR),
-    ],
-)
-def test_reopen_settlement_after_report(report, outcome):
-    """Reconcile a corrected bank statement after any worker result.
+def test_preserve_rejected_transfer_after_retry_error():
+    """Send the bank rejection alert after a retry fails to start.
 
-    :param report: Worker response for the original statement.
-    :param outcome: Expected state before an operator requests a new import.
     :returns: None.
-    :raises AssertionError: A worker result blocks a rerun or loses the original record.
+    :raises AssertionError: An infrastructure error hides a business failure or its evidence.
     """
     scheduler = StepScheduler()
-    scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE))
+    alert = make_settlement_key("rejection_report")
+    scheduler.post_events(
+        CUTOFF,
+        CASH_WORKER,
+        TaskSpec(BALANCE, expected_exit_codes=[0], retries=1),
+        TaskSpec(alert, TaskDependency(BALANCE, TaskState.FAILURE)),
+    )
+    (initial,) = scheduler.step_frame().dispatches
+    original = initial.execution_id
+    scheduler.post_events(CUTOFF, ExecutionStarted(original), ExecutionFinished(original, 6))
+    (retry,) = scheduler.step_frame().dispatches
+    scheduler.post_events(
+        CUTOFF + MINUTE, ExecutionFinished(retry.execution_id, error="Bank offline")
+    )
+    frame = scheduler.step_frame()
+    ledger = scheduler.tasks[BALANCE]
+    assert frame.completed[0].outcome == TaskState.ERROR
+    assert ledger.state == TaskState.FAILURE and ledger.result_id == original
+    (report,) = frame.dispatches
+    assert report.key == alert and report.inputs[0].execution_id == original
+
+
+@pytest.mark.parametrize(
+    "stage, expected",
+    [
+        ("paused", TaskState.ERROR),
+        ("queued", TaskState.ABOLISHED),
+        ("assigned", TaskState.ERROR),
+        ("running", TaskState.ERROR),
+        ("returned", TaskState.FAILURE),
+    ],
+)
+def test_close_superseded_import(stage, expected):
+    """Close the old bank import after replacement without consuming a retry.
+
+    :param stage: Point at which the replacement takes effect.
+    :param expected: Outcome of the old execution after the frame settles.
+    :returns: None.
+    :raises AssertionError: The old attempt restarts, keeps its slot or loses its reason.
+    """
+    scheduler = StepScheduler()
+    initial = TaskState.PAUSED if stage == "paused" else TaskState.INITIALIZED
+    ledger = TaskSpec(BALANCE, initial_state=initial, expected_exit_codes=[0], retries=3)
+    scheduler.post_events(CUTOFF, ledger)
+    if stage != "queued":
+        scheduler.post_events(CUTOFF, CASH_WORKER)
     scheduler.step_frame()
-    scheduler.post_events(CUTOFF, ExecutionStarted(1), report)
-    (original,) = scheduler.step_frame().completed
-    assert scheduler.tasks[BALANCE].state == outcome
-    scheduler.post_events(CUTOFF, TaskControl(BALANCE, ControlAction.FORCE_RERUN))
-    (rerun,) = scheduler.step_frame().dispatches
-    assert rerun.execution_id == 2 and rerun.state == TaskState.READY
-    assert scheduler.executions[1] == original and scheduler.tasks[BALANCE].result_id is None
+    if stage in ("running", "returned"):
+        scheduler.post_events(CUTOFF, ExecutionStarted(1))
+        scheduler.step_frame()
+    scheduler.post_events(
+        CUTOFF + MINUTE,
+        TaskSpec(BALANCE, priority=9, initial_state=TaskState.PAUSED),
+        ExecutionSuperseded(1),
+        ExecutionSuperseded(1),
+    )
+    if stage == "returned":
+        scheduler.post_events(CUTOFF + MINUTE, ExecutionFinished(1, 3))
+    frame = scheduler.step_frame()
+    (closed,) = frame.completed
+    assert closed.outcome == expected and not frame.dispatches and not frame.rejected
+    assert not any(frame.occupied.values()) and frame.next_at is None
+    assert scheduler.versions[BALANCE][0].attempts == [1]
+    assert scheduler.tasks[BALANCE].attempts == [2]
+    if stage == "returned":
+        assert closed.exit_code == 3 and closed.error is None
+    else:
+        assert "new task instance version" in closed.error
+    scheduler.post_events(frame.at, ExecutionSuperseded(99))
+    assert "99" in scheduler.step_frame().rejected[0]

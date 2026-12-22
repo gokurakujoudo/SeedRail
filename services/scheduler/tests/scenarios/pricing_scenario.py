@@ -2,15 +2,15 @@
 
 from datetime import UTC, date, datetime, timedelta
 
-from seedrail_scheduler.domain.execution_records import (
-    WorkerSnapshot,
-)
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     DependencyGroup,
     DependencyRule,
     InstanceKey,
     TaskDependency,
     TaskSpec,
+)
+from seedrail_scheduler.domain.execution_records import (
+    WorkerSnapshot,
 )
 
 MONDAY = date(2026, 12, 21)
@@ -18,7 +18,7 @@ FRIDAY = date(2026, 12, 18)
 OPEN_TIME = datetime(2026, 12, 21, 9, tzinfo=UTC)
 MINUTE = timedelta(minutes=1)
 EXCHANGE, VENDOR, SNAPSHOT, ALERT = (
-    InstanceKey("pricing", name, MONDAY)
+    InstanceKey(f"pricing.{name}", MONDAY)
     for name in ("exchange_prices", "vendor_prices", "publish_snapshot", "single_source_alert")
 )
 LOCAL_WORKER = WorkerSnapshot("local", 4)
@@ -32,7 +32,7 @@ def build_feed_timeline():
     leaves = (TaskDependency(EXCHANGE), TaskDependency(VENDOR))
     return (
         TaskSpec(EXCHANGE),
-        TaskSpec(VENDOR),
+        TaskSpec(VENDOR, expected_exit_codes=[0]),
         TaskSpec(SNAPSHOT, DependencyGroup(DependencyRule.ANY, leaves)),
         TaskSpec(ALERT, DependencyGroup(DependencyRule.EXACTLY_N, leaves, 1)),
     )

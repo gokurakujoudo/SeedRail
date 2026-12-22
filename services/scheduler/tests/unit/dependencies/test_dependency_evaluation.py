@@ -4,15 +4,15 @@ from itertools import product
 
 import pytest
 from scenarios.report_scenario import make_report_key
-from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
-from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskInstance
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     DependencyGroup,
     DependencyRule,
     TaskDependency,
     TaskSpec,
     TaskState,
 )
+from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
+from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskInstance
 
 
 @pytest.mark.parametrize("count", range(1, 5))

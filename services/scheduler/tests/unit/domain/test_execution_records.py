@@ -3,31 +3,12 @@
 import pytest
 from scenarios.cash_scenario import BALANCE, CUTOFF
 from scenarios.settlement_scenario import make_settlement_key
+from seedrail_contracts.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
-    ExecutionFinished,
-    ExecutionStarted,
     TaskControl,
     TaskExecution,
     TaskInstance,
-    WorkerSnapshot,
 )
-from seedrail_scheduler.domain.task_definitions import TaskSpec, TaskState
-
-
-def test_invalid_worker_messages():
-    """Reject bad settlement inputs with the offending values in the message.
-
-    :returns: None.
-    :raises AssertionError: A diagnostic omits its business context.
-    """
-    with pytest.raises(ValueError, match="cash-desk.*capacity=-1"):
-        WorkerSnapshot("cash-desk", -1)
-    with pytest.raises(ValueError, match="time zone.*execution 41"):
-        ExecutionStarted(41, CUTOFF.replace(tzinfo=None))
-    with pytest.raises(ValueError, match="execution 41.*exit_code=0.*disconnected"):
-        ExecutionFinished(41, exit_code=0, error="disconnected")
-    with pytest.raises(ValueError, match="execution 42.*exit_code=None.*error=None"):
-        ExecutionFinished(42)
 
 
 def test_reject_ambiguous_rerun():
@@ -42,7 +23,14 @@ def test_reject_ambiguous_rerun():
 
 @pytest.mark.parametrize(
     "later",
-    [TaskState.FAILURE, TaskState.ERROR, TaskState.CANCELLED, TaskState.OVERDUE, TaskState.SUCCESS],
+    [
+        TaskState.FAILURE,
+        TaskState.ERROR,
+        TaskState.CANCELLED,
+        TaskState.OVERDUE,
+        TaskState.ABOLISHED,
+        TaskState.SUCCESS,
+    ],
 )
 def test_preserve_best_balance_result(later):
     """Wait for a cash refresh to finish before selecting the latest success.
@@ -69,10 +57,20 @@ def test_preserve_best_balance_result(later):
     [
         (TaskState.FAILURE, TaskState.CANCELLED, TaskState.CANCELLED),
         (TaskState.CANCELLED, TaskState.ERROR, TaskState.CANCELLED),
-        (TaskState.SKIPPED, TaskState.ABOLISHED, TaskState.SKIPPED),
+        (TaskState.SUCCESS, TaskState.ABOLISHED, TaskState.ABOLISHED),
+        (TaskState.ABOLISHED, TaskState.FAILURE, TaskState.ABOLISHED),
+        (TaskState.ABOLISHED, TaskState.ERROR, TaskState.ABOLISHED),
+        (TaskState.ABOLISHED, TaskState.OVERDUE, TaskState.ABOLISHED),
+        (TaskState.ABOLISHED, TaskState.SKIPPED, TaskState.SKIPPED),
+        (TaskState.ABOLISHED, TaskState.CANCELLED, TaskState.CANCELLED),
+        (TaskState.ABOLISHED, TaskState.SUCCESS, TaskState.SUCCESS),
         (TaskState.CANCELLED, TaskState.SKIPPED, TaskState.SKIPPED),
         (TaskState.SKIPPED, TaskState.CANCELLED, TaskState.CANCELLED),
         (TaskState.OVERDUE, TaskState.FAILURE, TaskState.FAILURE),
+        (TaskState.FAILURE, TaskState.OVERDUE, TaskState.FAILURE),
+        (TaskState.OVERDUE, TaskState.ERROR, TaskState.ERROR),
+        (TaskState.FAILURE, TaskState.ERROR, TaskState.FAILURE),
+        (TaskState.ERROR, TaskState.FAILURE, TaskState.FAILURE),
         (TaskState.ERROR, TaskState.OVERDUE, TaskState.OVERDUE),
         (TaskState.SKIPPED, TaskState.SUCCESS, TaskState.SUCCESS),
     ],

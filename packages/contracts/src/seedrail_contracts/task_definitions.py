@@ -1,7 +1,6 @@
 """Define immutable task inputs and logical business identities."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
@@ -23,6 +22,7 @@ class TaskState(StrEnum):
     """Track the lifecycle of one logical task across attempts."""
 
     INITIALIZED = "Initialized"
+    PAUSED = "Paused"
     WAIT_TIME = "WaitTime"
     WAIT_DEPENDENCY = "WaitDependency"
     READY = "Ready"
@@ -49,40 +49,31 @@ TERMINAL_STATES = frozenset(
 )
 
 
-@dataclass(frozen=True, order=True, init=False)
+@dataclass(frozen=True, order=True)
 class InstanceKey:
-    """Identify a task by group, task, business date and business dimensions."""
+    """Identify one logical task across sources, versions and executions.
 
-    task_group_id: str
-    task_id: str
+    :param task_instance_id: Exact text rendered by this task's ID expression.
+    :param as_of_date: Business date independent of scheduler time.
+    """
+
+    task_instance_id: str
     as_of_date: date
-    locator: tuple[tuple[str, str], ...]
 
-    def __init__(
-        self,
-        task_group_id: str,
-        task_id: str,
-        as_of_date: date,
-        locator: Mapping[str, str] | None = None,
-    ):
-        """Identify one task across registration batches and execution attempts.
+    def __post_init__(self) -> None:
+        """Reject blank identifiers and timestamps used in place of business dates.
 
-        :param task_group_id: Stable group identifier.
-        :param task_id: Task identifier within the group.
-        :param as_of_date: Business date, independent of the scheduler clock.
-        :param locator: Business dimensions copied in sorted key order.
         :returns: None.
-        :raises ValueError: An identifier is empty or the business date is invalid.
+        :raises ValueError: The identifier or business date is invalid.
         """
-        if not task_group_id or not task_id or type(as_of_date) is not date:
+        if (
+            type(self.task_instance_id) is not str
+            or not self.task_instance_id.strip()
+            or type(self.as_of_date) is not date
+        ):
             raise ValueError(
-                f"Provide a group ID, a task ID and a business date. "
-                f"Received group={task_group_id!r}, task={task_id!r}, as_of_date={as_of_date!r}."
+                f"Provide a nonblank task_instance_id and a business date. Received {self!r}."
             )
-        object.__setattr__(self, "task_group_id", task_group_id)
-        object.__setattr__(self, "task_id", task_id)
-        object.__setattr__(self, "as_of_date", as_of_date)
-        object.__setattr__(self, "locator", tuple(sorted((locator or {}).items())))
 
 
 class DependencyRule(StrEnum):
@@ -96,12 +87,16 @@ class DependencyRule(StrEnum):
 
 @dataclass(frozen=True)
 class TaskDependency:
-    """Require a particular upstream result or accept success and skips by default."""
+    """Require a particular upstream result or accept success and skips by default.
+
+    :param target: Upstream logical key.
+    :param required: Exact terminal state or the default success rule.
+    """
 
     target: InstanceKey
     required: TaskState | None = None  # By default, a skipped task also satisfies the dependency.
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Check the terminal state requested for this upstream task.
 
         :returns: None.
@@ -115,20 +110,25 @@ class TaskDependency:
 
 @dataclass(frozen=True)
 class DependencyGroup:
-    """Combine nested conditions with a single counting rule."""
+    """Combine nested conditions with a single counting rule.
+
+    :param rule: Condition used to combine the children.
+    :param children: Ordered child conditions.
+    :param n: Threshold for a counting rule.
+    """
 
     rule: DependencyRule
     children: tuple[TaskDependency | DependencyGroup, ...]
     n: int | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze the candidates and check the threshold against their count.
 
         :returns: None.
         :raises ValueError: The rule, candidate count or threshold is invalid.
         """
         object.__setattr__(self, "children", tuple(self.children))
-        if not self.children or not isinstance(self.rule, DependencyRule):
+        if not self.children or type(self.rule) is not DependencyRule:
             raise ValueError(
                 f"Choose a dependency rule and at least one candidate. "
                 f"Received rule={self.rule!r}, candidates={len(self.children)}."
@@ -146,7 +146,25 @@ class DependencyGroup:
 
 @dataclass(frozen=True)
 class TaskSpec:
-    """Hold the resolved schedule, command and retry policy for one task."""
+    """Hold the resolved schedule, command and retry policy for one task.
+
+    :param key: Business instance to register.
+    :param depends: Dependency tree, if any.
+    :param not_before: First permitted start instant.
+    :param deadline: Last permitted start instant.
+    :param priority: Dispatch precedence, highest first.
+    :param tags: Worker labels required by this task.
+    :param retries: Automatic retries allowed per run.
+    :param retry_delay: Minimum wait before a retry.
+    :param timeout: Maximum duration from actual start.
+    :param argv: Resolved command and arguments.
+    :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
+    :param task_id: Local name retained for tracing, independent of the logical key.
+    :param business_calendar: Calendar used to resolve the concrete dates.
+    :param cwd: Optional working directory for the worker.
+    :param env: Sorted environment overrides for the worker.
+    :param initial_state: Seed the first execution as Initialized or Paused.
+    """
 
     key: InstanceKey
     depends: TaskDependency | DependencyGroup | None = None
@@ -158,16 +176,41 @@ class TaskSpec:
     retry_delay: timedelta = timedelta()
     timeout: timedelta | None = None
     argv: tuple[str, ...] = ()
+    expected_exit_codes: list[int] | tuple[int, ...] | None = None
+    initial_state: TaskState = TaskState.INITIALIZED
+    task_id: str = field(default="", compare=False)
+    business_calendar: str = field(default="", compare=False)
+    cwd: str | None = None
+    env: tuple[tuple[str, str], ...] = ()
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Freeze mutable inputs and normalize both inclusive time bounds to UTC.
+
+        Omitted and empty policies accept any normal exit. Store a sorted
+        tuple so order and duplicates cannot cause conflicting seeds.
 
         :returns: None.
         :raises ValueError: A timestamp lacks an offset, the window is reversed,
-            the retry policy is negative or the timeout is nonpositive.
+            the retry policy is negative, the timeout is nonpositive or the
+            exit policy or initial state is invalid.
         """
+        if self.initial_state not in (TaskState.INITIALIZED, TaskState.PAUSED):
+            raise ValueError(
+                f"Cannot seed {self.key}. Choose Initialized or Paused for initial_state. "
+                f"Received {self.initial_state!r}."
+            )
+        object.__setattr__(self, "initial_state", TaskState(self.initial_state))
         object.__setattr__(self, "tags", frozenset(self.tags))
         object.__setattr__(self, "argv", tuple(self.argv))
+        object.__setattr__(self, "env", tuple(sorted(self.env)))
+        codes = self.expected_exit_codes
+        if codes is not None:
+            if type(codes) not in (list, tuple) or any(type(code) is not int for code in codes):
+                raise ValueError(
+                    f"Cannot schedule {self.key}. Set expected_exit_codes to a list of "
+                    f"integers or None. Received {codes!r}."
+                )
+            object.__setattr__(self, "expected_exit_codes", tuple(sorted(set(codes))) or None)
         for name in ("not_before", "deadline"):
             if (value := getattr(self, name)) is not None:
                 object.__setattr__(self, name, normalize_instant(value, f"{name} on {self.key}"))

@@ -3,8 +3,8 @@
 from datetime import timedelta
 
 from scenarios.cash_scenario import BALANCE, CUTOFF
+from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, StateChange, TaskWakeup
-from seedrail_scheduler.domain.task_definitions import TaskState
 
 
 def test_separate_cutoff_frames():

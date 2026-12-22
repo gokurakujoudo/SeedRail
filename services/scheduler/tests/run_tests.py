@@ -1,12 +1,14 @@
-"""Run the scheduler suites in disposable workspaces with test-owned settings."""
+"""Run all SeedRail suites in disposable workspaces with test-owned settings."""
 
-import argparse
+import asyncio
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+from lclang.cli import CliContext, CliResult, ParameterDoc, cli
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 SUITES = ("unit", "integration", "quality")
@@ -40,17 +42,29 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
     """Copy local scenarios and supply either source modules or an installed wheel.
 
     :param root: Empty workspace for this suite.
-    :param wheel: Build and install the scheduler from a disposable source copy.
+    :param wheel: Build and install the three packages from a disposable source copy.
     :returns: None.
     :raises OSError: Project files cannot be copied or Python cannot start.
-    :raises subprocess.CalledProcessError: Building or installing the package failed.
+    :raises subprocess.CalledProcessError: Building or installing a package failed.
+    :raises RuntimeError: Installed package metadata is incomplete.
     """
     ignore = shutil.ignore_patterns("__pycache__", "*.egg-info", ".pytest_cache")
     shutil.copytree(SERVICE_ROOT / "tests", root / "tests", ignore=ignore)
-    project = root / "package" if wheel else root
-    shutil.copytree(SERVICE_ROOT / "src", project / "src", ignore=ignore)
+    projects = (
+        SERVICE_ROOT.parents[1] / "packages/contracts",
+        SERVICE_ROOT.parent / "seeder",
+        SERVICE_ROOT,
+    )
+    build_paths: list[str] = []
+    for package in projects:
+        if package != SERVICE_ROOT:
+            shutil.copytree(package / "tests", root / "tests", ignore=ignore, dirs_exist_ok=True)
+        project = root / package.name if wheel else root
+        shutil.copytree(package / "src", project / "src", ignore=ignore, dirs_exist_ok=True)
+        if wheel:
+            shutil.copyfile(package / "pyproject.toml", project / "pyproject.toml")
+            build_paths.append(f"./{package.name}")
     if wheel:
-        shutil.copyfile(SERVICE_ROOT / "pyproject.toml", project / "pyproject.toml")
         run_module(
             root,
             "pip",
@@ -58,11 +72,18 @@ def prepare_workspace(root: Path, wheel: bool) -> None:
             "--disable-pip-version-check",
             "--no-cache-dir",
             "--no-deps",
+            "--no-build-isolation",
+            "--no-index",
             "--no-compile",
             "--target",
             "src",
-            "./package",
+            *build_paths,
         )
+        metadata = list((root / "src").glob("seedrail_*.dist-info/METADATA"))
+        if len(metadata) != len(projects):
+            raise RuntimeError(
+                f"Expected {len(projects)} SeedRail packages in {root}. Found {metadata}."
+            )
 
 
 def run_suite(suite: str, wheel: bool) -> None:
@@ -80,7 +101,7 @@ def run_suite(suite: str, wheel: bool) -> None:
         print(f"Running {suite} in {root}", flush=True)
         prepare_workspace(root, wheel)
         config = "tests/pyproject.toml"
-        args = ("-c", config, "-q", "-s", f"tests/{suite}")
+        args = ("-c", config, "-q", f"tests/{suite}")
         if suite == "unit":
             run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
             run_module(root, "coverage", "report", "--rcfile", config)
@@ -91,22 +112,48 @@ def run_suite(suite: str, wheel: bool) -> None:
     print(f"Removed {root}", flush=True)
 
 
-def run_tests() -> None:
-    """Select suites from the command line and run each in a separate directory.
+@cli.command(
+    "test",
+    "Run SeedRail suites inside disposable Python workspaces.",
+    parameter_docs=(
+        ParameterDoc(
+            "suite", str, False, "Choose unit, integration or quality. Omit to run all three."
+        ),
+        ParameterDoc(
+            "wheel",
+            bool,
+            False,
+            "Use -o wheel to build and test installed wheels instead of source.",
+            False,
+        ),
+    ),
+)
+async def run_tests(context: CliContext) -> CliResult:
+    """Select isolated suites through the native lclang command interface.
 
-    :returns: None.
+    :param context: Parsed framework flags, suite name and optional wheel mode.
+    :returns: The CLI result after cleanup or a diagnostic for invalid options.
     :raises OSError: Workspace setup, command execution or cleanup failed.
     :raises subprocess.CalledProcessError: A build, test or coverage check failed.
     :raises RuntimeError: A temporary workspace remains on disk.
-    :raises SystemExit: The caller requested help or supplied an invalid argument.
     """
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=SUITES)
-    parser.add_argument("--wheel", action="store_true", help="Build and install a temporary wheel.")
-    args = parser.parse_args()
-    for suite in (args.suite,) if args.suite else SUITES:
-        run_suite(suite, args.wheel)
+    suite = await context.frame.get("suite", None)
+    wheel = await context.frame.get("wheel", False)
+    unknown = context.raw_params.overrides.keys() - {"suite", "wheel"}
+    if (
+        unknown
+        or (suite is not None and suite not in SUITES)
+        or wheel not in (True, False, "true", "false")
+    ):
+        return CliResult.fail(
+            f"Choose -o suite unit, integration or quality and optionally -o wheel. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
+        )
+    if context.dryrun:
+        return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")
+    for name in (suite,) if suite else SUITES:
+        run_suite(name, wheel in (True, "true"))
+    return CliResult.success("")
 
 
 if __name__ == "__main__":
-    run_tests()
+    raise SystemExit(asyncio.run(run_tests.run()))

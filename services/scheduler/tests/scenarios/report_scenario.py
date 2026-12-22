@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from seedrail_scheduler.domain.task_definitions import (
+from seedrail_contracts.task_definitions import (
     InstanceKey,
 )
 
@@ -20,4 +20,4 @@ def make_report_key(task, group="reports", day=MONDAY, **locator):
     :returns: Immutable instance key.
     :raises ValueError: An identifier or date is invalid.
     """
-    return InstanceKey(group, task, day, locator)
+    return InstanceKey(".".join([group, task, *[locator[k] for k in sorted(locator)]]), day)

@@ -9,6 +9,7 @@ from scenarios.pricing_scenario import (
     list_dispatches,
     send_events,
 )
+from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     DependencyVerdict,
@@ -16,7 +17,6 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
     TaskControl,
 )
-from seedrail_scheduler.domain.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
@@ -28,7 +28,10 @@ def test_publish_prices_after_refresh():
     """
     scheduler = StepScheduler()
     send_events(
-        scheduler, OPEN_TIME, LOCAL_WORKER, TaskSpec(EXCHANGE, retries=1, retry_delay=MINUTE)
+        scheduler,
+        OPEN_TIME,
+        LOCAL_WORKER,
+        TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=1, retry_delay=MINUTE),
     )
     feed = scheduler.tasks[EXCHANGE]
     send_events(scheduler, OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
