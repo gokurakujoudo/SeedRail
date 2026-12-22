@@ -6,8 +6,8 @@ line-length = 100
 select = ["E4", "E7", "E9", "F", "I", "B", "UP"]
 
 [tool.pyright]
-include = ["packages/contracts/src", "services/seeder/src", "services/scheduler/src"]
-extraPaths = ["packages/contracts/src", "services/seeder/src", "services/scheduler/src"]
+include = ["packages/contracts/src", "services/seeder/src", "services/scheduler/src", "services/worker/src"]
+extraPaths = ["packages/contracts/src", "services/seeder/src", "services/scheduler/src", "services/worker/src"]
 typeCheckingMode = "strict"
 pythonVersion = "3.14"
 venvPath = "."
