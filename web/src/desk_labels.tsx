@@ -1,16 +1,10 @@
 import React from 'react'
-import { Sprout } from 'lucide-react'
 import { showText } from './desk_client'
 
+const logoUrl = new URL('./seed-rail-logo.png', import.meta.url).href
+
 export function BrandMark() {
-  return (
-    <div className="brand">
-      <span>
-        <Sprout size={24} strokeWidth={2.4} />
-      </span>
-      SeedRail
-    </div>
-  )
+  return <img className="brand" src={logoUrl} alt="SeedRail" width={144} height={48} />
 }
 
 export function StatusBadge({ state }: { state: string }) {

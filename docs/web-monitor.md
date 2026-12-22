@@ -4,6 +4,8 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ## 安装和开通账号
 
+登录页、改密页和监控台共用仓库根目录的 [SeedRail 标志](../seed-rail-logo.png)。构建器把原图随网页打入 Management wheel，运行时无需访问源码目录。
+
 按[本机服务说明](local-rpc.md)安装同版本的 Scheduler 和 Worker，按[管理服务说明](management-api.md)准备独立的服务凭据和 `management.json`。在仓库根目录使用项目 Python 3.14 虚拟环境和已安装的 Node.js、npm 构建。前端依赖在根目录 `pyproject.toml` 中声明。构建器在临时目录安装依赖并打印实际版本，最后只保留 Management wheel。运行时无需 Node 服务。
 
 ```powershell

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { chromium } from 'playwright-core'
 
 const [url, python, folder, stage] = process.argv.slice(2)
@@ -15,6 +16,22 @@ page.setDefaultTimeout(14000)
 const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
 const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value)
 const heading = (name, tab = page) => tab.getByRole('heading', { name, exact: true }).waitFor()
+async function verifyLogo() {
+  const logo = page.getByRole('img', { name: 'SeedRail', exact: true })
+  assert.equal(await logo.count(), 1, 'Expected the SeedRail wordmark on the current page')
+  const source = await logo.evaluate(async (image) => {
+    await image.decode()
+    return image.currentSrc
+  })
+  const box = await logo.boundingBox()
+  assert.ok(box && box.width >= 120 && Math.abs(box.width - 3 * box.height) < 1)
+  const response = await context.request.get(source)
+  assert.equal(response.headers()['content-type'], 'image/png')
+  assert.equal(
+    createHash('sha256').update(await response.body()).digest('hex'),
+    '3b9e59d2af0c7cef591f758ec213b3c77a213a440b3df527f4a2d09a889aafdd',
+  )
+}
 async function startSession(password) {
   await fill('用户名', 'alice')
   await fill('密码', password)
@@ -38,6 +55,7 @@ async function publishHoldings() {
   await button('保存并重新登录').click()
   await startSession('ReconcileDaily28')
   await heading('任务监控')
+  await verifyLogo()
   await page.locator('.taskRow').filter({ hasText: 'WaitDependency' }).waitFor()
   await page.locator('.upstream').filter({ hasText: '2026-02-06' }).waitFor()
   await page.locator('.upstream').first().click()
@@ -116,6 +134,7 @@ async function repeatHoldings() {
   assert.equal(await page.locator('.taskRow').count(), 3)
   await releaseExecution('强制重跑', 4)
   await page.setViewportSize({ width: 390, height: 844 })
+  await verifyLogo()
   await button('返回列表').waitFor()
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll('body *')]
@@ -136,6 +155,7 @@ async function repeatHoldings() {
 try {
   await page.goto(url)
   await heading('登录 SeedRail')
+  await verifyLogo()
   if (stage === 'preview') await publishHoldings()
   else await repeatHoldings()
   assert.deepEqual(errors, [])

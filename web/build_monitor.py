@@ -29,6 +29,7 @@ def prepare_browser(root: Path, package: Path, verify: bool) -> None:
     work.mkdir()
     source = ROOT / "web"
     shutil.copytree(source / "src", work / "src")
+    shutil.copyfile(ROOT / "seed-rail-logo.png", work / "src/seed-rail-logo.png")
     shutil.copyfile(source / "monitor_page.html", work / "index.html")
     shutil.copyfile(source / "monitor_build.mjs", work / "monitor_build.mjs")
     if verify:
