@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_messages import WorkerPulse
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import SeedBatch, encode_batch
@@ -17,6 +18,7 @@ from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 from .frame_records import save_frame
 from .journal_codec import decode_inputs, encode_frame, encode_inputs
+from .operator_records import OperatorRecords
 from .sqlite_scheduler import SQLiteScheduler
 
 
@@ -32,10 +34,18 @@ class ServiceRuntime(SQLiteScheduler):
         :raises sqlite3.Error: The runtime cannot be recovered.
         """
         super().__init__(path)
+        self.operations = OperatorRecords(self._db)
         self.source: str = self._db.execute("SELECT source FROM service_identity").fetchone()[0]
         if self.workers:
             assert self.now
             self.commit_inputs(self.now, *(replace(w, online=False) for w in self.workers.values()))
+
+    def read_revision(self) -> int:
+        """Identify the journal snapshot without posting a clock event.
+
+        :returns: Last committed revision.
+        """
+        return self._revision
 
     def register_store(self, pulse: WorkerPulse) -> None:
         """Prevent a replacement directory or an older boot from taking ownership.
@@ -61,10 +71,13 @@ class ServiceRuntime(SQLiteScheduler):
             (name, pulse.store_id, pulse.boot, pulse.health.generation),
         )
 
-    def commit_inputs(self, at: datetime, *events: SchedulerEvent) -> None:
+    def commit_inputs(
+        self, at: datetime, *events: SchedulerEvent, operation: OperatorCommand | None = None
+    ) -> None:
         """Persist a single ordered input batch, its frame and outgoing intents.
 
         :param at: Receiver time, always at or after the previous frame.
+        :param operation: Authenticated intent to persist in the same transaction.
         :param events: Snapshot, command, submission or execution evidence.
         :returns: None.
         :raises ValueError: An input is not replayable.
@@ -76,11 +89,13 @@ class ServiceRuntime(SQLiteScheduler):
         payload = encode_inputs(events)
         with self._write_revision() as rev:
             for item in events:
-                if isinstance(item, SeedBatch):
+                if isinstance(item, SeedBatch) and item.submission_id:
                     self._db.execute(
                         "INSERT INTO submissions VALUES(?,?)",
                         (item.submission_id, encode_batch(item)),
                     )
+            target = self.tasks.get(operation.get_key()) if operation else None
+            previous = target.state if target else None
             StepScheduler.post_events(self, at, *decode_inputs(payload))
             self._db.execute(
                 "INSERT INTO runtime_log VALUES(?,'inputs',?,?)", (rev, at.isoformat(), payload)
@@ -91,6 +106,10 @@ class ServiceRuntime(SQLiteScheduler):
                 (rev + 1, at.isoformat(), encode_frame(frame)),
             )
             save_frame(self._db, self, frame, rev + 1)
+            if operation:
+                self.operations.save_receipt(
+                    operation, frame, self.tasks.get(operation.get_key()), rev + 1, previous
+                )
             self._revision += 1
 
     def submit_batch(self, submission: str, batch: SeedBatch) -> list[object]:
@@ -112,6 +131,8 @@ class ServiceRuntime(SQLiteScheduler):
                 raise ProtocolError("submission_conflict")
         else:
             for task in item.tasks:
+                if self.operations.find_owner(task.key):
+                    raise ProtocolError("reserved_temporary_identity")
                 DispatchRequest(
                     source=self.source,
                     execution_id=1,

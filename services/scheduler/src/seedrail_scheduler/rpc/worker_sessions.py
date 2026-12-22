@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from seedrail_contracts.rpc_messages import DeliveryRecord, WorkerPulse, WorkerSession
 from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.worker_dispatch import WorkerHealth
 from seedrail_scheduler.domain.execution_records import WorkerSnapshot, WorkerUpdate
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
@@ -38,6 +39,7 @@ class WorkerSessions:
         """
         self.engine = engine
         self.links: dict[str, WorkerLink] = {}
+        self.last_health: dict[str, WorkerHealth] = {}
 
     def accept_pulse(self, pulse: WorkerPulse, register: bool) -> WorkerSession:
         """Validate a heartbeat before extending a session.
@@ -113,6 +115,7 @@ class WorkerSessions:
         for name, link in list(self.links.items()):
             if time.monotonic() - link.seen >= silence:
                 self.update_capacity(name, False)
+                self.last_health[name] = link.pulse.health
                 del self.links[name]
 
     def apply_record(self, name: str, item: DeliveryRecord) -> None:

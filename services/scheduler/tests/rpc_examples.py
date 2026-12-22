@@ -34,6 +34,7 @@ def make_configs(root):
         workers={"market": peer},
         database=root / "scheduler.sqlite",
         silence=4,
+        management_token="test-management-credential",
     )
     return scheduler, worker, client
 

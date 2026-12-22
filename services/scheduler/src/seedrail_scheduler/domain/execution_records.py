@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from seedrail_contracts.control_actions import ControlAction as ControlAction
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
 from seedrail_contracts.worker_dispatch import ExecutionReport, StopReason
@@ -230,28 +231,18 @@ class TaskInstance:
             self.result_id = self.best_result.execution_id
 
 
-class ControlAction(StrEnum):
-    """Enumerate supported operator actions."""
-
-    SKIP = "skip"
-    CANCEL = "cancel"
-    ABOLISH = "abolish"
-    PAUSE = "pause"
-    RESUME = "resume"
-    MARK_AS_READY = "mark_as_ready"
-    FORCE_RERUN = "force_rerun"
-
-
 @dataclass(frozen=True)
 class TaskControl:
     """Target a logical task as it stands after worker reports in the same frame.
 
     :param key: Logical instance selected by the operator.
+    :param expected_version: Definition seen by a remote operator.
     :param action: Action to apply after worker reports.
     """
 
     key: InstanceKey
     action: ControlAction
+    expected_version: int | None = None
 
     def __post_init__(self) -> None:
         """Validate the requested action before it can bypass normal scheduling.

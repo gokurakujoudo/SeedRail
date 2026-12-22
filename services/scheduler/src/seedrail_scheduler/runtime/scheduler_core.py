@@ -157,7 +157,10 @@ class StepScheduler(VersionScheduler):
             case TaskWakeup(key):
                 self._dirty.add(key)
             case TaskControl():
+                frame = self.current_frame
+                start = len(frame.rejected)
                 apply_control(self, event)
+                frame.control_errors.append(" ".join(frame.rejected[start:]))
             case _:
                 # Registration consumed every TaskSpec before this event pass.
                 assert not isinstance(event, (TaskSpec, SeedBatch))

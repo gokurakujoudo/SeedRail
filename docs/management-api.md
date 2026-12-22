@@ -1,0 +1,103 @@
+# SeedRail 0.0.6 · Management 本机 API
+
+操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。这个版本只提供本机 API，账号登录、Web 和 Git 配置治理留到后续阶段。
+
+## 启用并发放个人令牌
+
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.6 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
+3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
+
+```json
+{
+  "port": 8402,
+  "database": "C:/SeedRail/management.sqlite",
+  "scheduler": {"port": 8400, "token": "<replace-management-secret>"}
+}
+```
+
+本机管理者在仓库根目录执行下列命令。每次运行 `access` 都会替换该用户的整组权限和令牌。明文只在发放时显示一次，旧令牌立即失效。相同的 `principal` 保留原任务归属，不要把旧用户名分配给另一个人。撤销时将权限列表换成 `revoke`。
+
+```powershell
+.\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/management
+$cfg = 'C:/SeedRail/management.json'
+.\venv\Scripts\seedrail-management.exe access -o config $cfg -o principal alice -o rights 'view,temporary,operate,rerun'
+.\venv\Scripts\seedrail-management.exe serve -o config $cfg
+```
+
+| 权限 | 允许的操作 |
+| --- | --- |
+| `view` | 查看实例、执行和 Worker |
+| `logs` | 读取 stdout、stderr。管理员和创建者也要单独获得此权限 |
+| `temporary` | 预览和确认任意业务命令。只授予可以在 Worker 账户下执行命令的人 |
+| `operate` | `pause`、`resume`、`cancel`、`skip` |
+| `release`、`rerun`、`abolish` | 分别对应 `mark_as_ready`、`force_rerun`、`abolish` |
+| `audit` | 查询操作审计 |
+| `admin` | 除原始日志外的全部权限，可操作他人的临时任务 |
+
+所有临时任务的七种人工操作都要求调用者是创建者或管理员，并具备相应权限。用户身份由个人令牌确定。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
+
+## 现场创建一次持仓核对
+
+在另一个 PowerShell 7 窗口执行。示例用本机 Python 打印核对编号，创建后保持暂停。每次有意新建或发起新动作时生成新请求 ID。网络中断时保留原来的请求体和 ID。
+
+```powershell
+$api = 'http://127.0.0.1:8402/v1'
+$headers = @{Authorization = 'Bearer ' + (Read-Host 'Personal API token' -MaskInput)}
+$post = @{Headers = $headers; Method = 'Post'; ContentType = 'application/json'}
+$task = @{
+  as_of_date = '2026-02-06'
+  argv = @((Resolve-Path .\venv\Scripts\python.exe).Path, '-IB', '-c', "print('Holdings A')")
+  initial_state = 'Paused'
+  expected_exit_codes = @(0)
+}
+$preview = Invoke-RestMethod @post -Uri "$api/temporary-tasks/preview" -Body ($task | ConvertTo-Json)
+$preview.definition
+```
+
+预览只保存快照，不创建执行或占用槽位。检查命令、时间、依赖、重试、标签和退出码。临时输入使用已求值的 JSON 字段，支持 `depends`、`tags`、`priority`、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`cwd` 和 `env`。任务级 `business_calendar` 默认记为 `manual`。需要表达式求值的正式模板走 [Seeder](seed-handoff.md)。环境值在预览中隐藏。省略、设为 null 或留空列表的 `expected_exit_codes` 都允许时限内正常退出时返回任意退出码。
+
+检查通过后，用原预览 ID 确认。服务分配独立逻辑键，版本从 0 开始，创建首次执行。默认初态是 Initialized，默认不重试。临时任务与正式任务共用队列和容量，不生成次日任务，也不写入配置仓库。
+
+```powershell
+$confirm = @{preview_id = $preview.preview_id; request_id = [guid]::NewGuid().ToString()}
+$row = Invoke-RestMethod @post -Uri "$api/temporary-tasks" -Body ($confirm | ConvertTo-Json)
+$row
+```
+
+确认回执为 `accepted` 且仍为 Paused 后，发送恢复请求。调用者只提供逻辑键和看到的定义版本。Scheduler 在调度帧内检查权限边界、版本和状态。跨版本拒绝并提示刷新，同版自动重试已开始时作用于当前执行。
+
+```powershell
+$action = @{
+  request_id = [guid]::NewGuid().ToString()
+  key = $row.key
+  expected_version = $row.version
+  action = 'resume'
+  reason = 'Verify Friday holdings'
+}
+$result = Invoke-RestMethod @post -Uri "$api/operations" -Body ($action | ConvertTo-Json)
+Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
+```
+
+## 读懂结果
+
+以下路径均以 `/v1` 开头，请求头为 `Authorization: Bearer <个人令牌>`。实例和执行查询分别给出调度库来源、帧修订号和观测时间。只读查询不会推进调度或刷新心跳。
+
+| GET 路径 | 查询方法与结果 |
+| --- | --- |
+| `/instances` | 按 `as_of_date`、`group`、`state` 筛选。用 `offset`、`limit` 分页，默认 50 条，最多 200 条 |
+| `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、最佳结果、候选依赖、实际放行证据和当前可用动作 |
+| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者查单次执行、派发历史、进程树结果和当前实例汇总。单次 Failure 可以与实例 Abolished 并存 |
+| `/workers` | 分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
+| `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本 |
+| `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实 |
+| `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
+
+日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
+
+## 超时、重传和取消
+
+- Management 先确认目标运行库并写入请求与审计，再发命令。无法完成前置检查时不发送。Scheduler 把人工回执与帧放入同一事务。相同用户、相同请求 ID 和相同内容只生效一次，换内容会冲突。业务拒绝同样保留回执，检查 `status` 和 `reason`。
+- `pending_lookup` 表示请求已登记，结果未知。服务每 5 秒只查回执。若原运行库确认没有记录，会返回 `confirmation_required`。人工核对后才可用原请求体加 `reconfirm=true` 再次提交。运行库来源改变时不能凭新库缺少记录判断旧操作未执行。
+- `stopping` 表示 Scheduler 已请求停止，容量仍保留。查回执的 `execution` 和审计的 `stop_resolved` 确认原执行最终结果。若业务命令已先自然结束，保留自然结果。仅当停止实际生效才记 Cancelled。
+- 详见[调度规则](scheduler-runtime.md)、[真实持仓核对测试](../services/management/tests/integration/test_holdings_desk.py)和[中断恢复测试](../services/management/tests/unit/monitor/test_desk_actions.py)。

@@ -146,6 +146,8 @@ class WorkerService:
         if not path.exists():
             raise ProtocolError("stream_unavailable", 404)
         with path.open("rb") as reader:
+            if offset > reader.seek(0, 2):
+                raise ProtocolError("log_offset_beyond_end", 416)
             reader.seek(offset)
             chunk = reader.read(limit)
             ended = bool(fact.reason and not reader.read(1))

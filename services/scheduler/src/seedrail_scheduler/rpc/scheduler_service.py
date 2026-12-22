@@ -16,6 +16,7 @@ from seedrail_contracts.seed_batches import parse_batch
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 from .dispatch_driver import DispatchDriver
+from .management_routes import ManagementRoutes
 
 
 class SchedulerService:
@@ -35,13 +36,16 @@ class SchedulerService:
         self.config = config
         self.client = client
         self.app = make_server()
+        self.management = ManagementRoutes(self.driver, config)
+        self.management.router.get("/executions/{eid}/logs", response_model=None)(self.read_logs)
+        self.app.include_router(self.management.router)
         self.app.post("/v1/workers/register")(self.receive_pulse)
         self.app.post("/v1/workers/heartbeat")(self.receive_pulse)
         self.app.post("/v1/reports")(self.receive_reports)
         self.app.post("/v1/seeds")(self.submit_seed)
         self.app.get("/v1/seeds/{submission_id}")(self.lookup_seed)
         self.app.get("/v1/executions/{eid}")(self.read_execution)
-        self.app.get("/v1/executions/{eid}/logs")(self.read_logs)
+        self.app.get("/v1/executions/{eid}/logs", response_model=LogSlice)(self.read_logs)
 
     def verify_worker(self, request: Request, name: str) -> None:
         """Authenticate against the configured endpoint, never a supplied URL.
@@ -141,7 +145,7 @@ class SchedulerService:
         stream: Literal["stdout", "stderr"],
         offset: int = 0,
         limit: int = 65536,
-    ) -> LogSlice:
+    ) -> LogSlice | dict[str, object]:
         """Proxy a bounded chunk to the confirmed original Worker.
 
         :param request: Authenticated operator call.
@@ -152,16 +156,32 @@ class SchedulerService:
         :returns: Chunk and next byte offset.
         :raises ProtocolError: No authorized live Worker owns the request.
         """
-        verify_peer(request, self.config.token)
+        private = request.url.path.startswith("/v1/management/")
+        if not private:
+            verify_peer(request, self.config.token)
         engine = self.driver.engine
         item = engine.executions.get(eid)
-        if not item or not item.worker or item.worker not in self.driver.links:
+        if not item:
+            raise ProtocolError("unknown_execution", 404)
+        if not item.worker:
+            raise ProtocolError("not_dispatched", 409)
+        if item.worker not in self.driver.links:
             raise ProtocolError("worker_offline", 503)
         lease = self.driver.links[item.worker].lease
         path = f"executions/{eid}/logs?source={engine.source}&session={lease.session}&seq={item.dispatch_seq}&stream={stream}&offset={offset}&limit={limit}"
         try:
             response = await send_message(self.client, self.config.workers[item.worker], path)
-            return LogSlice.model_validate_json(response.content)
+            chunk = LogSlice.model_validate_json(response.content)
+            if private:
+                return self.management.stamp_view(
+                    execution_id=eid, stream=stream, **chunk.model_dump()
+                )
+            return chunk
+        except httpx.HTTPStatusError as error:
+            code = error.response.json()["code"]
+            if code == "unknown_execution":
+                raise ProtocolError("awaiting_worker_record", 409) from error
+            raise ProtocolError(code, error.response.status_code) from error
         except httpx.HTTPError as error:
             raise ProtocolError("log_unavailable", 503) from error
 

@@ -1,4 +1,4 @@
-# SeedRail 0.0.5 · 本机派发、心跳与故障恢复
+# SeedRail 0.0.6 · 本机派发、心跳与故障恢复
 
 Scheduler 和 Worker 可以在同一台 Windows 主机上独立运行。Scheduler 停机时，Worker 继续监管已经接手的命令。Worker 退出时，Windows Job 停止该 Worker 的业务进程。Scheduler 仅在取得整棵进程树的结束证据后结算执行。
 
@@ -10,7 +10,7 @@ Scheduler 和 Worker 可以在同一台 Windows 主机上独立运行。Schedule
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/scheduler ./services/worker ./services/seeder
 ```
 
-为 0.0.5 使用新目录。Scheduler 数据库的父目录必须已存在。不要覆盖旧版运行数据，也不要让复制出来的同一运行库同时对外派发。正常重启要复用原来的数据库及 Worker 目录。
+为 0.0.6 使用新目录。Scheduler 数据库的父目录必须已存在。不要覆盖旧版运行数据，也不要让复制出来的同一运行库同时对外派发。正常重启要复用原来的数据库及 Worker 目录。
 
 下列三个 JSON 文件放在源码仓库外。替换示例占位符，为提交端和每个 Worker 分配不同的随机凭据，长度至少 16 个字符。提交权限允许在本机运行命令。限制配置、日志和数据库的读取权限。
 
@@ -95,4 +95,4 @@ Scheduler 和 Worker 可以在同一台 Windows 主机上独立运行。Schedule
 | Worker · 对应 Worker | GET /executions/{eid}/logs | 校验来源、会话和绑定，从该票据登记的原始目录读取 |
 | Worker · 对应 Worker | POST /workers/refresh | 人工触发日志和执行库写入检查，无请求体。检查返回的 reason，非空时仍停接 |
 
-本版用于同机同版部署，无旧库迁移、跨主机协议或 Management 界面。服务认证只区分本机角色。人工任务操作仍由调度引擎入口接收。参见[双进程恢复测试](../services/scheduler/tests/integration/test_loopback_recovery.py)、[丢包与停接测试](../services/scheduler/tests/unit/rpc/test_rpc_delivery.py)和[调度时间线](../services/scheduler/tests/unit/runtime/test_live_feedback.py)。
+本版用于同机同版部署，无旧库迁移、跨主机协议或 Management 界面。普通操作员通过 [Management API](management-api.md) 使用个人令牌。启用时在 Scheduler 配置中单独设置 `management_token`，保留发布端与 Worker 的服务凭据。参见[双进程恢复测试](../services/scheduler/tests/integration/test_loopback_recovery.py)、[丢包与停接测试](../services/scheduler/tests/unit/rpc/test_rpc_delivery.py)和[调度时间线](../services/scheduler/tests/unit/runtime/test_live_feedback.py)。
