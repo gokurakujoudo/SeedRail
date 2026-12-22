@@ -1,6 +1,6 @@
-# SeedRail 调度引擎 · 0.0.2
+# SeedRail 调度引擎 · 0.0.3
 
-Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。所有状态保存在内存里，调度器不会启动子进程。
+Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。`StepScheduler` 在内存中运行，`SQLiteScheduler` 支持同版重启恢复和[提交后事件钩子](scheduler-store.md)。两者共用同一套调度规则，调度器不会启动业务子进程。
 
 ## 任务状态总图
 
@@ -66,7 +66,7 @@ conda run -n py314 python -m venv venv
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |
 | seedrail_contracts | task_definitions、dependency_order、seed_batches | 业务键、时间窗口、依赖表达式和重试策略 |
-| domain | execution_records、worker_events、frame_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
+| domain | execution_records、worker_events、frame_events、status_events | 实例、执行尝试、事件、依赖证据和逐帧记录 |
 | dependencies | instance_graph | 按批校验、拓扑排序、上下游索引和延迟绑定 |
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
 | runtime | execution_lifecycle | 事件队列、状态变更、关闭执行与重试 |
@@ -74,6 +74,8 @@ conda run -n py314 python -m venv venv
 | runtime | operator_controls、pause_controls、manual_runs | 人工运行、暂停、恢复、停止、跳过和废弃 |
 | runtime | version_switch | 校验文件、排队、请求停止旧执行、激活新版本及返回回执 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
+| store | sqlite_scheduler、runtime_schema、journal_codec、frame_records | 输入日志、调度帧、状态索引、未确认派发和恢复 |
+| store | hook_delivery | 提交后按订阅投递、逐条确认和失败重投 |
 
 `StepScheduler.post_events` 接收带时区的事件。同刻待处理事件先合并，完成回报优先于同刻的超时。通过 `step_frame` 推进一步，`advance_clock` 推进至指定时间，`run_timeline` 运行到没有待处理事件。空闲区间不逐秒轮询。每个 `SchedulerFrame` 记录输入、变更、依赖判定、派发、容量、诊断和下一次唤醒时间。
 
@@ -130,7 +132,7 @@ Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前�
 
 Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 和 Abolished。即使没有 Worker 接到过任务，操作员也能在任务进入终态后强制重跑。例如，任务在派发前已超期，强制重跑会保留第一条 Overdue 记录并创建第二条 Ready 执行。
 
-等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前内存模拟器将 Cancel 视作停止已确认，真实 Worker 的停止握手留待后续阶段。
+等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认，真实 Worker 的停止握手留待后续阶段。
 
 两种人工运行只对本次执行跳过依赖、最早启动时间和最晚启动时间。执行记录保留人工操作类型，依赖证据为空。Worker 标签、容量、优先级和运行超时照常生效。若本次失败触发自动重试，新的尝试重新检查原时间窗口和依赖。
 
@@ -166,9 +168,9 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 
 ### 为事件钩子区分两个对象
 
-当前 `SchedulerFrame.completed` 保存本帧关闭的执行，`changes` 保存实例的可见状态变化。后续事件钩子分别订阅 `TaskExecutionStatusChanged` 和 `TaskInstanceStatusChanged`。前者按执行 ID 区分，后者按实例唯一键区分。两者独立比较各自的前后状态，不能从一类事件推导另一类。
+当前 `SchedulerFrame.completed` 保存本帧关闭的执行，`changes` 保存实例的可见状态变化。`notifications` 记录逐次变化。事件钩子可分别订阅 `execution.status_changed` 和 `instance.status_changed`。前者按执行 ID 区分，后者按实例唯一键区分。两者独立比较各自的前后状态，不能从一类事件推导另一类。
 
-例如重跑失败时，执行由 Running 变为 Failure，实例可同时由 Running 回到 Abolished。执行失败告警应订阅执行事件。依赖实例 Failure 的任务此时不放行。单独 Abolish 只改变实例状态。事件发布、订阅和投递留待后续阶段。
+例如重跑失败时，执行由 Running 变为 Failure，实例可同时由 Running 回到 Abolished。执行失败告警应订阅执行事件。依赖实例 Failure 的任务此时不放行。单独 Abolish 只改变实例状态。SQLite 模式下可以在帧提交后按订阅独立投递，具体示例见[持久化与事件钩子](scheduler-store.md)。
 
 ## 依赖判定
 

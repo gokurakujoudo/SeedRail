@@ -110,7 +110,7 @@ else:
 | queued | 前次换版未完成，轮到时重新比较 |
 | rejected | 批内声明冲突、文件错误或候选图成环，未部分注册 |
 
-宿主应处理 `frame.stop_requests` 中的执行 ID。只有确认执行已停止，才能提交 `ExecutionSuperseded(execution_id)`。正常结束则按原 Worker 协议报告。宿主从后续帧读取最终回执。Scheduler 只在当前进程内保留状态，另一个进程不能通过读文件改变它。
+宿主应处理 `frame.stop_requests` 中的执行 ID。只有确认执行已停止，才能提交 `ExecutionSuperseded(execution_id)`。正常结束则按原 Worker 协议报告。宿主从后续帧读取最终回执。上述 `StepScheduler` 示例只在当前进程中保留状态。需要重启恢复时，请用 [SQLiteScheduler](scheduler-store.md) 显式导入。
 
 依赖关系调整应在没有任务运行的维护窗口完成，从尚未 Seed 的新业务日生效。历史业务日期保留原依赖。命令纠错和旧文件重放遵循[跨版本汇总和停止规则](task-template-seeder-design.md)。
 

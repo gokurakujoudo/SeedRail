@@ -54,6 +54,7 @@ def record_feedback(
         runtime.finish_execution(
             task,
             outcome,
+            superseded=True,
             error=f"Execution {eid} of {task.spec.key} was superseded by a new task instance version.",
         )
         return

@@ -7,6 +7,7 @@ from seedrail_contracts.seed_batches import ImportReceipt
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 
 from .execution_records import DependencyDecision, SchedulerEvent, TaskExecution
+from .status_events import StatusEvent
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class SchedulerFrame:
     :param occupied: Reserved slots per worker after dispatch.
     :param receipts: Decisions for imported definitions in submission order.
     :param stop_requests: Dispatched executions awaiting confirmation from their workers.
+    :param notifications: Execution and instance events in creation order.
     :param next_at: Next scheduled event time, if any.
     """
 
@@ -75,3 +77,4 @@ class SchedulerFrame:
     receipts: list[ImportReceipt] = field(default_factory=list[ImportReceipt])
     stop_requests: list[int] = field(default_factory=list[int])
     next_at: datetime | None = None
+    notifications: list[StatusEvent] = field(default_factory=list[StatusEvent])

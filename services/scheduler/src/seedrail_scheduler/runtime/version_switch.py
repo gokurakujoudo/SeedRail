@@ -9,6 +9,7 @@ from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
 from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
 from seedrail_scheduler.domain.frame_events import StateChange
+from seedrail_scheduler.domain.status_events import record_instance
 
 from .execution_lifecycle import ExecutionLifecycle
 from .worker_feedback import record_feedback
@@ -220,6 +221,12 @@ class VersionScheduler(ExecutionLifecycle):
                 self.current_frame.changes.append(
                     StateChange(key, previous.state, task.state, f"Activated version {version}.")
                 )
+            record_instance(
+                self.current_frame.notifications,
+                task,
+                self.versions[key][-2].state if version else None,
+                f"Activated version {version}.",
+            )
             self.queue_execution(task)
             self.activate_task(task)
             self._dirty.update(self.graph.downstream.get(key, ()))

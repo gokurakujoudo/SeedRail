@@ -29,12 +29,35 @@ from seedrail_scheduler.domain.execution_records import (
     WorkerSnapshot,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+from seedrail_scheduler.store.sqlite_scheduler import SQLiteScheduler
+
+
+@pytest.fixture(params=["memory", "sqlite"])
+def valuation_runtime(request, tmp_path):
+    """Run the original fund scenario against both implementations and check recovery.
+
+    :param request: Engine choice.
+    :param tmp_path: Temporary fund registry.
+    :yields: A scheduler sharing the same in-memory business rules.
+    :raises AssertionError: Reopening the database changes execution history.
+    """
+    if request.param == "memory":
+        yield StepScheduler()
+    else:
+        db = tmp_path / "fund.db"
+        with SQLiteScheduler(db) as store:
+            yield store
+        with SQLiteScheduler(db) as recovered:
+            assert recovered.versions == store.versions
+            assert recovered.executions == store.executions
+            assert recovered.get_next_time() == store.get_next_time()
 
 
 @pytest.mark.parametrize("recover", [True, False], ids=["corrected-holdings", "missed-cutoff"])
-def test_publish_fund_valuation(recover):
+def test_publish_fund_valuation(recover, valuation_runtime):
     """Publish a fund valuation only after prices and corrected holdings are available.
 
+    :param valuation_runtime: Scheduler implementation for this valuation.
     :param recover: Whether Friday's ledger is corrected before Monday's cutoff.
     :returns: None.
     :raises AssertionError: Dispatch order, worker reservations or audit history diverge.
@@ -47,7 +70,7 @@ def test_publish_fund_valuation(recover):
     inputs = DependencyGroup(DependencyRule.ALL, (TaskDependency(holdings), prices))
     cutoff = OPEN_TIME + 60 * MINUTE
 
-    scheduler = StepScheduler()
+    scheduler = valuation_runtime
     opening = send_events(
         scheduler,
         OPEN_TIME,
