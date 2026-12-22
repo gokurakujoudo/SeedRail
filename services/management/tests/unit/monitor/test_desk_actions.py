@@ -52,6 +52,7 @@ async def exercise_recovery(wire, engine, host):
             )
             == 1
         )
+        assert (await desk.get("operations")).json()["items"][0]["status"] == "stop_resolved"
         assert settled["status"] == "stopping" and settled["execution"]["state"] == "Cancelled"
         assert (await desk.get("operations/cancel", headers=desk.other)).status_code == 404
         assert (await desk.post("operations", json=req | dict(action="skip"))).status_code == 409

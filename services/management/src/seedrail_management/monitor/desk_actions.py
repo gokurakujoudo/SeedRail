@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 import httpx
+from fastapi import Request
 from seedrail_contracts.management_messages import DeskControl, OperatorCommand, TemporaryTask
 from seedrail_contracts.rpc_transport import ProtocolError, send_message
 
@@ -16,6 +17,7 @@ from ..identity.access_store import (
     DeskIdentity,
     ManagementSettings,
 )
+from ..identity.web_sessions import WebSessions
 from .action_inputs import ActionInput, PreviewConfirmation
 
 RIGHTS = {"force_rerun": "rerun", "mark_as_ready": "release", "abolish": "abolish"}
@@ -35,6 +37,7 @@ class DeskActions:
         :returns: None.
         """
         self.store = store
+        self.sessions = WebSessions(store, config)
         self.db = store.db
         self.peer = config.scheduler
         self.client = client
@@ -121,13 +124,13 @@ class DeskActions:
         return dict(request_id=cmd.request_id, status="confirmation_required")
 
     async def submit_action(
-        self, user: DeskIdentity, item: ActionInput | PreviewConfirmation, header: str
+        self, user: DeskIdentity, item: ActionInput | PreviewConfirmation, request: Request
     ) -> dict[str, object]:
         """Authorize each attempt, serialize first registration and fence later resends.
 
         :param user: Verified caller.
         :param item: Public action or confirmation.
-        :param header: Credential rechecked immediately before delivery.
+        :param request: Credential rechecked immediately before delivery.
         :returns: Original decision, pending lookup or reconfirmation prompt.
         :raises ProtocolError: Permission, idempotency or Scheduler conflict.
         :raises sqlite3.Error: No mutation is sent if intent storage failed.
@@ -170,13 +173,21 @@ class DeskActions:
             temporary=task,
             identity=uuid4().hex if task else "",
         )
-        self.store.check_identity(header).require_access(right)
+        if isinstance(item, ActionInput) and item.expected_source not in (None, source):
+            raise ProtocolError("runtime_changed")
+        if self.sessions.check_request(request) != user:
+            raise ProtocolError("grants_changed", 403)
         with self.db:
             fresh = self.db.execute(
                 "INSERT OR IGNORE INTO requests VALUES(?,?,?,?,NULL)",
                 (actor, item.request_id, body, cmd.model_dump_json()),
             ).rowcount
             if fresh:
+                if isinstance(item, PreviewConfirmation):
+                    self.db.execute(
+                        "INSERT OR IGNORE INTO preview_claims VALUES(?,?,?)",
+                        (actor, item.preview_id, item.request_id),
+                    )
                 self.store.record_action(
                     cmd,
                     "submitted",
@@ -198,8 +209,8 @@ class DeskActions:
             decision = await self.lookup_request(cmd)
             if not item.reconfirm or decision["status"] != "confirmation_required":
                 return decision
-            current = self.store.check_identity(header)
-            current.require_access(right)
+            if self.sessions.check_request(request) != user:
+                raise ProtocolError("grants_changed", 403)
             with self.db:
                 self.store.record_action(cmd, "reconfirmed")
         try:

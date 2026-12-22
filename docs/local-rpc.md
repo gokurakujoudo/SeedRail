@@ -1,4 +1,4 @@
-# SeedRail 0.0.6 · 本机派发、心跳与故障恢复
+# SeedRail 0.0.7 · 本机派发、心跳与故障恢复
 
 Scheduler 和 Worker 可以在同一台 Windows 主机上独立运行。Scheduler 停机时，Worker 继续监管已经接手的命令。Worker 退出时，Windows Job 停止该 Worker 的业务进程。Scheduler 仅在取得整棵进程树的结束证据后结算执行。
 
@@ -10,7 +10,7 @@ Scheduler 和 Worker 可以在同一台 Windows 主机上独立运行。Schedule
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/scheduler ./services/worker ./services/seeder
 ```
 
-为 0.0.6 使用新目录。Scheduler 数据库的父目录必须已存在。不要覆盖旧版运行数据，也不要让复制出来的同一运行库同时对外派发。正常重启要复用原来的数据库及 Worker 目录。
+为 0.0.7 使用新目录。Scheduler 数据库的父目录必须已存在。不要覆盖旧版运行数据，也不要让复制出来的同一运行库同时对外派发。正常重启要复用原来的数据库及 Worker 目录。
 
 下列三个 JSON 文件放在源码仓库外。替换示例占位符，为提交端和每个 Worker 分配不同的随机凭据，长度至少 16 个字符。提交权限允许在本机运行命令。限制配置、日志和数据库的读取权限。
 

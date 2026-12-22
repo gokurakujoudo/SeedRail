@@ -1,0 +1,78 @@
+# SeedRail 0.0.7 · 本机 Web 监控台
+
+Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。本阶段不编辑正式模板、不发布 Git 配置，也不提供全局依赖图。
+
+## 安装和开通账号
+
+按[本机服务说明](local-rpc.md)安装同版本的 Scheduler 和 Worker，按[管理服务说明](management-api.md)准备独立的服务凭据和 `management.json`。在仓库根目录使用项目 Python 3.14 虚拟环境和已安装的 Node.js、npm 构建。前端依赖在根目录 `pyproject.toml` 中声明。构建器在临时目录安装依赖并打印实际版本，最后只保留 Management wheel。运行时无需 Node 服务。
+
+```powershell
+.\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.7-py3-none-any.whl
+$cfg = 'C:/SeedRail/management.json'
+$desk = '.\venv\Scripts\seedrail-management.exe'
+& $desk account -o config $cfg -o principal alice -o action password
+& $desk account -o config $cfg -o principal alice -o action grant -o rights 'view,logs,temporary,operate,rerun'
+& $desk serve -o config $cfg
+```
+
+如果同版本的纯 API 包已经安装，先用 `pip install --force-reinstall --no-deps` 安装构建出的 Management wheel。浏览器访问 `http://127.0.0.1:8402/`，端口以配置为准。只在受信任的本机使用。Cookie 不按端口隔离，不要把这个 HTTP 服务代理到公网。数据库包含确认所需的命令和环境变量，须限制操作系统文件访问权限。
+
+管理员交互输入初始密码两次，长度 12 至 256 个字符。账号名沿用原 `principal`，保留任务归属和审计。新用户初始权限为空，已有用户开通登录时可跳过授权命令以保留原权限。首次登录和管理员重置后须先改密，改密成功后重新登录。
+
+| 管理动作 | 效果 |
+| --- | --- |
+| `account -o action password` | 设置或重置密码，注销该用户所有 Web 会话，保留个人令牌 |
+| `account -o action grant -o rights 'view,operate'` | 替换整组权限，保留现有凭据。用 `none` 清空授权 |
+| `access -o rights revoke` | 只撤销个人令牌。发放新令牌时指定的权限会同时用于 Web |
+| `account -o action disable` | 禁止登录，注销所有会话，撤销个人令牌，保留历史 |
+| `account -o action enable` | 允许使用账号密码重新登录，旧令牌和会话仍然失效 |
+
+表中各命令均需提供 `-o config` 和 `-o principal`。不要把用户名重新分配给另一人。只向可以操作 Worker 账户的人授予 `temporary`。管理员也要单独获得 `logs` 才能查看原始输出。完整权限表见[Management API](management-api.md)。
+
+## 登录、锁定与换班
+
+Management 使用 Argon2id 存储密码验证信息。一个用户名在 60 秒内连续验证失败 5 次会暂时限流。浏览器仅使用 HttpOnly、SameSite=Strict 的会话 Cookie，服务端保存会话标识摘要。浏览器写入时检查主机、来源和会话绑定的防伪令牌。脚本继续使用 Bearer，不能与浏览器会话混用。
+
+在 `management.json` 顶层可设置 `idle_seconds`（默认 1800）和 `lifetime_seconds`（默认 43200）。例如 09:00 登录后无人操作，09:30 锁定。09:20 交互则空闲期限延至 09:50，最迟 21:00 仍须重新登录。键盘与指针操作节流上报，页面轮询、重连和查询日志不续期。锁定后卸载页面和缓存，已派发任务继续运行。右上角账号菜单可改密或退出。
+
+## 从等待原因查到原始日志
+
+1. 在“任务”中按业务日期、任务组和实例状态筛选，每页 25 条。点击任务，核对业务日、版本、活动执行、最近执行与最佳结果。列表显示观测时间和帧号。失联时旧数据标明过时并禁用操作。
+2. 周一的估值若依赖周五行情，点击“候选上游”会定位到周五。未登记时保留原键并说明缺失。候选列表不代表实际使用的结果，实际证据请看选中执行的“首次放行证据”。
+3. 在执行历史中固定执行编号。自动重试只提示新执行，切换编号后再看新日志。页面按运行库、执行 ID 和输出流读取原 Worker 的字节偏移，增量解码 UTF-8，保留最近 131072 个 UTF-16 代码单元。文件截断后点击“从头重读”。命令自行打印的秘密仍可能出现在日志中。
+4. 在“Worker”分别看心跳、实际占用、预约和可新派容量。实际占用可能已包含在预约中。刷新页面不会解除存储故障。
+
+## 临时任务、人工操作和恢复
+
+在“新建临时任务”中逐项填写可执行文件和参数。可填写初态、标签、期待退出码、时间窗口、目录、环境、依赖、超时和重试。时间使用本机时区，超时与重试间隔单位为秒。期待退出码留空或 `[]` 时，命令在时限内正常退出即成功。可能产生重复写入的命令应慎用自动重试。
+
+只有本人能核对未提交的完整参数，环境值在预览中隐藏。预览不占 Worker。Web 的一份预览只对应一笔请求。两页同时确认由管理库唯一键去重，另一页收到通知后重新读取服务端，也会在可见时每两秒补查。提交登记后历史与预览只显示摘要和回执。离线页已经显示的内容须在重连后才能更新。另建独立实例要选择“另建任务”重新预览。
+
+暂停、恢复、直接放行、强制重跑、取消执行、跳过和废弃成功结果都作用于实例。选择历史执行只影响查看范围。同一版本内，取消会作用于当前重试。版本或运行库变化时拒绝旧操作。强制重跑创建新执行。取消等待 Worker 停止确认时仍保留容量，回执与最终执行结果分别展示。详见[调度语义](scheduler-runtime.md)。
+
+“我的请求”展示本人最近 100 笔以及仍待核对、待停止的记录。连接中断时先查回执。只有原 Scheduler 确认没有受理，才允许本人明确重发原请求。浏览器不会自动重放写入。审计页可按用户、请求、任务、业务日期或执行 ID 查询。
+
+## Web API 增量
+
+下列路径均以 `/v1/` 开头。会话请求使用浏览器同源 Cookie。登录外的写请求需附 `X-SeedRail-CSRF`。浏览器也在读取业务数据时携带该字段以识别旧标签页。
+
+| 接口 | 行为 |
+| --- | --- |
+| `POST session/login`、`GET session` | 登录或核验本人，返回权限、改密标志、防伪令牌、到期时间 |
+| `POST session/activity`、`POST session/logout` | 记录前台交互，或结束本次会话 |
+| `POST account/password` | 验证当前密码后更新并注销所有会话 |
+| `GET temporary-tasks/previews/{id}`、`POST temporary-tasks/previews/{id}/confirm` | 查询本人预览或确认冻结内容，确认正文为 `{}` |
+| `GET operations`、`GET operations/{id}` | 本人请求摘要、原决定与执行现状 |
+| `POST operations`、`POST operations/{id}/reconfirm` | Web 人工操作需提供 `expected_source` 和 `expected_version`。重新确认的正文为 `{}` |
+
+## 复验
+
+在已安装 Edge 的 Windows 上使用下列入口。可用 `SEEDRAIL_BROWSER` 选择已安装的 Chromium 发行渠道。每套检查在 Python 临时目录中运行，清理后核验目录已删除。单独检查页面时附加 `-o suite web`。
+
+```powershell
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o wheel
+```
+
+浏览器用例实际启动三个服务，完成首次改密，检查跨日依赖，预览暂停的持仓核对命令并在第二页查看回执。恢复任务后核对两路中文日志，重启 Management 和 Scheduler，再强制重跑。测试以业务文件中的实际追加次数检查是否发生了多余启动。
