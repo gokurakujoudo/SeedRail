@@ -4,10 +4,12 @@ import sqlite3
 
 from pydantic import TypeAdapter
 from seedrail_contracts.dependency_order import iterate_targets
+from seedrail_contracts.seed_batches import ImportReceipt
 from seedrail_scheduler.domain.execution_records import (
     ExecutionAccepted,
     TaskExecution,
     TaskInstance,
+    WorkerUpdate,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame
 from seedrail_scheduler.domain.status_events import StatusEvent
@@ -65,7 +67,12 @@ def save_execution(db: sqlite3.Connection, execution: TaskExecution) -> None:
             _EXECUTION.dump_json(execution).decode(),
         ),
     )
-    if execution.accepted_at or execution.started_at or execution.finished_at:
+    if (
+        execution.worker is None
+        or execution.accepted_at
+        or execution.started_at
+        or execution.finished_at
+    ):
         db.execute("DELETE FROM dispatch_intents WHERE execution_id=?", (eid,))
 
 
@@ -90,6 +97,12 @@ def save_frame(
         save_instance(db, runtime.versions[key][version])
     ids = {e.execution_id for e in frame.notifications if e.execution_id is not None}
     ids.update(e.execution_id for e in frame.dispatches)
+    ids.update(frame.stop_requests)
+    ids.update(
+        e.execution_id
+        for e in frame.events
+        if isinstance(e, WorkerUpdate) and e.execution_id in runtime.executions
+    )
     ids.update(
         e.execution_id
         for e in frame.events
@@ -98,11 +111,27 @@ def save_frame(
     for eid in sorted(ids):
         save_execution(db, runtime.executions[eid])
     db.executemany(
-        "INSERT INTO dispatch_intents VALUES(?,?,?,?)",
+        "INSERT OR REPLACE INTO dispatch_intents VALUES(?,?,?,?)",
         (
             (item.execution_id, frame_id, position, item.worker)
             for position, item in enumerate(frame.dispatches)
         ),
+    )
+    db.executemany(
+        "INSERT INTO assignments VALUES(?,?,?)",
+        [(item.execution_id, item.dispatch_seq, item.worker) for item in frame.dispatches],
+    )
+    db.executemany(
+        "INSERT OR REPLACE INTO seed_results VALUES(?,?,?)",
+        [
+            (
+                r.submission_id,
+                r.key.task_instance_id,
+                TypeAdapter(ImportReceipt).dump_json(r).decode(),
+            )
+            for r in frame.receipts
+            if r.submission_id and r.key
+        ],
     )
     db.executemany(
         "INSERT INTO hook_events(frame_id,topic,payload) VALUES(?,?,?)",

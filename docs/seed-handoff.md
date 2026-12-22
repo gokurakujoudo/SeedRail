@@ -1,4 +1,6 @@
-# SeedRail 0.0.2 · 从任务模板到 Scheduler
+# SeedRail 0.0.5 · 从任务模板到 Scheduler
+
+已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
 一次 Seed 只展开一个组在一个业务日期的任务。Seeder 将已求值的定义写入 UTF-8 JSON。持有 Scheduler 的宿主选定文件并显式导入。预览、导出和导入分别有独立的成功条件。
 

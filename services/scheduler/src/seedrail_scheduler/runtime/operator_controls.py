@@ -1,5 +1,7 @@
 """Validate operator requests against the current attempt before changing the queue."""
 
+from dataclasses import replace
+
 from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskControl
 
@@ -54,6 +56,10 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
             return
         if active.dispatched_at is not None and action != ControlAction.CANCEL:
             rejected.append(f"{message} Stop execution {active.execution_id} first.")
+            return
+        if active.worker and runtime.workers[active.worker].managed:
+            runtime.executions[active.execution_id] = replace(active, stop_reason="cancel")
+            runtime.current_frame.stop_requests.append(active.execution_id)
             return
         # A cancellation event confirms that the simulated worker has stopped.
         runtime.finish_execution(task, STOP_ACTIONS[action])

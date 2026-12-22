@@ -6,12 +6,14 @@ from enum import StrEnum
 
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
+from seedrail_contracts.worker_dispatch import ExecutionReport, StopReason
 
 from .worker_events import DispatchExpired as DispatchExpired
 from .worker_events import ExecutionAccepted as ExecutionAccepted
 from .worker_events import ExecutionFinished as ExecutionFinished
 from .worker_events import ExecutionStarted as ExecutionStarted
 from .worker_events import WorkerSnapshot as WorkerSnapshot
+from .worker_events import WorkerUpdate as WorkerUpdate
 
 
 class DependencyVerdict(StrEnum):
@@ -65,6 +67,9 @@ class TaskExecution:
     :param attempt: One-based number within this version.
     :param task_instance_version: Immutable definition version used by this attempt.
     :param worker: Worker that reserved a slot, if dispatched.
+    :param dispatch_seq: Binding number within this attempt.
+    :param stop_reason: Durable stop pending confirmation.
+    :param observation: Latest validated Worker evidence.
     :param dispatched_at: Time the scheduler reserved the slot.
     :param inputs: Dependency evidence frozen at dispatch.
     :param queued_at: Time the scheduler created this attempt.
@@ -94,6 +99,9 @@ class TaskExecution:
     error: str | None = None
     state: TaskState = TaskState.INITIALIZED
     task_instance_version: int = 0
+    dispatch_seq: int = 0
+    stop_reason: StopReason | None = None
+    observation: ExecutionReport | None = None
 
     def __post_init__(self) -> None:
         """Show the attempt's own terminal state even if an earlier result ranks higher.
@@ -274,7 +282,8 @@ class ExecutionSuperseded:
 
 
 type SchedulerEvent = (
-    TaskSpec
+    WorkerUpdate
+    | TaskSpec
     | SeedBatch
     | WorkerSnapshot
     | ExecutionAccepted

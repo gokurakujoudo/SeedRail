@@ -80,6 +80,11 @@ def prepare_store(root: Path, worker: str) -> None:
     if not flag.exists():
         flag.write_bytes(b"0" if (root / "worker.sqlite").exists() else b"1")
     with write_store(root) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS identity_store(
+            id INTEGER PRIMARY KEY, store_id TEXT, boot INTEGER)""")
+        db.execute("INSERT OR IGNORE INTO identity_store VALUES(1,lower(hex(randomblob(16))),0)")
+        db.execute("""CREATE TABLE IF NOT EXISTS withdrawals(
+            source TEXT,eid INTEGER,seq INTEGER,request TEXT,PRIMARY KEY(source,eid,seq))""")
         db.execute("""CREATE TABLE IF NOT EXISTS worker(
             id INTEGER PRIMARY KEY, name TEXT, fault TEXT, since_at TEXT)""")
         db.execute("INSERT OR IGNORE INTO worker VALUES (1,?,'',NULL)", (worker,))
@@ -89,6 +94,7 @@ def prepare_store(root: Path, worker: str) -> None:
         db.execute("""CREATE TABLE IF NOT EXISTS executions(
             source TEXT, eid INTEGER, ticket TEXT UNIQUE, request TEXT, report TEXT,
             cwd TEXT, logs TEXT, stop TEXT, claimed INTEGER DEFAULT 0, done INTEGER DEFAULT 0,
+            revision INTEGER DEFAULT 1, confirmed INTEGER DEFAULT 0,
             PRIMARY KEY(source,eid))""")
 
 
@@ -111,6 +117,13 @@ def find_record(db: sqlite3.Connection, request: DispatchRequest) -> ExecutionRe
     :raises ValueError: The same ID was used for a different request.
     :raises sqlite3.Error: The reservation could not be read.
     """
+    if db.execute(
+        "SELECT 1 FROM withdrawals WHERE source=? AND eid=? AND seq=?",
+        (request.source, request.execution_id, request.dispatch_seq),
+    ).fetchone():
+        raise ValueError(
+            f"Dispatch {request.dispatch_seq} for execution {request.execution_id} has been withdrawn."
+        )
     row = db.execute(
         "SELECT * FROM executions WHERE source=? AND eid=?", (request.source, request.execution_id)
     ).fetchone()
@@ -132,7 +145,7 @@ def save_report(db: sqlite3.Connection, report: ExecutionReport) -> None:
     :raises sqlite3.Error: Evidence could not be saved.
     """
     db.execute(
-        "UPDATE executions SET report=?,done=? WHERE ticket=? AND done=0",
+        "UPDATE executions SET revision=revision+1,report=?,done=? WHERE ticket=? AND done=0",
         (report.model_dump_json(), report.reason is not None, report.ticket),
     )
 
@@ -166,3 +179,7 @@ def finish_report(
             reason=reason, detail=detail, finished_at=report.finished_at or datetime.now(UTC)
         )
     )
+
+
+class AdmissionClosed(RuntimeError):
+    """Signal a storage failure before reservation."""
