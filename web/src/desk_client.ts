@@ -133,7 +133,11 @@ export function showTime(value: string) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
 }
 export function canAccess(s: DeskSession, right: string) {
-  return s.rights.includes(right) || (right != 'logs' && s.rights.includes('admin'))
+  return (
+    s.rights.includes(right) ||
+    (right === 'config_view' && s.rights.includes('config_edit')) ||
+    (right != 'logs' && s.rights.includes('admin'))
+  )
 }
 export function changeView(route: RouteState) {
   location.hash = new URLSearchParams(route).toString()
@@ -151,7 +155,12 @@ export function notifyTabs(kind: string) {
     channel.close()
   }
 }
-export async function sendRequest<T>(path: string, session?: DeskSession, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function sendRequest<T>(
+  path: string,
+  session?: DeskSession,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   let reply: Response
   try {
     reply = await fetch('/v1/' + path, {

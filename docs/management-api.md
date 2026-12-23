@@ -1,10 +1,10 @@
-# SeedRail 0.0.7 · Management 本机 API
+# SeedRail 0.0.8 · Management 本机 API
 
-操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。Git 配置治理留到后续阶段。
+操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。审批、合并与发布留到后续阶段。
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.7 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.8 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 
@@ -33,7 +33,9 @@ $cfg = 'C:/SeedRail/management.json'
 | `operate` | `pause`、`resume`、`cancel`、`skip` |
 | `release`、`rerun`、`abolish` | 分别对应 `mark_as_ready`、`force_rerun`、`abolish` |
 | `audit` | 查询操作审计 |
-| `admin` | 除原始日志外的全部权限，可操作他人的临时任务 |
+| `config_view` | 查看已提交的配置、历史和逐行作者，按日期及参数模拟 |
+| `config_edit` | 包含配置查看，可复制可见内容、创建支线，只有作者可改删自己的支线 |
+| `admin` | 除原始日志外的全部权限，可操作他人的临时任务，可导入只读正式历史，不能改删他人支线 |
 
 所有临时任务的七种人工操作都要求调用者是创建者或管理员，并具备相应权限。脚本使用个人令牌，浏览器使用服务器会话，两者共用同一身份和权限。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
 

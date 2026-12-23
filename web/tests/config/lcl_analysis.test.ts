@@ -1,0 +1,195 @@
+import { expect, it } from 'vitest'
+import { analyzeTemplate } from '../../src/config/lcl_analysis'
+
+const pricing = `__LCL_VERSION__: 1
+task_group_template_id: "pricing"
+task_group_id_template: f"{task_group_template_id}.{fund}"
+tasks.close.task_instance_id_template: f"{task_group_id}.{task_id}"
+tasks.close.business_calendar: desk_calendar
+tasks.close.argv: ["import", fund, to_ymd(prior)]
+tasks.close.expected_exit_codes: [0, 2]
+tasks.close.retries: count
+tasks.close.not_before: at_time(as_of_date, "18:30+08:00")
+tasks.close.retry_delay: duration(seconds=10)
+desk_calendar: calendars.ALL_WEEKDAYS - calendars.FRIDAYS
+prior: business_calendar.prev_bd(as_of_date)
+parameters.fund.type: "str"
+parameters.count.type: "int"
+parameters.count.default: 0`
+
+function readErrors(source: string) {
+  return analyzeTemplate(source)
+    .issues.map((issue) => issue.message)
+    .join('\n')
+}
+
+it('infers date, calendar, command and runtime input types across forward references without preview', () => {
+  const result = analyzeTemplate(pricing)
+  expect(result.issues).toEqual([])
+  expect(Object.fromEntries(result.types)).toMatchObject({
+    count: 'int',
+    fund: 'str',
+    prior: 'date',
+    desk_calendar: 'BDCalendar',
+    'tasks.close.argv': 'list[str]',
+    'tasks.close.retry_delay': 'timedelta',
+    'tasks.close.task_instance_id_template': 'str',
+    'tasks.close.not_before': 'datetime',
+    'tasks.close.expected_exit_codes': 'list[int]',
+    'tasks.close.retries': 'int',
+  })
+})
+
+it.each(['"weekday"', '"weekdays"', 'calendars.WEEKDAY', 'weekday'])(
+  'points the user to the native calendar when given %s',
+  (value) => {
+    const result = analyzeTemplate(pricing.replace('business_calendar: desk_calendar', 'business_calendar: ' + value))
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        startLineNumber: 5,
+        message: expect.stringContaining('calendars.ALL_WEEKDAYS'),
+      }),
+    )
+  },
+)
+
+it('flags invalid retry budgets, command values and unsupported exit code elements on their own lines', () => {
+  const changed = pricing
+    .replace('retries: count', 'retries: fund')
+    .replace('[0, 2]', '[0, "2"]')
+    .replace('"import", fund', '"import", count')
+    .replace('default: 0', 'default: False')
+  const errors = readErrors(changed)
+  for (const field of [
+    'tasks.close.retries',
+    'tasks.close.expected_exit_codes',
+    'tasks.close.argv',
+    'parameters.count.default',
+  ])
+    expect(errors).toContain(field)
+  expect(readErrors(pricing.replace('[0, 2]', '[]'))).toBe('')
+  expect(readErrors(pricing.replace('[0, 2]', 'None'))).toBe('')
+})
+
+it('accepts disabled historical templates with incomplete task bodies while still checking syntax and identity', () => {
+  const disabled = 'task_group_template_id: "prices"\nenabled: False\ntasks.fx.missing: stale'
+  expect(readErrors(disabled)).toEqual('')
+  expect(readErrors(disabled + '\nbad: ]')).toContain('closing bracket')
+  expect(readErrors(disabled.replace('"prices"', '""'))).toContain('fixed')
+  expect(readErrors(disabled.replace('False', '1'))).toContain('literal')
+  expect(readErrors('enabled: false')).toContain('task_group_template_id')
+})
+
+it('keeps continuation lines, Unicode names, escaped strings and nested expressions in scope', () => {
+  const desk =
+    pricing +
+    `
+tasks.close.tags: ["closing", \\ # desk
+ "europe"]
+tasks.close.cwd: "C:\\\\desk#2"
+tasks.close.env: {"FUND":fund}
+tasks.close.depends: {"rule":"ALL", "children":[{"task_instance_id":"pricing", "as_of_date":prior}]}
+tasks.close.initial_state: "Paused"
+tasks.close.priority: -1
+parameters.重试.type: 'float'
+parameters.重试.default: .75
+wire: b"abc"
+marker!: 'label'
+expiry: calendars.nth_business_day_of_month(desk_calendar, -1).this_or_prev_bd(as_of_date)
+day: calendars.ALL_DAYS.next_bd(as_of_date)
+window: (count + 1)
+ratio: count / 2
+valid: count > 0
+invalid: not valid
+holidays: ~desk_calendar
+choices: {'a', 'b'}
+args: [str(n) for n in range(count)]
+label: fund if count else "empty"
+open_day: as_of_date + duration(days=1)
+readable: text.join(",", [fund])
+flags: 0x1e
+escaped: f"{{strategy}} {fund}"
+keys: ()
+region: "str"
+parameters.region_code.type: region
+parameters.region_code.default: "UK"
+`
+  const result = analyzeTemplate(desk.replaceAll('\n', '\r\n'))
+  expect(result.issues).toEqual([])
+  expect(Object.fromEntries(result.types)).toMatchObject({
+    expiry: 'date',
+    day: 'date',
+    window: 'int',
+    ratio: 'float',
+    valid: 'bool',
+    invalid: 'bool',
+    wire: 'bytes',
+    marker: 'str',
+    holidays: 'BDCalendar',
+    choices: 'set',
+    args: 'unknown',
+    label: 'unknown',
+    open_day: 'unknown',
+    readable: 'str',
+    flags: 'int',
+    'tasks.close.env': 'dict',
+    keys: 'tuple',
+    region_code: 'unknown',
+  })
+})
+
+it.each([
+  ['using "other.lclcfg"', 'one file'],
+  ['calendar_tables: {}', 'business_calendar'],
+  ['calendars: {}', 'business_calendar'],
+  ['business_calendar: calendars.MONDAYS', 'reserved'],
+  ['task_instance_id_template: "dup"', 'tasks.<name>'],
+  ['task_group_template_id: f"{fund}"', 'fixed'],
+  ['__LCL_VERSION__: 2', 'first declaration'],
+  ['tasks.new.argv: ["run", missing]', 'Unknown name'],
+  ['tasks.new.argv: []', 'Provide a command'],
+  ['tasks.new.retries: -1', 'positive integer'],
+  ['tasks.new.initial_state: "Running"', 'Initialized'],
+  ['tasks.new.command: "prices"', 'Unknown field'],
+  ['tasks.new', 'colon'],
+  ['tasks.new: ', 'expression'],
+  ['tasks: []', 'Unknown field'],
+  ['tasks.if.argv: []', 'reserved'],
+  ['tasks.close.retries: 4', 'only once'],
+  ['parameters.default.type: "str"', 'distinct parameter'],
+  ['tasks.fx.argv: [f"export-{missing}"]', 'f-string'],
+  ['tasks.fx.timeout: duration', 'callable'],
+  ['parameters.task_id.type: "int"', 'distinct parameter'],
+  ['parameters.group.type: "string"', '"str"'],
+  ['parameters.group.default: "desk"', 'parameters.group.type'],
+  ['count_flag: 1__2', 'literal'],
+  ['condition: $', 'literal'],
+  ['1: "unexpected"', 'reserved'],
+  ['label: "unfinished', 'literal'],
+  ['help: a +', 'Finish'],
+  ['close_date: business_calendar.pre_bd(as_of_date)', 'calendar member'],
+  ['close_date: desk_calendar.prev_bd(as_of_date]', 'closing bracket'],
+  ['close_date: business_calendar.prev_bd(as_of_date', 'Close this bracket'],
+  ['close_date: \\', 'next line'],
+  ['close_date: \\\n  # missing value', 'continuation line'],
+])('reports %s in the current document', (line, hint) => {
+  expect(readErrors(pricing + '\n' + line)).toContain(hint)
+})
+
+it('limits errors in damaged files and leaves cyclic or dynamically bound types to the Seeder', () => {
+  const source =
+    pricing +
+    '\nfeed: target\ntarget: feed\nfield: [target]\n' +
+    'rate: request()[0]\nunknown_call: invalid().date()\ncalc: 1 +\nvar: ' +
+    '-'.repeat(30) +
+    '42'
+  expect(Object.fromEntries(analyzeTemplate(source).types)).toMatchObject({
+    feed: 'unknown',
+    target: 'unknown',
+    field: 'list',
+    rate: 'unknown',
+    var: 'unknown',
+    unknown_call: 'unknown',
+  })
+  expect(analyzeTemplate('bad\n'.repeat(200)).issues).toHaveLength(100)
+})

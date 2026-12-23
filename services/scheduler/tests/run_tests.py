@@ -81,7 +81,8 @@ def prepare_workspace(root: Path, wheel: bool, browser: bool = False) -> None:
 
         module = (root / "management" if wheel else root) / "src/seedrail_management"
         prepare_browser(root, module, True)
-        shutil.copytree(location / "tests", root / "tests/web")
+        # Run both sides of each browser scenario from the same staged snapshot.
+        shutil.copytree(root / "browser/tests", root / "tests/web")
     if wheel:
         run_module(
             root,

@@ -1,0 +1,119 @@
+"""Exercise isolated portfolio simulations with no repository-wide dependencies."""
+
+import asyncio
+import io
+import json
+import sys
+from types import SimpleNamespace
+
+import pytest
+from scenarios.template_scenario import PRICING, ROLLOVER, VALUATION
+from seedrail_seeder.snapshot_preview import serve_preview, simulate_group
+
+
+@pytest.mark.parametrize(
+    "expression,rollover",
+    [
+        ("calendars.ALL_WEEKDAYS", "20260209"),
+        ("calendars.ALL_DAYS", "20260207"),
+        ("calendars.WEDNESDAYS", "20260211"),
+        ("calendars.END_OF_MONTHS", "20260228"),
+        ("calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)", "20260210"),
+    ],
+)
+def test_choose_settlement_day(expression, rollover):
+    """Compute the next settlement day with the calendar entered in the editor.
+
+    :param expression: Native LCL singleton or calendar composition.
+    :param rollover: Next valid date after Friday, February 6.
+    :returns: None.
+    :raises AssertionError: The selected calendar leaks into the independent price import.
+    """
+    source = ROLLOVER.replace(
+        "tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        f"settlement: {expression}\ntasks.next_day_seeder.business_calendar: settlement",
+    )
+    report = asyncio.run(simulate_group("pricing", source, "2026-02-06", {"portfolio": "EU"}))
+    seeder, prices = report["preview"]["tasks"]
+    assert rollover in seeder["argv"]
+    assert prices["business_calendar"] == "ALL_WEEKDAYS"
+    if ".minus" not in expression:
+        assert seeder["business_calendar"] == expression.split(".")[1]
+
+
+@pytest.mark.parametrize("invalid", ['"weekday"', '"weekdays"', '"all_days"', '["MONDAYS"]'])
+def test_reject_calendar_aliases(invalid):
+    """Reject pseudo-calendar names before building the price import.
+
+    :param invalid: A quoted alias or collection in place of a calendar.
+    :returns: None.
+    :raises AssertionError: The editor would accept an unsupported expression.
+    """
+    text = PRICING.replace("calendars.ALL_WEEKDAYS", invalid)
+    with pytest.raises(ValueError, match="prices.business_calendar.*calendars.ALL_WEEKDAYS"):
+        asyncio.run(simulate_group("pricing", text, "2026-02-06", {"portfolio": "EU"}))
+
+
+def test_render_rollover(monkeypatch):
+    """Check the Friday rollover without exposing a host path or emitting a Seed.
+
+    :param monkeypatch: Replace only the private JSON pipe.
+    :returns: None.
+    """
+    request = dict(
+        template="pricing", source=ROLLOVER, day="2026-02-06", parameters={"portfolio": "HK"}
+    )
+    stream = io.BytesIO()
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode()))
+        )
+        patch.setattr(sys, "stdout", SimpleNamespace(buffer=stream))
+        serve_preview()
+    report = json.loads(stream.getvalue())
+    assert report["preview"]["group"] == "pricing.HK"
+    tasks = report["preview"]["tasks"]
+    assert "20260209" in tasks[0]["argv"] and "<snapshot>" in str(tasks)
+    assert "seedrail-snapshot-" not in str(report)
+    assert tasks[1]["expected_exit_codes"] is None
+    assert report["preview"]["parameters"]["source"] == "exchange"
+
+
+def test_check_identity():
+    """Keep one group identity across saves and reject dependencies on other files.
+
+    :returns: None.
+    """
+    for text in [
+        PRICING.replace("pricing", "renamed"),
+        PRICING + 'using "../shared.lclcfg"\n',
+        VALUATION.replace('"nav"', '"pricing"'),
+        PRICING + "enabled: 1\n",
+        PRICING + "enabled: True\nenabled: False\n",
+        PRICING + "enabled: flag\n",
+    ]:
+        with pytest.raises(ValueError):
+            asyncio.run(simulate_group("pricing", text))
+    broken = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: False\ntasks.bad.argv: unknown\n'
+    assert asyncio.run(simulate_group("pricing", broken)) == {"enabled": False, "parameters": {}}
+    assert asyncio.run(simulate_group("", PRICING, header_only=True)) == {
+        "template": "pricing",
+        "enabled": True,
+        "parameters": {},
+    }
+    with pytest.raises(ValueError, match="task_group_template_id"):
+        asyncio.run(simulate_group("", PRICING))
+    form = asyncio.run(simulate_group("pricing", PRICING))
+    assert form["enabled"] and "portfolio" in form["parameters"] and "preview" not in form
+
+
+def test_quote_integral_weight():
+    """Restore the declared floating-point type after browser number serialization.
+
+    :returns: None.
+    """
+    source = PRICING + 'parameters.weight.type: "float"\n'
+    report = asyncio.run(
+        simulate_group("pricing", source, "2026-02-09", {"portfolio": "B", "weight": 1})
+    )
+    assert type(report["preview"]["parameters"]["weight"]) is float

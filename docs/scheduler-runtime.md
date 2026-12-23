@@ -1,4 +1,4 @@
-# SeedRail 调度引擎 · 0.0.7
+# SeedRail 调度引擎 · 0.0.8
 
 Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。`StepScheduler` 在内存中运行，`SQLiteScheduler` 支持同版重启恢复和[提交后事件钩子](scheduler-store.md)。两者共用同一套调度规则，调度器不会启动业务子进程。
 
@@ -61,7 +61,7 @@ conda run -n py314 python -m venv venv
 
 ## 模块与测试
 
-三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、Git 配置仓库或本机业务数据。
+三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、模板版本库或本机业务数据。
 
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |

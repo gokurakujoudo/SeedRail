@@ -1,0 +1,61 @@
+"""Use the installed Seeder as an optional, process-isolated interpreter."""
+
+import json
+import os
+import subprocess
+import sys
+from importlib.util import find_spec
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from seedrail_contracts.rpc_transport import ProtocolError
+
+from .config_rules import check_content
+
+BOOT = """import sys
+sys.path[:0]=sys.argv[1:]
+from seedrail_seeder.snapshot_preview import serve_preview
+serve_preview()
+"""
+
+
+def run_preview(**request: Any) -> dict[str, Any]:
+    """Start a fresh interpreter with only application module paths and local temp settings.
+
+    :param request: One template text, its permanent ID and optional business inputs.
+    :returns: Sanitized metadata with no executable Seed document.
+    :raises ProtocolError: Missing package, invalid template or resource limit.
+    """
+    packages: list[str] = []
+    for name in ("seedrail_seeder", "seedrail_contracts"):
+        spec = find_spec(name)
+        if not spec or not spec.submodule_search_locations:
+            raise ProtocolError("seeder_unavailable", 503)
+        packages.append(str(Path(next(iter(spec.submodule_search_locations))).parent))
+    with TemporaryDirectory(prefix="seedrail-evaluate-") as folder:
+        try:
+            response = subprocess.run(
+                [sys.executable, "-IB", "-X", "utf8", "-c", BOOT, *packages],
+                cwd=folder,
+                env={
+                    "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+                    "TEMP": folder,
+                    "TMP": folder,
+                    "TMPDIR": folder,
+                },
+                input=json.dumps(request, ensure_ascii=False, allow_nan=False).encode(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=20,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise ProtocolError("invalid_group_preview", 422) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ProtocolError("preview_timeout", 503) from exc
+        if len(response.stdout) > 8 * 1024 * 1024:
+            raise ProtocolError("preview_too_large", 413)
+        result: dict[str, Any] = json.loads(response.stdout)
+        check_content(json.dumps(result, ensure_ascii=False))
+        return result

@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "seedrail-management"
-version = "0.0.7"
+version = "0.0.8"
 requires-python = ">=3.14"
-dependencies = ["lclang==1.1.4", "seedrail-contracts[rpc]==0.0.7", "pydantic>=2.12,<3", "argon2-cffi>=25.1,<26"]
+dependencies = ["lclang==1.1.4", "seedrail-contracts[rpc]==0.0.8", "pydantic>=2.12,<3", "argon2-cffi>=25.1,<26"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -15,4 +15,7 @@ where = ["src"]
 seedrail-management = "seedrail_management.management_command:run_command"
 
 [tool.setuptools.package-data]
-seedrail_management = ["web_static/*.html", "web_static/assets/*"]
+seedrail_management = ["web_static/*.html", "web_static/assets/*", "web_static/assets/vs/**/*"]
+
+[project.optional-dependencies]
+config = ["seedrail-seeder==0.0.8"]

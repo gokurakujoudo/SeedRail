@@ -13,7 +13,17 @@ from .worker_dispatch import DispatchRequest
 
 type RequestKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$")]
 type AccessRight = Literal[
-    "view", "logs", "temporary", "operate", "release", "rerun", "abolish", "audit", "admin"
+    "view",
+    "logs",
+    "temporary",
+    "operate",
+    "release",
+    "rerun",
+    "abolish",
+    "audit",
+    "admin",
+    "config_view",
+    "config_edit",
 ]
 
 

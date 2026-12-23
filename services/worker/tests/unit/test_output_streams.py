@@ -23,7 +23,6 @@ def test_disk_failure(tmp_path, monkeypatch, phase):
     def lose_storage(self, reader, output):
         """Replace one file operation with an out-of-space error.
 
-        :param self: Capture owner.
         :param reader: Child pipe.
         :param output: Real stream file.
         :returns: None.

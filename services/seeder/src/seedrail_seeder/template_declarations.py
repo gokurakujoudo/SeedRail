@@ -90,6 +90,11 @@ async def read_group(config: Config) -> GroupTemplate:
     :raises Exception: lclang cannot resolve a group or parameter expression.
     """
     parameters, tasks = index_sections(config)
+    if "calendars" in config.definitions:
+        raise ValueError(
+            f"The calendars namespace in {config.root_origin.name} belongs to LCL. "
+            "Use calendar_tables for standalone date tables."
+        )
     declarations: dict[str, dict[str, object]] = {}
     async with config.to_frame() as frame:
         for name, fields in parameters.items():
@@ -102,8 +107,8 @@ async def read_group(config: Config) -> GroupTemplate:
                 "task_group_template_id": await frame.get("task_group_template_id"),
                 "tasks": {name: tuple(fields) for name, fields in tasks.items()},
                 "parameters": declarations,
-                "calendars": await frame.get("calendars")
-                if "calendars" in config.definitions
+                "calendars": await frame.get("calendar_tables")
+                if "calendar_tables" in config.definitions
                 else {},
             }
         )

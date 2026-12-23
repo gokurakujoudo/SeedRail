@@ -16,6 +16,7 @@ from seedrail_contracts.seed_batches import collect_fields
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
+from ..config.config_service import ConfigService
 from ..identity.access_store import (
     AccessStore,
     DeskIdentity,
@@ -61,6 +62,7 @@ class ManagementService(BrowserRequests):
         super().__init__(store, config, client)
         self.app = make_server()
         self.sessions.mount_routes(self.app)
+        ConfigService(self.app, store, self.sessions)
         self.app.middleware("http")(secure_response)
         for path in (
             "instances",

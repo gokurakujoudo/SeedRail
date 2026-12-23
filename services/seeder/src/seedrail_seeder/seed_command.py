@@ -19,6 +19,7 @@ from lclang.workflow import (
 )
 from seedrail_contracts.seed_batches import encode_batch
 
+from .group_switch import read_switch
 from .request_arguments import read_request
 from .task_templates import preview_seed
 from .template_inputs import SeedRequest
@@ -47,6 +48,12 @@ async def prepare_seed_task_func(
     :returns: Complete document for the delivery step.
     :raises ValueError: The template, request or task graph is invalid.
     """
+    identity, enabled = read_switch(args.template)
+    if not enabled:
+        return SeedDocument(
+            text=f"Skipped group {identity} for {args.as_of_date}: disabled. No Seed file created.\n",
+            output=None,
+        )
     batch = await preview_seed(args)
     if args.output and args.template.resolve() == args.output.resolve():
         raise ValueError(
@@ -190,7 +197,7 @@ def run_command(argv: list[str] | None = None) -> int:
     group = scan_commands(
         sys.modules[__name__], "seedrail_seeder", "Create Seed files for explicit Scheduler import."
     )
-    entrance = CliEntrance(group, version="0.0.7")
+    entrance = CliEntrance(group, version="0.0.8")
     # lclang expects a Python script label even for a Windows console launcher.
     return asyncio.run(
         entrance.run(

@@ -21,7 +21,13 @@ from seedrail_seeder.template_inputs import bind_template
             {},
             "as_of_date.*reserved",
         ),
-        (PRICING + 'business_calendar: "weekdays"\n', {}, "reserved.*business_calendar"),
+        (
+            PRICING + "business_calendar: calendars.ALL_WEEKDAYS\n",
+            {},
+            "reserved.*business_calendar",
+        ),
+        (VALUATION.replace("calendar_tables:", "calendars:"), {}, "calendars.*calendar_tables"),
+        (VALUATION.replace("bonds", "ALL_DAYS"), {}, "Calendar.*ALL_DAYS"),
         (PRICING.split("tasks.prices.")[0], {}, "tasks"),
         (VALUATION.replace('"2026-12-18":"Holiday",', ""), {}, "Calendar.*bonds"),
         (

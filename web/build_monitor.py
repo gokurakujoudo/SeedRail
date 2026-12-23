@@ -104,6 +104,8 @@ def prepare_browser(root: Path, package: Path, verify: bool) -> None:
             "--coverage.thresholds.branches=95",
         )
     run_tool("node", "monitor_build.mjs")
+    shutil.copytree(work / "node_modules/monaco-editor/min/vs", work / "dist/assets/vs")
+    shutil.copyfile(source / "editor_worker.js", work / "dist/assets/editor_worker.js")
     shutil.copytree(work / "dist", package / "web_static")
 
 

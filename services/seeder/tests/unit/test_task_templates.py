@@ -67,7 +67,7 @@ def test_isolate_portfolios(tmp_path):
 @pytest.mark.parametrize(
     "text,reason",
     [
-        (PRICING.replace('"weekdays"', '"tokyo"'), "prices.*2026-12-18.*tokyo"),
+        (PRICING.replace("calendars.ALL_WEEKDAYS", '"tokyo"'), "prices.*2026-12-18.*tokyo"),
         (PRICING.replace('f"{task_group_id}.{task_id}"', "42"), "string ID"),
         (PRICING.replace('f"{task_group_id}.{task_id}"', '"  "'), "nonblank"),
         (ROLLOVER.replace(".{task_id}", ""), "prices.*next_day_seeder.*both render"),

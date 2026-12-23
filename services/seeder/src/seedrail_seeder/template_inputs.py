@@ -5,10 +5,9 @@ from datetime import date, datetime, time
 from math import isfinite
 from pathlib import Path
 
-from lclang.config import Config, load_config
+from lclang.config import Config, ConfigSourceResolver, load_config
 from lclang.utils.calendar import (
-    ALL_DAYS,
-    ALL_WEEKDAYS,
+    BUILTIN_CALENDARS,
     BDCalendar,
     CalendarID,
     DayType,
@@ -26,6 +25,7 @@ class SeedRequest:
     :param template: Group configuration path.
     :param as_of_date: Requested business date, including historical dates.
     :param parameters: Literal values supplied by the caller.
+    :param resolver: Restricted source provider for a frozen preview.
     :param output: Export destination, absent for preview.
     """
 
@@ -33,6 +33,7 @@ class SeedRequest:
     as_of_date: date
     parameters: dict[str, ParameterValue]
     output: Path | None = None
+    resolver: ConfigSourceResolver | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,16 +71,17 @@ def build_calendars(group: GroupTemplate) -> dict[str, BDCalendar]:
     """Build finite calendars without treating gaps as holidays.
 
     :param group: Named date classifications declared by the configuration.
-    :returns: Built-in and explicitly bounded calendars.
+    :returns: Date tables supplied by the standalone CLI template. Native
+        calendar expressions resolve directly in the LCL frame.
     :raises ValueError: A calendar is empty, incomplete, ambiguous or invalid.
     """
-    result: dict[str, BDCalendar] = {"weekdays": ALL_WEEKDAYS, "all_days": ALL_DAYS}
+    result: dict[str, BDCalendar] = {}
     for name, entries in group.calendars.items():
         dates = {date.fromisoformat(k): DayType(v) for k, v in entries.items()}
         if (
             not dates
             or not name.strip()
-            or name in result
+            or CalendarID(name) in BUILTIN_CALENDARS
             or DayType.Undefined in dates.values()
             or (max(dates) - min(dates)).days + 1 != len(dates)
             or len(dates) != len(entries)
@@ -115,7 +117,7 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
         raise ValueError(
             f"Provide a business date for {request.template}. Received {request.as_of_date!r}."
         )
-    config = await load_config(request.template)
+    config = await load_config(request.template, resolver=request.resolver)
     names = {name.split(".")[0] for name in config.definitions}
     if conflicts := names & HOST_NAMES:
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
@@ -157,6 +159,7 @@ def resolve_parameters(
         if not name.isidentifier() or name in names | HOST_NAMES | {
             "parameters",
             "calendars",
+            "calendar_tables",
             "task_instance_id_template",
         }:
             raise ValueError(

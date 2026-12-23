@@ -8,31 +8,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field
 from seedrail_contracts.management_messages import (
     AccessRight,
     OperatorCommand,
     RequestKey,
 )
-from seedrail_contracts.rpc_messages import ServiceAddress, WireRecord
+from seedrail_contracts.rpc_messages import WireRecord
 from seedrail_contracts.rpc_transport import ProtocolError
 
-
-class ManagementSettings(WireRecord):
-    """Describe the local monitor and its private connection.
-
-    :param port: Loopback listening port.
-    :param idle_seconds: Inactivity limit for a browser session.
-    :param lifetime_seconds: Maximum time after login.
-    :param database: Private Management database.
-    :param scheduler: Local Scheduler and dedicated service credential.
-    """
-
-    port: int = Field(gt=0, le=65535)
-    idle_seconds: int = Field(default=1800, gt=0)
-    lifetime_seconds: int = Field(default=43200, gt=0)
-    database: Path
-    scheduler: ServiceAddress
+from ..config.config_models import ManagementSettings as ManagementSettings
 
 
 class DeskIdentity(WireRecord):
@@ -51,7 +35,11 @@ class DeskIdentity(WireRecord):
         :param right: Permission under consideration.
         :returns: Whether this identity can perform the action.
         """
-        return right in self.rights or (right != "logs" and "admin" in self.rights)
+        return (
+            right in self.rights
+            or (right == "config_view" and "config_edit" in self.rights)
+            or (right != "logs" and "admin" in self.rights)
+        )
 
     def require_access(self, right: str) -> None:
         """Reject actions before any Scheduler mutation.

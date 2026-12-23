@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from lclang.utils import to_ymd
-from lclang.utils.calendar import DayType
+from lclang.utils.calendar import BDCalendar, DayType
 from seedrail_contracts.dependency_order import iterate_targets, order_tasks
 from seedrail_contracts.seed_batches import SeedBatch, encode_batch
 from seedrail_contracts.task_definitions import (
@@ -86,9 +86,16 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
     try:
         async with bound.config.to_frame(preset=preset) as frame:
             name = await frame.get(field)
-        if not isinstance(name, str) or name not in bound.calendars:
-            raise ValueError(f"Unknown calendar {name!r}.")
-        calendar = bound.calendars[name]
+        if isinstance(name, BDCalendar):
+            calendar = name
+            name = calendar.calendar_id
+        elif isinstance(name, str) and name in bound.calendars:
+            calendar = bound.calendars[name]
+        else:
+            raise ValueError(
+                f"{field} needs a calendar. Use an expression such as calendars.ALL_WEEKDAYS "
+                f"without quotes. Received {name!r}."
+            )
         if await calendar.get_day_type(day) == DayType.Undefined:
             raise ValueError(f"Calendar {name!r} does not define {day}.")
         preset["business_calendar"] = calendar

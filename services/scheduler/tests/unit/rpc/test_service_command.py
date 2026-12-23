@@ -49,7 +49,6 @@ def test_service_commands(tmp_path, monkeypatch):
     async def bounded_service(self):
         """Expose a real ASGI app to an in-process test publisher.
 
-        :param self: Uvicorn host.
         :returns: None.
         """
         servers.append(self.config.host)
@@ -66,7 +65,6 @@ def test_service_commands(tmp_path, monkeypatch):
     async def receive_seed(self, method, url, **options):
         """Observe the CLI request after validation.
 
-        :param self: HTTP client.
         :param method: Transport operation.
         :param url: Loopback endpoint.
         :param options: Serialized command and credentials.
@@ -79,4 +77,4 @@ def test_service_commands(tmp_path, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "request", receive_seed)
     assert start_seeder(seed_args) == 0
     assert requests[0].url.params["submission_id"] == "quotes"
-    assert b"weekdays" in requests[0].content
+    assert b"ALL_WEEKDAYS" in requests[0].content
