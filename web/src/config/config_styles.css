@@ -75,8 +75,7 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
-.codeSurface,
-.lineHistory {
+.codeSurface {
   height: clamp(320px, 48vh, 690px);
   overflow: auto;
   min-width: 0;
@@ -90,21 +89,6 @@
   min-height: 0;
   padding: 0;
   border: 0;
-}
-.lineHistory pre {
-  margin: 0;
-  font:
-    13px/2 Consolas,
-    monospace;
-  white-space: pre;
-}
-.lineHistory b {
-  display: inline-block;
-  min-width: 165px;
-  padding-inline: 10px;
-  margin-right: 14px;
-  background: var(--wash);
-  color: var(--pine);
 }
 .sampleForm {
   align-items: end;
@@ -146,4 +130,43 @@
   .mast nav a {
     flex-shrink: 0;
   }
+}
+
+.configGrid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.branchRow small {
+  display: block;
+}
+.blankConfig {
+  padding: 32px;
+}
+.blankConfig p {
+  margin-top: 8px;
+}
+.configDesk .dangerAction {
+  color: #9e3828;
+}
+.configCode .configLine select {
+  max-width: 36%;
+  text-overflow: ellipsis;
+}
+.configLine label {
+  max-width: 100%;
+}
+.configDesk form.configLine {
+  align-items: end;
+}
+.configDesk form.configLine input {
+  width: 100%;
+  margin-top: 4px;
+}
+.configDesk form.configLine input[type='file'] {
+  max-width: 250px;
+}
+.configDesk aside h3:not(:first-child) {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
 }

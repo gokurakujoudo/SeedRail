@@ -8,21 +8,9 @@ from seedrail_contracts.management_messages import RequestKey
 from seedrail_contracts.rpc_messages import ServiceAddress, WireRecord
 
 
-class GitSettings(WireRecord):
-    """Select an independent repository on the Management host.
-
-    :param executable: Local Git binary.
-    :param config_repo: Absolute business repository root.
-    """
-
-    executable: Path = Path()
-    config_repo: Path = Path()
-
-
 class ManagementSettings(WireRecord):
     """Describe the local monitor and its private connection.
 
-    :param git: Optional configuration editor connection.
     :param port: Loopback listening port.
     :param idle_seconds: Inactivity limit for a browser session.
     :param lifetime_seconds: Maximum time after login.
@@ -30,7 +18,6 @@ class ManagementSettings(WireRecord):
     :param scheduler: Local Scheduler and dedicated service credential.
     """
 
-    git: GitSettings | None = None
     port: int = Field(gt=0, le=65535)
     idle_seconds: int = Field(default=1800, gt=0)
     lifetime_seconds: int = Field(default=43200, gt=0)
@@ -39,17 +26,27 @@ class ManagementSettings(WireRecord):
 
 
 class ConfigRequest(WireRecord):
-    """Accept only relative files, fixed identifiers and literal simulation inputs."""
+    """Select one group, an optional snapshot and a named branch.
 
-    repo: str = ""
-    base: str = ""
-    commit: str = ""
-    draft: str = ""
-    revision: int = -1
-    files: dict[str, str] | None = None
-    path: str = ""
+    :param template: Stable task_group_template_id.
+    :param branch: User-chosen branch name for creation.
+    :param version: Opaque snapshot identifier scoped to the template.
+    :param stamp: Last observed content token for conflict detection.
+    :param source: Complete single-file text when saving.
+    :param official: Existing main version number for a read-only history import.
+    :param note: Optional description of this change.
+    :param day: Business date for simulation.
+    :param parameters: Literal, non-sensitive business inputs.
+    :param request_id: Idempotency key for mutations.
+    """
+
+    template: str = Field(default="", max_length=128)
+    branch: str = Field(default="", max_length=100)
+    version: str = ""
+    stamp: str = ""
+    source: str | None = None
+    official: int | None = Field(default=None, strict=True, gt=0, le=2147483647)
+    note: str = Field(default="", max_length=300)
     day: date | None = None
     parameters: dict[str, str | bool | int | float] = Field(default_factory=dict)
-    message: str = Field(default="", max_length=300)
     request_id: RequestKey | None = None
-    proof: str = ""

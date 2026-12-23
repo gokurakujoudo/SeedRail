@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor'
-import { HistoryRows } from './config_client'
 
 type MonacoLoader = { config: (options: object) => void; (deps: string[], success: () => void, failure: () => void): void }
 declare global {
@@ -36,7 +35,7 @@ function loadEditor() {
     })
   return loading
 }
-export type EditorMode = '编辑' | '并排' | '统一' | '追溯'
+export type EditorMode = '编辑' | '并排' | '统一'
 
 export function SourceEditor({
   value,
@@ -44,21 +43,18 @@ export function SourceEditor({
   mode,
   editable,
   update,
-  history,
 }: {
   value: string
   original: string
   mode: EditorMode
   editable: boolean
   update: (text: string) => void
-  history?: HistoryRows
 }) {
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   const initial = useRef(value)
   initial.current = value
   useEffect(() => {
-    if (mode === '追溯') return
     let cancelled = false,
       release = () => {}
     loadEditor()
@@ -106,19 +102,6 @@ export function SourceEditor({
       release()
     }
   }, [mode, original, editable && mode === '编辑', update, mode === '编辑' ? null : value])
-  if (mode === '追溯')
-    return (
-      <div className="lineHistory">
-        {value.split(/\r?\n/).map((text, i) => (
-          <pre key={i}>
-            <b>
-              {history?.commits[i]?.slice(0, 8)}　{history?.blame[i]}
-            </b>
-            {i + 1}　{text}
-          </pre>
-        ))}
-      </div>
-    )
   return failed ? (
     <p role="alert">编辑器资源加载失败，请检查 Management 安装包。</p>
   ) : (

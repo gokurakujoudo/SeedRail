@@ -6,15 +6,20 @@ import { makeNetwork, profile } from './monitor_fixture'
 import { PreviewPanel } from '../src/config/preview_panel'
 import { SourceEditor } from '../src/config/source_editor'
 
-const main = 'a'.repeat(40),
-  branch = 'b'.repeat(40),
-  key = 'e'.repeat(32)
-const file = 'groups/market.lclcfg',
-  files = { [file]: 'enabled: True' }
-const status = { repo: 'market', base: main, branches: { main }, drafts: [{ id: key, base: main, revision: 0 }] }
-const view = { base: main, files, original: files, parent: main, revision: 0 }
-const group = { path: file, enabled: true, parameters: { fund: { display_title: '基金', type: 'str', default: null } } }
-const report = { groups: { market: group }, missing: ['market'], affected: ['market'], proof: 'scope', evidence: {} }
+const row = {
+  template: 'pricing',
+  version: 'a',
+  stamp: 'first',
+  owner: 'Alice',
+  branch: '香港',
+  official: null,
+  note: '日间',
+  source: 'enabled: True',
+  updated: '2026-02-06T07:00:00Z',
+}
+const other = { ...row, branch: null, version: 'b', official: 4, owner: 'supervisor' }
+const status = { templates: ['pricing', 'nav'], versions: [row, other] }
+const group = { enabled: true, parameters: { fund: { display_title: '基金', type: 'str', default: null } } }
 const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 let net: ReturnType<typeof makeNetwork>
@@ -22,7 +27,7 @@ let updateCode: () => void
 let text = 'enabled: False'
 const openView = async () => {
   render(<SessionGate />)
-  await screen.findByRole('button', { name: file })
+  await screen.findByRole('button', { name: '覆盖保存' })
 }
 beforeEach(() => {
   history.replaceState({}, '', '/#page=config')
@@ -30,20 +35,16 @@ beforeEach(() => {
   Object.assign(net.data, {
     session: { ...profile, rights: ['config_edit'] },
     'config/status': status,
-    'config/browse': { files },
-    'config/create': { draft: key },
-    'config/open': view,
-    'config/check': report,
-    'config/save': { revision: 1 },
-    'config/discard': { revision: 0 },
-    'config/history': { history: [main + '\tAlice\tMonday'], blame: ['Alice'], commits: [main] },
+    'config/read': row,
+    'config/check': group,
+    'config/save': row,
+    'config/save_as': row,
+    'config/import': other,
+    'config/delete': { deleted: 'a' },
     'config/preview': {
-      ...report,
-      missing: [],
-      evidence: { [file]: { day: '2026-02-09', parameters: { fund: 'A' } } },
+      ...group,
       preview: { group: 'market.A', date: '2026-02-09', tasks: [{ expected_exit_codes: null }] },
     },
-    'config/commit': { status: 'committed', target: branch, draft: key },
   })
   vi.stubGlobal(
     'confirm',
@@ -92,13 +93,8 @@ it('reports a missing offline loader and retries loading Monaco on remount', asy
   cleanup()
 })
 
-it('edits the local branch, verifies the actual portfolio and records its unpublished commit', async () => {
+it('overwrites one draft and simulates an explicit business day', async () => {
   await openView()
-  await click('逐行追溯')
-  await screen.findByText(/Alice.*Monday/)
-  fireEvent.click(screen.getByText(/Alice.*Monday/))
-  await click('从此提交另开支线')
-  await screen.findByText('保存草稿')
   await click('停用组')
   await screen.findByText(/有未保存修改/)
   const leave = new Event('beforeunload', { cancelable: true })
@@ -106,77 +102,97 @@ it('edits the local branch, verifies the actual portfolio and records its unpubl
   expect(leave.defaultPrevented).toBe(true)
   vi.mocked(confirm).mockReturnValue(false)
   fireEvent.click(screen.getByText('我的请求'))
-  await click('重新打开')
+  await click('放弃修改')
   expect(location.hash).toContain('config')
   vi.mocked(confirm).mockReturnValue(true)
-  await click('编辑')
-  text = 'enabled: True\nsource: "backup"'
+  await click('放弃修改')
+  await waitFor(() => expect(screen.getByText(/已保存$/)).toBeDefined())
+  text = 'enabled: True'
   updateCode()
-  await click('保存草稿')
-  net.data['config/status'] = { ...status, drafts: [{ id: key, revision: 1 }] }
-  await screen.findByText(/草稿已保存/)
-  await click('刷新视图')
-  await waitFor(() => expect(screen.getByText('检查并预览').hasAttribute('disabled')).toBe(false))
+  change('支线说明', '行情')
+  await click('覆盖保存')
+  await screen.findByText(/已保存支线 · 香港/)
   await click('检查并预览')
-  await screen.findByText(/market · 待验证/)
+  await screen.findByLabelText('模拟业务日')
   change('模拟业务日', '2026-02-09')
   change('基金 · str', 'A')
   await click('运行模拟')
   await screen.findByText(/market.A.*模拟任务/)
-  change('提交说明', 'Use backup market')
-  await click('提交到临时支线')
-  await screen.findByText(/已提交，未发布/)
   expect(net.handle.mock.calls.every(([url]) => !url.includes('instances'))).toBe(true)
 })
-it('handles stale drafts, name conflicts, discard and an unresolved receipt', async () => {
+it('saves another branch and switches templates with empty main', async () => {
   await openView()
-  change('选择版本', key)
-  await screen.findByText('保存草稿')
-  await click('新增')
-  await screen.findByRole('alert')
-  change('相对路径', 'groups/close.lclcfg')
-  await click('新增')
-  await click('停用组')
-  change('相对路径', 'groups/nav.lclcfg')
-  await click('重命名')
-  await click('并排')
-  await click('放弃修改')
-  await screen.findByText('已放弃修改')
-  change('对比基线', main)
+  await click('另存为新支线')
+  change('新支线名', '跨市场')
+  await click('确认另存为新支线')
+  await screen.findByText(/已保存支线 · 香港/)
+  await click('新建模板')
+  change('模板 ID', 'pricing')
+  await screen.findByText(/模板已存在/)
+  await click('取消')
+  change('任务组模板', 'nav')
+  await screen.findByText('暂无可查看的版本')
+  await click('从 main 新建支线')
+  change('新支线名', '草稿')
+  await click('确认从 main 新建支线')
+  await screen.findByText(/已保存支线 · 香港/)
+  await click('新建模板')
+  change('模板 ID', 'bonds')
+  change('新支线名', '结算')
+  await click('确认新建模板')
+  await screen.findByText(/已保存支线 · 香港/)
+})
+it('compares arbitrary records, loads into a branch and discards it', async () => {
+  await openView()
+  change('载入版本', 'b')
+  await click('载入编辑区')
+  await screen.findByText(/已载入 香港/)
+  change('左侧版本', 'b')
+  change('右侧版本', 'a')
+  await click('交换比较方向')
+  await click('比较版本')
   await click('统一')
-  change('对比基线', '')
-  await click('重新打开')
-  await click('groups/market.lclcfg')
-  net.data['config/status'] = { ...status, drafts: [{ id: key, revision: 9, pending: 'lost' }] }
-  net.data['config/receipt'] = { status: 'pending' }
+  await click('并排')
+  await click('返回源码')
+  await click('main · v4（导入）')
+  await click(/香港.*Alice/)
+  net.data['config/status'] = { ...status, versions: [{ ...row, stamp: 'second' }] }
   await click('刷新视图')
   await click('对比最新草稿')
-  await screen.findByText('最新草稿')
-  await click('核对回执')
-  await screen.findByText(/支线状态不明/)
-  net.data['config/receipt'] = { status: 'not_committed' }
-  await click('核对回执')
-  await screen.findByText(/确认未提交/)
-  change('选择版本', main)
-  await screen.findByText(/只读/)
+  await click('返回源码')
+  await click('删除支线')
+  await screen.findByText(/已删除支线/)
 })
-it('renders shared and disabled groups and sends typed inputs', async () => {
+it('keeps history read only and handles conflicts', async () => {
+  net.data.session = profile
+  net.data['config/read'] = other
+  render(<SessionGate />)
+  await screen.findByText(/只读/)
+  await click('导入正式版本')
+  change('正式版本号', '5')
+  fireEvent.change(screen.getByLabelText('正式版本文件'), {
+    target: { files: [{ arrayBuffer: async () => new TextEncoder().encode('sample').buffer }] },
+  })
+  fireEvent.submit(screen.getByLabelText('正式版本文件').closest('form')!)
+  await screen.findByText(/已导入只读/)
+  await click('另存为新支线')
+  change('新支线名', '复制')
+  net.data['config/save_as'] = Response.json({ code: 'branch_exists' }, { status: 409 })
+  await click('确认另存为新支线')
+  await screen.findByText(/已有同名支线/)
+})
+it('renders disabled groups and sends typed inputs', async () => {
   const simulateGroup = vi.fn()
-  const params = {
+  const parameters = {
     quantity: { display_title: '手数', type: 'int', default: 2 },
     report: { display_title: '报告', type: 'bool', default: true },
     mode: { display_title: '模式', type: 'str', default: 'A' },
   }
-  const groups = { market: { ...group, enabled: false }, nav: { ...group, parameters: params } }
-  render(<PreviewPanel busy={false} report={{ ...report, groups, missing: [] }} simulateGroup={simulateGroup} />)
-  await click('nav · 未变更')
+  const panel = render(<PreviewPanel busy={false} report={{ enabled: true, parameters }} simulateGroup={simulateGroup} />)
   change('模拟业务日', '2026-02-09')
   change('报告 · bool', 'false')
   await click('运行模拟')
-  expect(simulateGroup).toHaveBeenCalledWith(file, '2026-02-09', { quantity: 2, report: false, mode: 'A' })
-})
-it('reports an unavailable repository without falling back to monitoring', async () => {
-  net.data['config/status'] = Response.json({ code: 'config_not_configured' }, { status: 503 })
-  render(<SessionGate />)
-  await screen.findByText(/尚未配置本机 Git/)
+  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { quantity: 2, report: false, mode: 'A' })
+  panel.rerender(<PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />)
+  await screen.findByText(/已禁用，将跳过/)
 })

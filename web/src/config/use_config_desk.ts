@@ -2,128 +2,101 @@ import { useCallback, useContext, useEffect, useState } from 'react'
 import { SessionContext, canAccess, notifyTabs } from '../desk_client'
 import {
   ConfigCatalog,
-  ConfigRevision,
-  PreviewReport,
-  HistoryRows,
-  CommitReceipt,
-  FileMap,
+  VersionRecord,
+  VersionSummary,
+  getReference,
   requestConfig,
+  PreviewReport,
+  showVersion,
 } from './config_client'
 import type { EditorMode } from './source_editor'
 
-const empty: ConfigRevision = { original: {}, files: {}, revision: 0, parent: '', base: '', evidence: {} }
-
 export function useConfigDesk() {
-  const session = useContext(SessionContext),
-    editable = canAccess(session, 'config_edit')
-  const [catalog, setCatalog] = useState<ConfigCatalog>()
-  const [revision, setRevision] = useState(empty),
-    [draft, setDraft] = useState('')
-  const [files, setFiles] = useState<FileMap>({}),
-    [path, setPath] = useState('')
-  const [comparison, setComparison] = useState<FileMap>({}),
-    [against, setAgainst] = useState('')
-  const [mode, setMode] = useState<EditorMode>('编辑'),
-    [history, setHistory] = useState<HistoryRows>()
-  const [report, setReport] = useState<PreviewReport>(),
-    [message, setMessage] = useState(''),
-    [pending, setPending] = useState('')
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState('')
-  const [filename, setFilename] = useState('')
-  const dirty = JSON.stringify(files) !== JSON.stringify(revision.files)
-  const changed = [...new Set([...Object.keys(revision.original), ...Object.keys(files)])].filter(
-    (p) => revision.original[p] !== files[p],
-  )
-  const callConfig = <T>(action: string, body: object = {}) =>
-    requestConfig<T>(session, action, { repo: catalog?.repo, ...body })
-  const applyText = useCallback(
-    (text: string) => {
-      setFiles((old) => ({ ...old, [path]: text }))
-      setReport(undefined)
-    },
-    [path],
-  )
-  const current = { draft, base: revision.base, revision: revision.revision, commit: revision.parent }
-  const selected = catalog?.drafts.find((d) => d.id === draft)
-  const stale = Boolean(draft && (catalog?.base !== revision.base || selected?.revision !== revision.revision))
-  function selectFile(name: string) {
-    setPath(name)
-    setFilename(name)
-    setMode('编辑')
-    setHistory(undefined)
-  }
-  function showRevision(view: ConfigRevision, id: string) {
-    setRevision(view)
-    setFiles(view.files)
-    setComparison(view.original)
-    setAgainst('')
-    setDraft(id)
-    setMessage('')
+  const session = useContext(SessionContext)
+  const [catalog, setCatalog] = useState<ConfigCatalog>({ templates: [], versions: [] })
+  const [template, setTemplate] = useState('')
+  const [opened, setOpened] = useState<VersionRecord>()
+  const [text, setText] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [report, setReport] = useState<PreviewReport>()
+  const [mode, setMode] = useState<EditorMode>('编辑')
+  const [comparison, setComparison] = useState<{ before: string; after: string; title: string }>()
+  const [generation, setGeneration] = useState(0)
+  const rows = catalog.versions.filter((r) => r.template === template)
+  const selected = rows.find((r) => r.version === opened?.version)
+  const stale = !!opened && selected?.stamp !== opened.stamp
+  const dirty = !!opened && (text !== opened.source || note !== opened.note)
+  const editor = canAccess(session, 'config_edit')
+  const mine = !!opened?.branch && editor && opened.owner === session.principal
+  const callConfig = <T>(action: string, item: object = {}) => requestConfig<T>(session, action, item)
+  const readVersion = (row: VersionSummary) => callConfig<VersionRecord>('read', getReference(row))
+  const editText = useCallback((value: string) => {
+    setText(value)
     setReport(undefined)
-    setPending('')
-    selectFile(Object.keys(view.files)[0] || '')
-  }
-  async function performAction(action: () => Promise<void>) {
+  }, [])
+  async function runAction(action: () => Promise<void>) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       await action()
     } catch (e) {
-      const issue = (e as Error).message
-      if (issue === 'unknown_config_request') {
-        setPending('')
-        setReport(undefined)
-        setError('没有提交记录，请重新验证后再确认。')
-      } else setError(issue)
+      setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  async function refreshCatalog() {
-    const data = await callConfig<ConfigCatalog>('status')
-    setCatalog(data)
-    return data
+  function leaveEditor() {
+    return !dirty || confirm('当前草稿有未保存的修改，确定放弃这些修改吗？')
   }
-  async function browseVersion(commit: string, repo = catalog!.repo) {
-    const { files } = await callConfig<{ files: FileMap }>('browse', { commit, repo })
-    showRevision({ ...empty, files, original: files, parent: commit, base: commit }, '')
+  function openVersion(group: string, row?: VersionRecord) {
+    setTemplate(group)
+    setOpened(row)
+    editText(row?.source ?? '')
+    setNote(row?.note ?? '')
+    setComparison(undefined)
+    setMode('编辑')
+    setGeneration((n) => n + 1)
   }
-  async function openDraft(id: string) {
-    const view = await callConfig<ConfigRevision>('open', { draft: id })
-    showRevision(view, id)
+  async function refreshList() {
+    const result = await callConfig<ConfigCatalog>('status')
+    setCatalog(result)
+    return result
+  }
+  async function selectGroup(group: string, data = catalog) {
+    const row = data.versions.find((r) => r.template === group)
+    openVersion(group, row ? await readVersion(row) : undefined)
   }
   useEffect(() => {
-    void performAction(async () => {
-      const data = await refreshCatalog()
-      await browseVersion(data.base, data.repo)
+    void runAction(async () => {
+      const data = await refreshList()
+      await selectGroup(data.templates[0] || '', data)
     })
-  }, [])
-  useEffect(() => {
-    const refresh = () => void refreshCatalog().catch((e) => setError(e.message))
+    const refresh = () => void refreshList().catch((e) => setError(e.message))
     const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('seedrail')
     if (channel)
       channel.onmessage = (e) => {
         if (e.data === 'config') refresh()
       }
-    window.addEventListener('refresh-config', refresh)
     const timer = setInterval(refresh, 30000)
+    window.addEventListener('refresh-config', refresh)
     return () => {
       channel?.close()
       clearInterval(timer)
       window.removeEventListener('refresh-config', refresh)
     }
-  }, [catalog?.repo])
+  }, [])
   useEffect(() => {
     if (!dirty) return
-    function warnUser(e: BeforeUnloadEvent) {
-      e.preventDefault()
-      e.returnValue = true
+    function warnUser(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
     }
-    function guardLink(e: MouseEvent) {
-      if ((e.target as Element).closest('a') && !confirm('离开将丢失未保存的修改，继续吗？')) e.preventDefault()
+    function guardLink(event: MouseEvent) {
+      if ((event.target as Element).closest('a') && !leaveEditor()) event.preventDefault()
     }
     window.addEventListener('beforeunload', warnUser)
     document.addEventListener('click', guardLink)
@@ -132,109 +105,76 @@ export function useConfigDesk() {
       document.removeEventListener('click', guardLink)
     }
   }, [dirty])
-  function switchVersion(action: () => Promise<void>) {
-    if (!dirty || confirm('切换版本将丢失未保存的修改，继续吗？')) void performAction(action)
-  }
-  async function forkDraft() {
-    const { draft } = await callConfig<{ draft: string }>('create', { commit: revision.parent, base: catalog!.base })
-    await refreshCatalog()
-    await openDraft(draft)
-  }
-  async function saveDraft(action: string) {
-    const { revision: next } = await callConfig<{ revision: number }>(action, { ...current, files })
-    const saved = action === 'save' ? files : revision.original
-    setRevision({ ...revision, revision: next, files: saved, evidence: {} })
-    setFiles(saved)
-    setReport(undefined)
-    setNotice(action === 'save' ? '草稿已保存，请重新验证' : '已放弃修改')
-    if (!(path in saved)) selectFile(Object.keys(saved)[0] || '')
-    await refreshCatalog()
+  async function saveVersion(action: string, group: string, fields: object) {
+    const request_id = crypto.randomUUID()
+    const result = await callConfig<{ version: string; stamp: string }>(action, { template: group, request_id, ...fields })
     notifyTabs('config')
+    await refreshList()
+    const row = await callConfig<VersionRecord>('read', { template: group, ...result })
+    openVersion(group, row)
+    setNotice(action === 'import' ? '已导入只读历史版本' : '已保存支线 · ' + row.branch)
   }
-  function editPath(create: boolean) {
-    const name = filename.trim()
-    if (!name || name in files) {
-      setError('请填写未使用的配置路径')
-      return
+  async function deleteBranch() {
+    await callConfig('delete', { ...getReference(opened!), request_id: crypto.randomUUID() })
+    notifyTabs('config')
+    openVersion(template)
+    await selectGroup(template, await refreshList())
+    setNotice('已删除支线 · ' + opened!.branch)
+  }
+  async function compareVersions(left: string, right: string) {
+    async function readSide(id: string) {
+      if (!id) return { label: '编辑区', source: text }
+      const row = await readVersion(rows.find((v) => v.version === id)!)
+      return { label: showVersion(row), source: row.source }
     }
-    const updated = { ...files }
-    if (!create) delete updated[path]
-    updated[name] = create ? '__LCL_VERSION__: 1\n' : files[path]
-    setFiles(updated)
-    setReport(undefined)
-    selectFile(name)
-  }
-  async function confirmCommit(id: string, lookup: boolean) {
-    setPending(id)
-    const receipt = await callConfig<CommitReceipt>(
-      lookup ? 'receipt' : 'commit',
-      lookup ? { request_id: id } : { ...current, request_id: id, proof: report!.proof, message },
-    )
-    if (receipt.status === 'committed') {
-      await openDraft(receipt.draft)
-      setNotice('已提交，未发布 · ' + receipt.target.slice(0, 12))
-    } else if (receipt.status === 'not_committed') {
-      setPending('')
-      setNotice('确认未提交，请重新验证')
-      setReport(undefined)
-    } else setNotice('支线状态不明，已暂停提交')
-    await refreshCatalog()
-    notifyTabs('config')
-  }
-  const request = pending || selected?.pending
-  const options = Object.entries(catalog?.branches || {})
-  const compareVersion = async (commit: string) => {
-    const other =
-      commit === 'latest'
-        ? (await callConfig<ConfigRevision>('open', { draft })).files
-        : commit
-          ? (await callConfig<{ files: FileMap }>('browse', { commit })).files
-          : revision.original
-    setComparison(other)
-    setAgainst(commit)
+    const [a, b] = await Promise.all([readSide(left), readSide(right)])
+    setComparison({ before: a.source, after: b.source, title: a.label + ' → ' + b.label })
     setMode('并排')
   }
-  const content = mode === '追溯' ? revision.original : files
+  async function loadVersion(id: string) {
+    const row = await readVersion(rows.find((v) => v.version === id)!)
+    editText(row.source)
+    setGeneration((n) => n + 1)
+    setMode('编辑')
+    setNotice('已载入 ' + showVersion(row) + '，保存后才会修改当前支线。')
+  }
+  async function simulateGroup(day?: string, parameters?: Record<string, unknown>) {
+    setReport(await callConfig<PreviewReport>(day ? 'preview' : 'check', { ...getReference(opened!), day, parameters }))
+  }
   return {
-    draft,
-    revision,
-    mode,
-    editable,
-    update: applyText,
-    report,
-    current,
-    selectFile,
-    switchVersion,
-    callConfig,
-    options,
-    stale,
-    against,
-    request,
-    openDraft,
     catalog,
+    template,
+    opened,
+    rows,
+    selected,
+    editor,
+    mine,
+    stale,
     dirty,
-    changed,
-    filename,
-    setFilename,
-    compareVersion,
-    message,
-    setMessage,
-    showNotice: notice,
     busy,
     error,
-    performAction,
-    forkDraft,
-    saveDraft,
-    editPath,
-    confirmCommit,
-    files,
-    path,
-    comparison,
+    notice,
+    report,
+    mode,
     setMode,
-    history,
-    setHistory,
-    setReport,
-    browseVersion,
-    content,
+    comparison,
+    generation,
+    setGeneration,
+    text,
+    note,
+    setNote,
+    editText,
+    admin: canAccess(session, 'admin'),
+    runAction,
+    leaveEditor,
+    openVersion,
+    readVersion,
+    selectGroup,
+    saveVersion,
+    deleteBranch,
+    compareVersions,
+    loadVersion,
+    simulateGroup,
   }
 }
+export type ConfigDesk = ReturnType<typeof useConfigDesk>

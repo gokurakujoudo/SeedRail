@@ -16,7 +16,6 @@ from seedrail_contracts.management_messages import (
 from seedrail_contracts.rpc_messages import WireRecord
 from seedrail_contracts.rpc_transport import ProtocolError
 
-from ..config.config_models import GitSettings as GitSettings
 from ..config.config_models import ManagementSettings as ManagementSettings
 
 

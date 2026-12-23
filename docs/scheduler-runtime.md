@@ -61,7 +61,7 @@ conda run -n py314 python -m venv venv
 
 ## 模块与测试
 
-三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、Git 配置仓库或本机业务数据。
+三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、模板版本库或本机业务数据。
 
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |

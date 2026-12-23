@@ -23,7 +23,7 @@ serve_preview()
 def run_preview(**request: Any) -> dict[str, Any]:
     """Start a fresh interpreter with only application module paths and local temp settings.
 
-    :param request: Two validated trees and optional literal preview parameters.
+    :param request: One template text, its permanent ID and optional business inputs.
     :returns: Sanitized metadata with no executable Seed document.
     :raises ProtocolError: Missing package, invalid template or resource limit.
     """

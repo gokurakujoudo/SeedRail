@@ -1,4 +1,4 @@
-"""Check transitive input isolation and disabled group behavior."""
+"""Exercise isolated portfolio simulations with no repository-wide dependencies."""
 
 import asyncio
 import io
@@ -8,106 +8,66 @@ from types import SimpleNamespace
 
 import pytest
 from scenarios.template_scenario import PRICING, ROLLOVER, VALUATION
-from seedrail_seeder.group_switch import read_switch
-from seedrail_seeder.snapshot_preview import serve_preview, simulate_changes
+from seedrail_seeder.snapshot_preview import serve_preview, simulate_group
 
 
-def test_trace_business_sources(monkeypatch):
-    """Follow two nested shared overrides while keeping rendered paths private.
+def test_render_rollover(monkeypatch):
+    """Check the Friday rollover without exposing a host path or emitting a Seed.
 
-    :param monkeypatch: Simulated binary IPC streams.
+    :param monkeypatch: Replace only the private JSON pipe.
     :returns: None.
     """
-    group = "groups/prices.lclcfg"
-    feed = "common/fee.lclcfg"
-    definition = ROLLOVER.replace(
-        'parameters.source.default: "exchange"', 'using "../common/market.lclcfg"'
+    request = dict(
+        template="pricing", source=ROLLOVER, day="2026-02-06", parameters={"portfolio": "HK"}
     )
-    base = {
-        group: definition,
-        feed: '__LCL_VERSION__: 1\nparameters.source.default: "exchange"\n',
-        "common/market.lclcfg": '__LCL_VERSION__: 1\nusing "fee.lclcfg"\n',
-    }
-    data = dict(
-        files=base | {feed: base[feed].replace("exchange", "backup")},
-        base=base,
-        selected=group,
-        day="2026-02-09",
-        parameters={"portfolio": "A"},
-    )
+    stream = io.BytesIO()
     with monkeypatch.context() as patch:
-        stream = io.BytesIO()
-        patch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(data).encode())))
+        patch.setattr(
+            sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(request).encode()))
+        )
         patch.setattr(sys, "stdout", SimpleNamespace(buffer=stream))
         serve_preview()
-    response = json.loads(stream.getvalue())
-    assert response["affected"] == ["pricing"]
-    assert feed in response["groups"]["pricing"]["reads"]
-    assert "backup" in str(response["preview"]) and "<snapshot>" in str(response["preview"])
-    assert "seedrail-snapshot-" not in str(response)
-    assert response["preview"]["tasks"][1]["expected_exit_codes"] is None
+    report = json.loads(stream.getvalue())
+    assert report["preview"]["group"] == "pricing.HK"
+    tasks = report["preview"]["tasks"]
+    assert "20260209" in tasks[0]["argv"] and "<snapshot>" in str(tasks)
+    assert "seedrail-snapshot-" not in str(report)
+    assert tasks[1]["expected_exit_codes"] is None
+    assert report["preview"]["parameters"]["source"] == "exchange"
 
 
-def test_disable_incomplete_group(tmp_path):
-    """Only check the switch and identity even when the old task cannot resolve.
+def test_check_identity():
+    """Keep one group identity across saves and reject dependencies on other files.
 
-    :param tmp_path: Test template root.
     :returns: None.
     """
-    path = "groups/pricing.lclcfg"
-    header = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\n'
-    disabled = header + 'enabled: False\nusing "gone.lclcfg"\ntasks.close.argv: unavailable\n'
-    result = asyncio.run(simulate_changes({path: disabled}, {path: PRICING}))
-    assert result["groups"]["pricing"]["enabled"] is False and "preview" not in result
-    for extra in ["enabled: 1", "enabled: flag", "enabled: True\nenabled: False"]:
-        source = tmp_path / "group.lclcfg"
-        source.write_text(header + extra)
-        with pytest.raises(ValueError):
-            read_switch(source)
-    for files in [
-        {},
-        {path: VALUATION},
-        {path: PRICING, "groups/copy.lclcfg": PRICING},
-        {path: PRICING.replace("pricing", "renamed")},
+    for text in [
+        PRICING.replace("pricing", "renamed"),
+        PRICING + 'using "../shared.lclcfg"\n',
+        VALUATION.replace('"nav"', '"pricing"'),
+        PRICING + "enabled: 1\n",
+        PRICING + "enabled: True\nenabled: False\n",
+        PRICING + "enabled: flag\n",
     ]:
         with pytest.raises(ValueError):
-            asyncio.run(simulate_changes(files, {path: PRICING}))
-
-
-def test_preserve_forked_groups():
-    """Keep groups added by another author and require a preview even on a full revert.
-
-    :returns: None.
-    """
-    path = "groups/pricing.lclcfg"
-    main = {path: PRICING}
-    parent = {path: PRICING.replace("exchange", "secondary")}
-    assert asyncio.run(simulate_changes(main, main, parent=parent))["affected"] == ["pricing"]
-    with pytest.raises(ValueError, match="Disable a group"):
-        asyncio.run(simulate_changes({}, {}, parent=parent))
+            asyncio.run(simulate_group("pricing", text))
+    broken = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: False\ntasks.bad.argv: unknown\n'
+    assert asyncio.run(simulate_group("pricing", broken)) == {"enabled": False, "parameters": {}}
+    assert asyncio.run(simulate_group("pricing", PRICING, header_only=True)) == {
+        "enabled": True,
+        "parameters": {},
+    }
+    form = asyncio.run(simulate_group("pricing", PRICING))
+    assert form["enabled"] and "portfolio" in form["parameters"] and "preview" not in form
 
 
 def test_quote_integral_weight():
-    """Recover a whole-number JSON weight using the declared floating-point type.
+    """Restore the declared floating-point type after browser number serialization.
 
     :returns: None.
     """
-    path = "groups/portfolio.lclcfg"
-    tree = {path: PRICING + 'parameters.weight.type: "float"\n'}
+    source = PRICING + 'parameters.weight.type: "float"\n'
     report = asyncio.run(
-        simulate_changes(tree, {}, path, "2026-02-09", {"portfolio": "B", "weight": 1})
+        simulate_group("pricing", source, "2026-02-09", {"portfolio": "B", "weight": 1})
     )
     assert type(report["preview"]["parameters"]["weight"]) is float
-
-
-def test_reject_shared_switch():
-    """A shared declaration must not silently disable a production template.
-
-    :returns: None.
-    """
-    files = {
-        "groups/pricing.lclcfg": PRICING + 'using "../common/shared.lclcfg"\n',
-        "common/shared.lclcfg": "__LCL_VERSION__: 1\nenabled: False\n",
-    }
-    with pytest.raises(ValueError, match="local group"):
-        asyncio.run(simulate_changes(files, {}))

@@ -1,7 +1,6 @@
-"""Validate repository paths and reject recognizable secrets without echoing values."""
+"""Validate version names and reject recognizable secrets without echoing values."""
 
 import re
-from pathlib import PureWindowsPath
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
@@ -26,46 +25,25 @@ def check_content(value: str) -> str:
     return value
 
 
-def check_path(name: str) -> str:
-    """Restrict all tree operations to portable configuration names.
+def check_source(text: str) -> str:
+    """Preserve exact editor text while rejecting binary and oversized inputs.
 
-    :param name: Repository-relative POSIX name.
-    :returns: Validated literal path.
-    :raises ProtocolError: Unsupported location, path alias or special file name.
+    :param text: Untrusted draft or stored snapshot.
+    :returns: Original source with whitespace preserved.
+    :raises ProtocolError: Text contains recognizable credentials or invalid bytes.
     """
-    parts = name.split("/")
-    if (
-        parts[0] not in {"groups", "common"}
-        or not name.endswith(".lclcfg")
-        or len(name) > 200
-        or any(
-            not re.fullmatch(r"[\w-][\w .-]*", p)
-            or p.endswith((" ", "."))
-            or re.fullmatch(r"(?i)CON|AUX|NUL|PRN|COM[0-9]|LPT[0-9]", p.split(".")[0])
-            for p in parts
-        )
-        or PureWindowsPath(name).drive
-    ):
-        raise ProtocolError("invalid_config_path", 422)
+    if "\0" in text or len(text.encode()) > CONTENT_LIMIT:
+        raise ProtocolError("unsupported_config_text", 422)
+    return check_content(text)
+
+
+def check_name(name: str) -> str:
+    """Keep group and branch names distinct from filesystem paths.
+
+    :param name: User-facing template or branch identifier.
+    :returns: Checked name without implicit renaming.
+    :raises ProtocolError: Invalid identifier.
+    """
+    if not re.fullmatch(r"[\w-][\w .-]*", name) or name != name.strip():
+        raise ProtocolError("invalid_config_name", 422)
     return check_content(name)
-
-
-def check_files(files: dict[str, str]) -> dict[str, str]:
-    """Validate one complete snapshot before saving, displaying or staging it.
-
-    :param files: Relative UTF-8 sources.
-    :returns: The same snapshot.
-    :raises ProtocolError: Paths collide or content exceeds safe editor limits.
-    """
-    if len(files) > 256 or sum(len(data.encode()) for data in files.values()) > 4 * 1024 * 1024:
-        raise ProtocolError("configuration_too_large", 413)
-    names = {check_path(name).casefold() for name in files}
-    if len(names) != len(files) or any(
-        any(str(p).replace("\\", "/") in names for p in PureWindowsPath(n).parents) for n in names
-    ):
-        raise ProtocolError("config_path_collision", 422)
-    for data in files.values():
-        if "\x00" in data or len(data.encode()) > CONTENT_LIMIT:
-            raise ProtocolError("unsupported_config_text", 422)
-        check_content(data)
-    return files

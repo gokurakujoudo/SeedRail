@@ -1,70 +1,24 @@
-"""Build a private production line and two isolated research accounts."""
+"""Use an empty local Management service and independent configuration principals."""
 
-import os
-import shutil
-import subprocess
 from contextlib import asynccontextmanager
-from pathlib import Path
+from uuid import uuid4
 
 import httpx
 from management_examples import issue_header
 from rpc_examples import make_configs
-from scenarios.template_scenario import ROLLOVER
-from seedrail_management.identity.access_store import AccessStore, GitSettings, ManagementSettings
+from seedrail_management.identity.access_store import AccessStore, ManagementSettings
 from seedrail_management.monitor.management_service import ManagementService
-
-PRICES = "groups/本地 行情.lclcfg"
-
-
-def run_local(root, *args):
-    """Execute a local Git operation without machine-specific author settings.
-
-    :param root: Test repository.
-    :param args: Literal arguments.
-    :returns: Git output.
-    :raises subprocess.CalledProcessError: Git rejected the operation.
-    """
-    return subprocess.check_output(
-        [
-            shutil.which("git"),
-            "-c",
-            "user.name=Analyst",
-            "-c",
-            "user.email=test@example.invalid",
-            *args,
-        ],
-        cwd=root,
-        env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1"),
-        timeout=12,
-    )
-
-
-def create_market(root):
-    """Create one market and an independent non-configuration file.
-
-    :param root: Test directory.
-    :returns: Host settings with a real Git binary.
-    """
-    repo = root / "组合 A"
-    (repo / "groups").mkdir(parents=True)
-    (repo / PRICES).write_bytes(ROLLOVER.encode())
-    (repo / "README").write_bytes(b"retained")
-    run_local(repo, "init", "-b", "main")
-    run_local(repo, "add", ".")
-    run_local(repo, "commit", "-m", "Friday market")
-    return GitSettings(config_repo=repo, executable=Path(shutil.which("git")))
 
 
 @asynccontextmanager
-async def open_market(root, settings):
-    """Use personal credentials and no Scheduler or Worker.
+async def open_market(root):
+    """Open the same durable version library on each restart without a runtime.
 
-    :param root: Management home.
-    :param settings: Independent repository settings.
-    :yields: Authenticated HTTP client.
+    :param root: Test-owned directory for identities, versions and receipts.
+    :yields: HTTP client and individual authorization headers.
     """
     config = ManagementSettings(
-        port=8888, database=root / "desk.db", scheduler=make_configs(root)[2], git=settings
+        port=8888, database=root / "desk.db", scheduler=make_configs(root)[2]
     )
     with AccessStore(config.database) as store:
         async with httpx.AsyncClient(trust_env=False) as backend:
@@ -77,5 +31,29 @@ async def open_market(root, settings):
                 desk.bob = issue_header(store, "bob", ["config_edit"])
                 desk.read = issue_header(store, "reader", ["config_view"])
                 desk.ops = issue_header(store, "ops", ["view"])
+                desk.admin = issue_header(store, "supervisor", ["admin"])
                 desk.store = store
                 yield desk
+
+
+def make_change(template="pricing", **values):
+    """Supply an independent request key for each intentional mutation.
+
+    :param template: Stable business group identity.
+    :param values: Operation-specific fields.
+    :returns: Request body.
+    """
+    return dict(template=template, request_id=uuid4().hex, **values)
+
+
+async def send_action(desk, action, body=None, headers=None):
+    """Require an accepted configuration request.
+
+    :param desk: Local ASGI test client.
+    :param action: Config operation.
+    :param body: JSON fields.
+    :param headers: Optional alternate principal.
+    :returns: Decoded result.
+    :raises httpx.HTTPStatusError: A business step was rejected.
+    """
+    return (await desk.post(action, json=body or {}, headers=headers)).raise_for_status().json()
