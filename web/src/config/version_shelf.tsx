@@ -15,10 +15,10 @@ export function VersionShelf({ desk: d }: { desk: ConfigDesk }) {
       (r) => r.merged === row.version || (r.version === row.version && r.state === 'open'),
     )
     return (
-      <React.Fragment key={row.version}>
+      <div key={row.version} className={row.branch ? 'branchRow' : 'mainRow'}>
         <button
           disabled={d.busy}
-          className={row.branch ? 'branchRow' : 'mainRow'}
+          className="versionOpen"
           aria-label={row.branch ? undefined : label}
           aria-pressed={selected}
           onClick={() => {
@@ -44,11 +44,16 @@ export function VersionShelf({ desk: d }: { desk: ConfigDesk }) {
           </small>
         </button>
         {review && (
-          <button className="textButton" onClick={() => d.openReview(review.pr)}>
-            {label} · PR #{review.pr}
+          <button
+            className="versionReview"
+            aria-label={label + ' · PR #' + review.pr}
+            disabled={d.busy}
+            onClick={() => d.openReview(review.pr)}
+          >
+            PR #{review.pr}
           </button>
         )}
-      </React.Fragment>
+      </div>
     )
   }
 

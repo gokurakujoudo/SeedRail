@@ -1,14 +1,20 @@
 .versionGraph {
   overflow: hidden;
 }
-.versionGraph > * {
+.versionGraph > :is(.mainRow, .branchRow) {
   width: 100%;
   position: relative;
   display: flex;
   align-items: center;
+  --node-space: 58px;
+}
+.versionOpen {
+  flex: 1;
+  min-width: 0;
   justify-content: flex-start;
   gap: 12px;
-  padding: 16px 20px 16px 58px;
+  padding: 16px 20px 16px var(--node-space);
+  background: transparent;
   text-align: left;
   border: none;
   border-radius: 0;
@@ -17,7 +23,7 @@
 }
 .versionGraph > .branchRow {
   border-top: 1px solid #e8eeeb;
-  padding-left: 86px;
+  --node-space: 86px;
 }
 .versionGraph .mainRow {
   background: #f6faf7;
@@ -25,9 +31,19 @@
 .versionGraph .mainRow + .mainRow {
   border-top: 1px solid #e8eeeb;
 }
-.versionGraph button[aria-pressed='true'] {
+.versionReview {
+  flex: none;
+  margin-right: 16px;
+  white-space: nowrap;
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+}
+.versionGraph > :has(.versionOpen[aria-pressed='true']) {
   background: #eef7f2;
   box-shadow: inset 4px 0 #197453;
+}
+.versionGraph .versionOpen[aria-pressed='true'] {
+  background: transparent;
 }
 .versionGraph button:hover {
   background: #e5f3eb;
@@ -60,10 +76,11 @@
   color: var(--pine);
   font-weight: 600;
 }
-.versionGraph > :not(:last-child)::before,
+.versionGraph > :is(.mainRow, .branchRow):not(:last-child)::before,
 .versionGraph > .mainRow:last-child:not(:first-child)::before {
   position: absolute;
   content: '';
+  pointer-events: none;
   top: -1px;
   bottom: 0;
   left: 28px;
@@ -75,8 +92,9 @@
 .versionGraph > .mainRow:last-child:not(:first-child)::before {
   bottom: 50%;
 }
-.versionGraph > *::after {
+.versionGraph > :is(.mainRow, .branchRow)::after {
   content: '';
+  pointer-events: none;
   position: absolute;
   box-sizing: border-box;
   left: 22px;
@@ -97,6 +115,7 @@
 }
 .branchRow .versionSummary::before {
   content: '';
+  pointer-events: none;
   position: absolute;
   top: -1px;
   left: 28px;
@@ -108,12 +127,16 @@
   border-radius: 0 0 0 14px;
 }
 @media (max-width: 800px) {
-  .versionGraph button {
+  .versionOpen {
     flex-wrap: wrap;
     gap: 6px;
     padding-right: 12px;
   }
-  .versionGraph button > small {
+  .versionReview {
+    margin-right: 8px;
+    padding: 6px 9px;
+  }
+  .versionOpen > small {
     flex-basis: 100%;
   }
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { inspectReviewLinks } from './config/version_graph.mjs'
 import { chromium } from 'playwright-core'
 const browser = await chromium.launch({ channel: process.env.SEEDRAIL_BROWSER || 'msedge', headless: true })
 const url = process.argv[2]
@@ -279,6 +280,10 @@ try {
   admin.once('dialog', (dialog) => dialog.accept())
   await button(admin, '合并 PR').click()
   await admin.getByText(/main v3 · 未激活/).waitFor()
+  await button(admin, '返回模板').click()
+  await button(admin, '打开 pricing.lclcfg').click()
+  await button(admin, '版本与比较').click()
+  await inspectReviewLinks(admin)
   assert.deepEqual(errors, [])
 } catch (error) {
   for (const context of browser.contexts())
