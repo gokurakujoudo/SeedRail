@@ -10,6 +10,8 @@ from uuid import uuid4
 from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..identity.access_store import AccessStore
+from ..reviews.folder_policy import capture_scope, guard_move
+from ..reviews.review_schema import confirm_deletion, install_reviews
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
 from .folder_store import FOLDER_ACTIONS, FolderStore
@@ -41,6 +43,7 @@ class TemplateStore:
             owner TEXT, request TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(owner,request));
         """)
         restore_main(self.db)
+        install_reviews(self.db)
 
     def list_versions(self) -> dict[str, Any]:
         """List public metadata without loading every template's contents.
@@ -57,6 +60,10 @@ class TemplateStore:
                 )
             ]
             return dict(
+                reviews=[
+                    dict(row)
+                    for row in self.db.execute("SELECT * FROM review_overview ORDER BY pr DESC")
+                ],
                 templates=[file["template"] for file in files],
                 files=files,
                 folders=[
@@ -124,7 +131,7 @@ class TemplateStore:
         if not item.request_id:
             raise ProtocolError("request_id_required", 422)
         # A retry from a client without directory fields keeps its original fingerprint.
-        omitted = {"name", "folder_id", "parent_id"} - item.model_fields_set
+        omitted = {"name", "folder_id", "parent_id", "pr", "revision"} - item.model_fields_set
         fingerprint = hashlib.sha256(
             (action + item.model_dump_json(exclude=omitted)).encode()
         ).hexdigest()
@@ -133,6 +140,9 @@ class TemplateStore:
             receipt = self.read_receipt(owner, item.request_id, fingerprint)
             if receipt:
                 return receipt
+            before = None
+            if action in ("move_file", "update_folder"):
+                before = guard_move(self.store, owner, action, item)
             if action == "move_file":
                 result = self.folders.move_file(item)
             elif action in FOLDER_ACTIONS:
@@ -147,6 +157,16 @@ class TemplateStore:
                 "INSERT INTO template_receipts VALUES(?,?,?,?)",
                 (owner, item.request_id, fingerprint, json.dumps(result)),
             )
+            if before:
+                self.store.write_event(
+                    owner,
+                    "config_move",
+                    "changed",
+                    item.request_id,
+                    context=json.dumps(
+                        dict(before=before, after=capture_scope(self.db, action, item))
+                    ),
+                )
             context = result.copy()
             if action in {"create_folder", "update_folder"}:
                 context.update(name=item.name, parent_id=item.parent_id or "")
@@ -233,6 +253,7 @@ class TemplateStore:
         if item.stamp != row["stamp"]:
             raise ProtocolError("version_changed")
         if action == "delete":
+            confirm_deletion(self.db, owner, item)
             self.db.execute("DELETE FROM template_versions WHERE version=?", (item.version,))
             return dict(deleted=item.version)
         if item.source is None or item.branch or item.official is not None:

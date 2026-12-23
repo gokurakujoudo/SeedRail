@@ -24,6 +24,9 @@ type AccessRight = Literal[
     "admin",
     "config_view",
     "config_edit",
+    "config_approve",
+    "config_merge",
+    "config_policy",
 ]
 
 

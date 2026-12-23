@@ -57,5 +57,7 @@ def run_preview(**request: Any) -> dict[str, Any]:
         if len(response.stdout) > 8 * 1024 * 1024:
             raise ProtocolError("preview_too_large", 413)
         result: dict[str, Any] = json.loads(response.stdout)
+        if "error" in result:
+            raise ProtocolError(result["error"], 422)
         check_content(json.dumps(result, ensure_ascii=False))
         return result

@@ -94,7 +94,23 @@ export function FolderTools({
             <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
-        <small>文件夹只影响目录结构。任务组标识、版本和运行行为保持不变。</small>
+        <small>跨目录移动可能改变审批策略。任务组标识、版本和运行行为保持不变。</small>
+        {title.startsWith('移动') &&
+          d.catalog.files
+            .filter((file) =>
+              'file' in action
+                ? file.template === action.file.template
+                : 'folder' in action && traceFolders(d.catalog.folders, file.folder_id).includes(action.folder),
+            )
+            .map((file) => (
+              <small key={file.template}>
+                {file.template} ·{' '}
+                {d.catalog.reviews
+                  ?.filter((r) => r.state === 'open' && r.template === file.template)
+                  .map((r) => '#' + r.pr)
+                  .join('、') || '暂无开放 PR'}
+              </small>
+            ))}
         {error && <p role="alert">{error}</p>}
         <div className="buttons">
           <button

@@ -62,7 +62,7 @@ class ManagementService(BrowserRequests):
         super().__init__(store, config, client)
         self.app = make_server()
         self.sessions.mount_routes(self.app)
-        ConfigService(self.app, store, self.sessions)
+        self.config_service = ConfigService(self.app, store, self.sessions)
         self.app.middleware("http")(secure_response)
         for path in (
             "instances",
@@ -89,6 +89,21 @@ class ManagementService(BrowserRequests):
         static = Path(__file__).resolve().parents[1] / "web_static"
         if static.is_dir():
             self.app.mount("/", StaticFiles(directory=static, html=True), name="monitor")
+
+    async def run_cycle(self) -> None:
+        """Recover interrupted checks alongside normal receipt polling.
+
+        :returns: None.
+        :raises sqlite3.Error: The review journal could not be read.
+        """
+        await super().run_cycle()
+        if (
+            not self.config_service.checks.lock.locked()
+            and self.store.db.execute(
+                "SELECT 1 FROM review_checks WHERE status='pending' LIMIT 1"
+            ).fetchone()
+        ):
+            await self.config_service.checks.finish_checks()
 
     async def handle_request(self, request: Request) -> dict[str, object] | JSONResponse:
         """Authenticate before reading input and audit refusals without echoing secrets.

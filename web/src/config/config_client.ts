@@ -18,6 +18,7 @@ export type TemplateFile = {
   active: boolean
 }
 export type ConfigCatalog = {
+  reviews?: import('./review_models').ReviewSummary[]
   templates: string[]
   versions: VersionSummary[]
   folders: FolderItem[]
@@ -46,6 +47,13 @@ export function getReference(row: VersionRef) {
   return { template: row.template, version: row.version, stamp: row.stamp }
 }
 const messages: Record<string, string> = {
+  review_changed: '评审已更新或已关闭，请重新核对最新轮次。',
+  confirm_review_close: '关联 PR 已变化，请刷新并重新确认删除。',
+  review_exists: '该支线已有开放 PR，请刷新后查看。',
+  policy_changed: '审批策略已更新，请重新打开。',
+  merge_blocked: '尚未满足合并条件，请检查当前票数和正式检查。',
+  invalid_position: '请核对评论侧和行号。',
+  failure_reason_required: '请说明为何接受失败样例。',
   unknown_folder: '文件夹已不存在，请刷新后重新选择。',
   unknown_template: '模板不存在，请刷新列表。',
   folder_exists: '该目录下已有同名文件夹，请换一个名称。',

@@ -6,6 +6,10 @@ from graphlib import CycleError, TopologicalSorter
 from .task_definitions import DependencyGroup, InstanceKey, TaskDependency
 
 
+class DependencyCycle(ValueError):
+    """Identify a proven cycle separately from an unresolved external dependency."""
+
+
 def iterate_targets(expr: TaskDependency | DependencyGroup | None) -> Iterator[InstanceKey]:
     """Walk the dependency tree in declaration order.
 
@@ -24,7 +28,7 @@ def order_tasks(combined: Mapping[InstanceKey, frozenset[InstanceKey]]) -> tuple
 
     :param combined: Complete candidate graph with unresolved edges.
     :returns: Registered keys in stable dependency order.
-    :raises ValueError: One or more dependencies form a cycle.
+    :raises DependencyCycle: One or more dependencies form a cycle.
     """
     sorter: TopologicalSorter[InstanceKey] = TopologicalSorter()
     for key in sorted(combined):
@@ -32,7 +36,7 @@ def order_tasks(combined: Mapping[InstanceKey, frozenset[InstanceKey]]) -> tuple
     try:
         order = tuple(key for key in sorter.static_order() if key in combined)
     except CycleError as exc:
-        raise ValueError(
+        raise DependencyCycle(
             f"Cannot register this batch. These tasks form a cycle. {exc.args[1]}"
         ) from exc
 

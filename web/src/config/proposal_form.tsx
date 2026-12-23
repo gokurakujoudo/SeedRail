@@ -1,0 +1,54 @@
+import React, { useState } from 'react'
+import type { ConfigDesk } from './use_config_desk'
+import { SampleFields } from './review_samples'
+import { copySample, parseSamples, type ReviewDetail, type SaveReview } from './review_models'
+
+export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; review?: ReviewDetail; save: SaveReview }) {
+  const [title, setTitle] = useState('')
+  const [reason, setReason] = useState('')
+  const [rows, change] = useState(() => (review ? review.rounds.at(-1)!.samples.map(copySample) : [copySample()]))
+  const [selection] = useState(() => ({
+    template: review?.template ?? d.template,
+    version: review?.version ?? d.opened!.version,
+    stamp: review?.draft_stamp ?? d.opened!.stamp,
+    base: review?.head ?? d.file!.head,
+    pr: review?.pr,
+    revision: review?.revision,
+  }))
+  const file = d.catalog.files.find((f) => f.template === selection.template)
+  const draft = d.catalog.versions.find((v) => v.version === selection.version)
+  const stale =
+    draft?.stamp !== selection.stamp || file?.head !== selection.base || review?.revision !== selection.revision
+  return (
+    <section className="card reviewSection">
+      <h2>
+        {review ? '重新提交' : '发起 PR'} · {selection.template} / {draft?.branch} → main
+      </h2>
+      {!review && (
+        <>
+          <label>
+            标题
+            <input maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          <label>
+            变更原因
+            <textarea value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+        </>
+      )}
+      <h3>正式模拟</h3>
+      <p>启用组至少需要一组成功结果。停用组可移除全部样例，只检查标识和停用标记。</p>
+      <SampleFields rows={rows} change={change} />
+      {stale && <p role="alert">提交对象已变化，请重新打开并核对。</p>}
+      <button
+        className="primary"
+        disabled={stale || (!review && (!title.trim() || !reason.trim()))}
+        onClick={() =>
+          d.runAction(() => save('submit_review', { ...selection, title, reason, samples: parseSamples(rows) }))
+        }
+      >
+        提交评审
+      </button>
+    </section>
+  )
+}

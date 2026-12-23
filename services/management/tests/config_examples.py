@@ -26,13 +26,14 @@ async def open_market(root):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=service.app),
                 base_url="http://market/v1/config/",
-                headers=issue_header(store, "alice", ["config_edit"]),
+                headers=issue_header(store, "alice", ["config_edit", "config_policy"]),
             ) as desk:
-                desk.bob = issue_header(store, "bob", ["config_edit"])
+                desk.bob = issue_header(store, "bob", ["config_edit", "config_policy"])
                 desk.read = issue_header(store, "reader", ["config_view"])
                 desk.ops = issue_header(store, "ops", ["view"])
                 desk.admin = issue_header(store, "supervisor", ["admin"])
                 desk.store = store
+                desk.service = service
                 yield desk
 
 

@@ -1,6 +1,6 @@
-# SeedRail 0.0.8 · 本机 Web 监控台
+# SeedRail 0.0.9 · 本机 Web 监控台
 
-Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)分为模板文件、单文件查看与编辑、版本与比较三页。配置权限独立授予，当前版本不提供生产发布或全局依赖图。
+Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置权限独立授予，当前版本不提供生产发布或全局依赖图。
 
 ## 安装和开通账号
 
@@ -10,7 +10,7 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.8-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.9-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password

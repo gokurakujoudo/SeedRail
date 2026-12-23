@@ -117,3 +117,38 @@ def test_quote_integral_weight():
         simulate_group("pricing", source, "2026-02-09", {"portfolio": "B", "weight": 1})
     )
     assert type(report["preview"]["parameters"]["weight"]) is float
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        (ROLLOVER.replace("{task_id}", "prices"), "duplicate_instance_key"),
+        (
+            PRICING
+            + 'tasks.prices.depends: {"task_instance_id":"pricing.HK.prices","as_of_date":as_of_date}\n',
+            "dependency_cycle",
+        ),
+        (PRICING.replace("pricing", "wrong"), "invalid"),
+    ],
+)
+def test_classify_graph_errors(monkeypatch, source, error):
+    """Distinguish proven graph defects from ordinary client input failures.
+
+    :param monkeypatch: Private simulation channel.
+    :param source: Pricing feed with a broken declaration.
+    :param error: Expected safe diagnostic.
+    :returns: None.
+    """
+    stream = io.BytesIO()
+    body = json.dumps(
+        dict(template="pricing", source=source, day="2026-02-06", parameters=dict(portfolio="HK"))
+    ).encode()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body)))
+        patch.setattr(sys, "stdout", SimpleNamespace(buffer=stream))
+        if error == "invalid":
+            with pytest.raises(ValueError):
+                serve_preview()
+        else:
+            serve_preview()
+            assert json.loads(stream.getvalue()) == dict(error=error)

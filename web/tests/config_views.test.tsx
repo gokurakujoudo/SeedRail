@@ -278,7 +278,7 @@ it('renders disabled groups and sends typed inputs', async () => {
   change('模拟业务日', '2026-02-09')
   change('报告 · bool', 'false')
   await click('运行模拟')
-  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { quantity: 2, report: false, mode: 'A' })
+  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { report: false })
   panel.rerender(
     <PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />,
   )

@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from lclang.config import ConfigDefinition, FileConfigResolver, load_config, parse_config
-from seedrail_contracts.seed_batches import encode_batch
+from seedrail_contracts.dependency_order import DependencyCycle, iterate_targets
+from seedrail_contracts.seed_batches import DuplicateInstanceKey, encode_batch
 
 from .group_switch import read_switch
 from .task_templates import preview_seed
@@ -77,6 +78,13 @@ async def simulate_group(
                 json.dumps(str(root), ensure_ascii=False)[1:-1], "<snapshot>"
             )
         )
+        keys = {task.key for task in batch.tasks}
+        result["warnings"] = [
+            dict(task=task.task_id, target=key.task_instance_id, day=str(key.as_of_date))
+            for task in batch.tasks
+            for key in iterate_targets(task.depends)
+            if key not in keys
+        ]
         result["preview"] = dict(
             group=batch.task_group_id,
             date=day,
@@ -93,5 +101,13 @@ def serve_preview() -> None:
     :raises Exception: Invalid input or unsuccessful simulation.
     """
     request = json.loads(sys.stdin.buffer.read())
-    result = asyncio.run(simulate_group(**request))
+    try:
+        result = asyncio.run(simulate_group(**request))
+    except ValueError as exc:
+        if isinstance(exc.__cause__, DependencyCycle):
+            result = dict(error="dependency_cycle")
+        elif isinstance(exc.__cause__, DuplicateInstanceKey):
+            result = dict(error="duplicate_instance_key")
+        else:
+            raise
     sys.stdout.buffer.write(json.dumps(result, allow_nan=False).encode())

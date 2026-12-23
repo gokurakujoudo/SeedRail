@@ -135,7 +135,7 @@ export function showTime(value: string) {
 export function canAccess(s: DeskSession, right: string) {
   return (
     s.rights.includes(right) ||
-    (right === 'config_view' && s.rights.includes('config_edit')) ||
+    (right === 'config_view' && s.rights.some((grant) => grant.startsWith('config_'))) ||
     (right != 'logs' && s.rights.includes('admin'))
   )
 }

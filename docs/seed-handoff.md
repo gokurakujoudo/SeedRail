@@ -1,4 +1,4 @@
-# SeedRail 0.0.8 · 从任务模板到 Scheduler
+# SeedRail 0.0.9 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 

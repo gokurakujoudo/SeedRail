@@ -21,7 +21,7 @@ beforeEach(() => {
     this.open = true
   }
   net = makeNetwork()
-  net.data.session = { ...profile, rights: ['config_edit'] }
+  net.data.session = { ...profile, rights: ['config_edit', 'config_policy'] }
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),
