@@ -1,4 +1,4 @@
-# SeedRail 0.0.7 · 从任务模板到 Scheduler
+# SeedRail 0.0.8 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -47,6 +47,8 @@ tasks.next_day_seeder.argv: seed_next(next_date, f"prices-{next_date}.json")
 tasks.next_day_seeder.expected_exit_codes: [0]
 ```
 
+顶层 `enabled` 默认为 `True`。将它设为布尔常量 `False` 后，Seeder 的 `seed` 命令检查组头，报告该组已禁用并以 0 退出。文件须能解析，但无需解析引用、提供组参数或求值任务。此时不会写出 Seed，原有同名文件保持不变。不要把旧文件当成本次产物。已有任务和下游记录不会改变。只暂停某一天的接续时，取消该日的 Seeder 任务实例即可。
+
 组模板必须声明固定的 `task_group_template_id` 和表达式 `task_group_id_template`。Seeder 校验参数后，按业务日和参数求值一次，得到 `task_group_id`。本例传入组合 A 后，组模板 ID 为 `pricing`，组 ID 为 `pricing.A`。Seed 文件会保存这两个值。
 
 Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` 分别为 `prices` 和 `next_day_seeder`。每个任务都必须声明自己的 `task_instance_id_template`、`business_calendar` 和 `argv`。文件顶层不能设置共用的 `task_instance_id_template`。组级辅助表达式（如 `next_date`）仍可供任务使用。不要另写 `tasks` 数组或 `parameters` 字典。
@@ -62,7 +64,7 @@ Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` �
 每个任务的 `tasks.<name>.task_instance_id_template` 独立决定哪些参数参与 ID。即使两个任务使用相同的表达式，也要分别声明。本例生成 `pricing.A.prices` 和 `pricing.A.next_day_seeder`。逻辑键始终是 `(task_instance_id, as_of_date)`。任务 ID 表达式若省略组 ID，Scheduler 不会替它补上前缀。此例切换 portfolio 会产生不同逻辑任务。同一日期把 source 从 exchange 改为 backup 会改变命令，产生新版本。组内 Seeder Task 也携带有效参数，因此它的命令可能随之换版。未引用的参数变化不会单独触发换版。
 
 - 命令行用 `-o parameters.<name> VALUE` 传参。对同一键传值多次时，lclang 采用最后一个值。值优先解析为 JSON 标量，普通文本保持字符串。数字形态的字符串需保留 JSON 双引号。不要把凭据直接写入参数，它们会出现在 Seed 文件中。
-- 每个任务声明 `business_calendar`。内置 `weekdays` 和 `all_days`，可通过 `calendars` 字典提供具名日期表，例如 `{"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday"}}`。日期表范围内每天必须明确标记，越界或缺失时报错。休市日可以作为请求日期，具体取哪一天由表达式确定。
+- 每个任务声明 `business_calendar`。内置 `weekdays` 和 `all_days`，[配置编辑器](config-editor.md)只接受内置日历和基于它们的表达式。独立 CLI 仍可通过 `calendars` 字典提供具名日期表，例如 `{"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday"}}`。日期表范围内每天必须明确标记，越界或缺失时报错。休市日可以作为请求日期，具体取哪一天由表达式确定。
 - `at_time` 合并日期和带偏移的时刻，导出统一使用 UTC。`duration` 接受 timedelta 的参数。任务字段还支持 `initial_state`、`tags`、`priority`、`env` 和 `cwd`。默认初态为 Initialized，可指定 Paused。省略、None 或空列表形式的期待退出码都会显示为 `null`，允许任意及时正常退出。
 - `depends` 叶节点指定 `task_instance_id`、`as_of_date` 和可选的 `required` 终态。组合节点使用 `rule`、`children`，计数条件再给出 `n`。支持 ALL、ANY、AT_LEAST_N、EXACTLY_N。例如周一估值依赖上个工作日行情，可写为下方表达式。
 

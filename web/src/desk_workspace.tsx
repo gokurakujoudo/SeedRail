@@ -1,5 +1,16 @@
 import React, { useContext, useEffect, useState } from 'react'
-import { ListChecks, Server, Plus, ClipboardList, History, LogOut, KeyRound, ChevronDown, RefreshCw } from 'lucide-react'
+import {
+  FileCode2,
+  ListChecks,
+  Server,
+  Plus,
+  ClipboardList,
+  History,
+  LogOut,
+  KeyRound,
+  ChevronDown,
+  RefreshCw,
+} from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { BrandMark, StatusBadge } from './desk_labels'
 import { RequestList, AuditTrail } from './request_records'
@@ -13,6 +24,7 @@ import {
   ViewPage,
   WorkerRecord,
 } from './desk_client'
+import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
 import { TemporaryDesk } from './temporary_desk'
 
@@ -39,6 +51,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
   const pages = [
     { name: 'tasks', title: '任务', icon: ListChecks, allow: 'view' },
     { name: 'workers', title: 'Worker', icon: Server, allow: 'view' },
+    { name: 'config', title: '配置', icon: FileCode2, allow: 'config_view' },
     { name: 'requests', title: '我的请求', icon: ClipboardList, allow: '' },
     { name: 'audit', title: '审计', icon: History, allow: 'audit' },
     { name: 'new', title: '新建临时任务', icon: Plus, allow: 'temporary' },
@@ -80,16 +93,26 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         <div className="pageTitle">
           <h1>
             {
-              { tasks: '任务监控', workers: 'Worker 状态', requests: '我的请求', audit: '操作审计', new: '新建临时任务' }[
-                active.name
-              ]
+              {
+                config: '配置管理',
+                tasks: '任务监控',
+                workers: 'Worker 状态',
+                requests: '我的请求',
+                audit: '操作审计',
+                new: '新建临时任务',
+              }[active.name]
             }
           </h1>
           <div className="buttons">
-            <button aria-label="刷新视图" onClick={() => client.invalidateQueries()}>
+            <button
+              aria-label="刷新视图"
+              onClick={() =>
+                active.name === 'config' ? window.dispatchEvent(new Event('refresh-config')) : client.invalidateQueries()
+              }
+            >
               <RefreshCw size={16} />
             </button>
-            {active.name !== 'new' && canAccess(session, 'temporary') && (
+            {active.name !== 'config' && active.name !== 'new' && canAccess(session, 'temporary') && (
               <button className="primary" onClick={() => changeView({ page: 'new' })}>
                 <Plus size={17} />
                 新建临时任务
@@ -97,7 +120,9 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
             )}
           </div>
         </div>
-        {active.name === 'tasks' ? (
+        {active.name === 'config' ? (
+          <ConfigWorkspace />
+        ) : active.name === 'tasks' ? (
           <TaskBrowser route={route} />
         ) : active.name === 'workers' ? (
           <WorkerList />

@@ -5,7 +5,7 @@ from datetime import date, datetime, time
 from math import isfinite
 from pathlib import Path
 
-from lclang.config import Config, load_config
+from lclang.config import Config, ConfigSourceResolver, load_config
 from lclang.utils.calendar import (
     ALL_DAYS,
     ALL_WEEKDAYS,
@@ -26,6 +26,7 @@ class SeedRequest:
     :param template: Group configuration path.
     :param as_of_date: Requested business date, including historical dates.
     :param parameters: Literal values supplied by the caller.
+    :param resolver: Restricted source provider for a frozen preview.
     :param output: Export destination, absent for preview.
     """
 
@@ -33,6 +34,7 @@ class SeedRequest:
     as_of_date: date
     parameters: dict[str, ParameterValue]
     output: Path | None = None
+    resolver: ConfigSourceResolver | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -115,7 +117,7 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
         raise ValueError(
             f"Provide a business date for {request.template}. Received {request.as_of_date!r}."
         )
-    config = await load_config(request.template)
+    config = await load_config(request.template, resolver=request.resolver)
     names = {name.split(".")[0] for name in config.definitions}
     if conflicts := names & HOST_NAMES:
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")

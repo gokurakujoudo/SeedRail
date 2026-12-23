@@ -1,0 +1,149 @@
+.configDesk,
+.configGrid,
+.configPreview {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.configGrid {
+  grid-template-columns: minmax(205px, 23%) minmax(0, 1fr);
+  align-items: start;
+}
+.configGrid > aside,
+.configPreview,
+.configDesk > .configLine {
+  padding: 17px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.configGrid > aside {
+  display: grid;
+  gap: 10px;
+}
+.configGrid > aside > button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.configGrid > aside svg {
+  flex: none;
+}
+.configGrid > aside p,
+.configPreview p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.configLine,
+.sampleList,
+.sampleForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.configLine strong {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.configLine select {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+.configLine input {
+  width: 210px;
+  flex: 1;
+  min-width: 150px;
+  margin: 0;
+}
+.configLine span {
+  max-width: 46%;
+  overflow-wrap: anywhere;
+}
+.configLine small {
+  margin-left: auto;
+}
+.configCode {
+  min-width: 0;
+  overflow: hidden;
+}
+.configCode > .configLine {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.codeSurface,
+.lineHistory {
+  height: clamp(320px, 48vh, 690px);
+  overflow: auto;
+  min-width: 0;
+}
+.configDesk .monaco-editor button {
+  padding: 0;
+  min-height: unset;
+  border: none;
+}
+.configDesk .monaco-editor textarea {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+.lineHistory pre {
+  margin: 0;
+  font:
+    13px/2 Consolas,
+    monospace;
+  white-space: pre;
+}
+.lineHistory b {
+  display: inline-block;
+  min-width: 165px;
+  padding-inline: 10px;
+  margin-right: 14px;
+  background: var(--wash);
+  color: var(--pine);
+}
+.sampleForm {
+  align-items: end;
+}
+.sampleForm label {
+  flex: 0 1 198px;
+}
+.configPreview details {
+  min-width: 0;
+  overflow: auto;
+}
+.configPreview details pre {
+  max-height: 400px;
+  overflow: auto;
+  background: #f5f8f6;
+  padding: 16px;
+}
+.configDesk button[aria-pressed='true'] {
+  background: #e4f3e8;
+  color: #00533e;
+}
+.configDesk [role='alert'] {
+  color: #913c21;
+}
+@media (max-width: 860px) {
+  .configGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .configLine button,
+  .configGrid button {
+    font-size: 13px;
+  }
+  .configDesk > .configLine {
+    padding: 10px;
+  }
+  .mast nav {
+    overflow-x: auto;
+  }
+  .mast nav a {
+    flex-shrink: 0;
+  }
+}

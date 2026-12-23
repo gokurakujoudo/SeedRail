@@ -44,7 +44,6 @@ def test_serve_management(tmp_path, monkeypatch, capsys):
     async def start_server(self):
         """Run one bounded synchronization cycle.
 
-        :param self: Local server.
         :returns: None.
         """
         self.started = True
