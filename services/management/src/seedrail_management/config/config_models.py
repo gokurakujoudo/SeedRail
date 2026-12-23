@@ -38,6 +38,9 @@ class ConfigRequest(WireRecord):
     :param day: Business date for simulation.
     :param parameters: Literal, non-sensitive business inputs.
     :param request_id: Idempotency key for mutations.
+    :param folder_id: Selected folder or file destination. An empty string selects the root.
+    :param parent_id: Destination parent when creating, moving or renaming a folder.
+    :param name: Display name for a shared folder.
     """
 
     template: str = Field(default="", max_length=128)
@@ -50,3 +53,6 @@ class ConfigRequest(WireRecord):
     day: date | None = None
     parameters: dict[str, str | bool | int | float] = Field(default_factory=dict)
     request_id: RequestKey | None = None
+    folder_id: str | None = Field(default=None, max_length=32)
+    parent_id: str | None = Field(default=None, max_length=32)
+    name: str = Field(default="", max_length=100)

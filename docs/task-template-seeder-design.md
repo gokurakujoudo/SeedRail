@@ -60,7 +60,7 @@ Task 模板的 `initial_state` 只允许 Initialized（缺省）或 Paused。预
 
 ### 下一次 Seed
 
-组内可声明 `tasks.next_day_seeder.business_calendar: "weekdays"`，并用 `tasks.next_day_seeder.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
+组内可声明 `tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS`，并用 `tasks.next_day_seeder.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
 
 维护期间允许 Seeder Task 延后到 Scheduler 恢复后运行。需要补执行的 Seeder Task 应避免设置会在维护期间过期的最晚启动时间。管理服务日后可以直接提交指定日期的请求。当前阶段没有维护窗口内独立执行的要求。
 

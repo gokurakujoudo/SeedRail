@@ -27,6 +27,22 @@ def test_review_independent_feeds(tmp_path):
             price = dict(template="pricing", **first)
             form = await send_action(desk, "check", price)
             assert form["parameters"]["portfolio"]["type"] == "str"
+            markets = await send_action(
+                desk, "create_folder", make_change("", name="Markets", parent_id=""), desk.bob
+            )
+            regional = await send_action(
+                desk, "create_folder", make_change("", name="UK", parent_id=markets["folder_id"])
+            )
+            catalog = await send_action(desk, "status")
+            prices = next(file for file in catalog["files"] if file["template"] == "pricing")
+            await send_action(
+                desk,
+                "move_file",
+                make_change(folder_id=regional["folder_id"], stamp=prices["stamp"]),
+            )
+            await send_action(
+                desk, "update_folder", make_change("", **markets, parent_id="", name="Live markets")
+            )
             sample = dict(day="2026-02-06", parameters=dict(portfolio="A"))
             assert (
                 await desk.post(
@@ -71,6 +87,12 @@ def test_review_independent_feeds(tmp_path):
         async with open_market(tmp_path) as desk:
             state = await send_action(desk, "status")
             assert len(state["versions"]) == 3
+            tree = {row["name"]: row for row in state["folders"]}
+            assert tree["UK"]["parent_id"] == tree["Live markets"]["folder_id"]
+            assert {f["template"]: f["folder_id"] for f in state["files"]} == {
+                "pricing": tree["UK"]["folder_id"],
+                "nav": "",
+            }
             assert (
                 "enabled: False"
                 in (await send_action(desk, "read", dict(template="pricing", **updated)))["source"]

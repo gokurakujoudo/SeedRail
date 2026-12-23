@@ -1,0 +1,109 @@
+.configGrid {
+  grid-template-columns: minmax(235px, 24%) minmax(0, 1fr);
+  align-items: start;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.folderTree,
+.fileListing {
+  overflow: hidden;
+}
+.folderTree {
+  padding: 12px;
+  max-height: 65vh;
+  overflow: auto;
+}
+.folderTree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.folderTree ul ul {
+  margin-left: 13px;
+  padding-left: 7px;
+  border-left: 1px solid var(--line);
+}
+.folderTree button,
+.fileRow button {
+  border: 0;
+  text-align: left;
+  justify-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.folderTree button {
+  gap: 7px;
+  padding: 6px;
+  width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+}
+.folderTree > button {
+  padding-inline: 10px;
+  font-size: 14px;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.folderTree li > button {
+  padding-left: 33px;
+}
+.folderTree li > div {
+  display: flex;
+  align-items: center;
+}
+.folderTree button[aria-expanded] {
+  width: 27px;
+  flex: none;
+}
+.folderTree > button small {
+  margin-left: auto;
+}
+.fileListing .configLine,
+.fileRow {
+  padding: 15px 20px;
+}
+.fileListing .configLine {
+  min-height: 62px;
+  background: #f9fbfa;
+}
+.fileListing .configLine small {
+  margin-right: 10px;
+}
+.fileRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-block: 11px;
+}
+.fileRow > button:first-child {
+  font-size: 15px;
+  margin-right: auto;
+  padding-inline: 5px;
+}
+.fileRow > button:first-child svg {
+  color: #347b66;
+}
+.fileRow > small {
+  min-width: 104px;
+}
+.fileRow > button svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
+@media (max-width: 860px) {
+  .configGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .folderTree {
+    max-height: 32vh;
+  }
+  .fileRow,
+  .fileListing .configLine {
+    padding: 11px 13px;
+  }
+  .fileRow {
+    gap: 8px;
+  }
+}

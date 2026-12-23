@@ -35,6 +35,7 @@ def test_compare_archives(tmp_path):
                 ).status_code == 403
             catalog = await send_action(desk, "status", headers=desk.read)
             assert [r["official"] for r in catalog["versions"]] == [8, 5]
+            assert catalog["files"][0]["head"] is None and catalog["files"][0]["active"] is False
             assert (await desk.post("import", json=imported, headers=desk.admin)).json()[
                 "code"
             ] == "official_exists"

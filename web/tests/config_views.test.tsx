@@ -5,6 +5,11 @@ import { SessionGate } from '../src/session_gate'
 import { makeNetwork, profile } from './monitor_fixture'
 import { PreviewPanel } from '../src/config/preview_panel'
 import { SourceEditor } from '../src/config/source_editor'
+import type * as Monaco from 'monaco-editor'
+
+vi.mock('../src/config/lcl_language', () => ({
+  createLclModel: (m: typeof Monaco, value: string) => m.editor.createModel(value, 'lcl'),
+}))
 
 const row = {
   template: 'pricing',
@@ -18,18 +23,29 @@ const row = {
   updated: '2026-02-06T07:00:00Z',
 }
 const other = { ...row, branch: null, version: 'b', official: 4, owner: 'supervisor' }
-const status = { templates: ['pricing', 'nav'], versions: [row, other] }
+const files = ['pricing', 'nav'].map((template) => ({
+  template,
+  folder_id: '',
+  stamp: 'file-' + template,
+  head: null,
+  active: false,
+}))
+const status = { templates: ['pricing', 'nav'], folders: [], files, versions: [row, other] }
 const group = { enabled: true, parameters: { fund: { display_title: '基金', type: 'str', default: null } } }
-const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
+const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 let net: ReturnType<typeof makeNetwork>
 let updateCode: () => void
 let text = 'enabled: False'
 const openView = async () => {
   render(<SessionGate />)
+  await click('打开 pricing.lclcfg')
   await screen.findByRole('button', { name: '覆盖保存' })
 }
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
   history.replaceState({}, '', '/#page=config')
   net = makeNetwork()
   Object.assign(net.data, {
@@ -95,6 +111,7 @@ it('reports a missing offline loader and retries loading Monaco on remount', asy
 
 it('overwrites one draft and simulates an explicit business day', async () => {
   await openView()
+  await screen.findByText('编辑模式')
   await click('停用组')
   await screen.findByText(/有未保存修改/)
   const leave = new Event('beforeunload', { cancelable: true })
@@ -126,16 +143,18 @@ it('saves another branch and switches templates with empty main', async () => {
   change('新支线名', '跨市场')
   await click('确认另存为新支线')
   await screen.findByText(/已保存支线 · 香港/)
+  await click('模板文件')
   await click('新建模板')
   change('模板 ID', 'pricing')
   await screen.findByText(/模板已存在/)
   await click('取消')
-  change('任务组模板', 'nav')
+  await click('查看 nav.lclcfg')
   await screen.findByText('暂无可查看的版本')
   await click('从 main 新建支线')
   change('新支线名', '草稿')
   await click('确认从 main 新建支线')
   await screen.findByText(/已保存支线 · 香港/)
+  await click('模板文件')
   await click('新建模板')
   change('模板 ID', 'bonds')
   change('新支线名', '结算')
@@ -147,19 +166,32 @@ it('compares arbitrary records, loads into a branch and discards it', async () =
   change('载入版本', 'b')
   await click('载入编辑区')
   await screen.findByText(/已载入 香港/)
+  await click('历史与比较')
   change('左侧版本', 'b')
   change('右侧版本', 'a')
   await click('交换比较方向')
   await click('比较版本')
   await click('统一')
   await click('并排')
+  await click('退出比较')
+  expect(screen.queryByRole('button', { name: '统一' })).toBeNull()
   await click('返回源码')
+  await click('历史与比较')
+  net.data['config/read'] = other
   await click('main · v4（导入）')
+  await screen.findByText('只读模式')
+  expect(screen.queryByRole('button', { name: '覆盖保存' })).toBeNull()
+  net.data['config/read'] = row
+  await click('历史与比较')
   await click(/香港.*Alice/)
   net.data['config/status'] = { ...status, versions: [{ ...row, stamp: 'second' }] }
   await click('刷新视图')
   await click('对比最新草稿')
   await click('返回源码')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '删除支线' }).disabled).toBe(true)
+  net.data['config/read'] = { ...row, stamp: 'second' }
+  await click('重新载入')
+  await waitFor(() => expect(screen.queryByRole('button', { name: '重新载入' })).toBeNull())
   await click('删除支线')
   await screen.findByText(/已删除支线/)
 })
@@ -167,7 +199,8 @@ it('keeps history read only and handles conflicts', async () => {
   net.data.session = profile
   net.data['config/read'] = other
   render(<SessionGate />)
-  await screen.findByText(/只读/)
+  await click('打开 pricing.lclcfg')
+  await screen.findByText('只读模式')
   await click('导入正式版本')
   change('正式版本号', '5')
   fireEvent.change(screen.getByLabelText('正式版本文件'), {
@@ -181,6 +214,50 @@ it('keeps history read only and handles conflicts', async () => {
   await click('确认另存为新支线')
   await screen.findByText(/已有同名支线/)
 })
+
+it('displays the active main once and guards the unsaved editor on navigation', async () => {
+  net.data['config/status'] = { ...status, files: [{ ...files[0], active: true, head: 'b' }] }
+  net.data['config/read'] = other
+  render(<SessionGate />)
+  await screen.findByText(/已激活/)
+  await click('打开 pricing.lclcfg')
+  await screen.findByText('只读模式')
+  await click('历史与比较')
+  expect(screen.getAllByRole('button', { name: 'main · v4' })).toHaveLength(1)
+  await click('main · v4')
+  net.data['config/read'] = row
+  await click('从 main 新建支线')
+  change('新支线名', '香港')
+  await click('确认从 main 新建支线')
+  await screen.findByText('编辑模式')
+  const call = net.handle.mock.calls.find(([path]) => path.endsWith('/save_as'))!
+  expect(JSON.parse(String(call[1].body))).toMatchObject({ version: 'b', stamp: 'first', branch: '香港' })
+  await click('停用组')
+  vi.mocked(confirm).mockReturnValue(false)
+  await click('模板文件')
+  await screen.findByText(/未保存修改/)
+  await click('历史与比较')
+  await click(/编辑区 · 香港/)
+  await screen.findByText(/未保存修改/)
+})
+
+it('opens the highest imported number once, without activating it or confusing it with main', async () => {
+  const prior = { ...other, version: 'c', official: 2 }
+  net.data['config/status'] = { ...status, versions: [prior, other] }
+  net.data['config/read'] = other
+  render(<SessionGate />)
+  await click('打开 pricing.lclcfg')
+  await screen.findByText('只读模式')
+  const read = net.handle.mock.calls.find(([path]) => path.endsWith('/read'))!
+  expect(JSON.parse(String(read[1].body)).version).toBe('b')
+  await click('历史与比较')
+  await screen.findByText('未激活')
+  expect(screen.getAllByRole('button', { name: 'main · v4（导入）' })).toHaveLength(1)
+  await click('返回源码')
+  net.data['config/read'] = prior
+  change('当前版本', 'c')
+  await waitFor(() => expect(screen.getByLabelText<HTMLSelectElement>('当前版本').value).toBe('c'))
+})
 it('renders disabled groups and sends typed inputs', async () => {
   const simulateGroup = vi.fn()
   const parameters = {
@@ -188,11 +265,15 @@ it('renders disabled groups and sends typed inputs', async () => {
     report: { display_title: '报告', type: 'bool', default: true },
     mode: { display_title: '模式', type: 'str', default: 'A' },
   }
-  const panel = render(<PreviewPanel busy={false} report={{ enabled: true, parameters }} simulateGroup={simulateGroup} />)
+  const panel = render(
+    <PreviewPanel busy={false} report={{ enabled: true, parameters }} simulateGroup={simulateGroup} />,
+  )
   change('模拟业务日', '2026-02-09')
   change('报告 · bool', 'false')
   await click('运行模拟')
   expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { quantity: 2, report: false, mode: 'A' })
-  panel.rerender(<PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />)
+  panel.rerender(
+    <PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />,
+  )
   await screen.findByText(/已禁用，将跳过/)
 })

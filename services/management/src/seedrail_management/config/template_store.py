@@ -12,6 +12,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from ..identity.access_store import AccessStore
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
+from .folder_store import FOLDER_ACTIONS, FolderStore
 
 
 class TemplateStore:
@@ -26,9 +27,8 @@ class TemplateStore:
         """
         self.store = store
         self.db = store.db
+        self.folders = FolderStore(self.db)
         self.db.executescript("""
-        CREATE TABLE IF NOT EXISTS template_groups(
-            template TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS template_versions(
             version TEXT PRIMARY KEY, template TEXT NOT NULL, branch TEXT, name_key TEXT,
             official INTEGER, owner TEXT NOT NULL, source TEXT NOT NULL, stamp TEXT NOT NULL,
@@ -43,21 +43,33 @@ class TemplateStore:
     def list_versions(self) -> dict[str, Any]:
         """List public metadata without loading every template's contents.
 
-        :returns: Permanent group IDs and all available named drafts and historical imports.
+        :returns: One snapshot of folders, main pointers, named drafts and historical imports.
         :raises sqlite3.Error: Database read failed.
         """
-        return dict(
-            templates=[
-                r[0]
-                for r in self.db.execute("SELECT template FROM template_groups ORDER BY template")
-            ],
-            versions=[
-                dict(row)
-                for row in self.db.execute("""SELECT version,template,branch,official,
-                owner,stamp,note,updated FROM template_versions
-                ORDER BY template,official DESC,updated DESC""")
-            ],
-        )
+        with self.db:
+            self.db.execute("BEGIN")
+            files = [
+                dict(row, active=bool(row["active"]))
+                for row in self.db.execute(
+                    "SELECT template,folder_id,stamp,head,active FROM template_groups ORDER BY template"
+                )
+            ]
+            return dict(
+                templates=[file["template"] for file in files],
+                files=files,
+                folders=[
+                    dict(row)
+                    for row in self.db.execute(
+                        "SELECT folder_id,parent_id,name,stamp FROM template_folders ORDER BY parent_id,name_key"
+                    )
+                ],
+                versions=[
+                    dict(row)
+                    for row in self.db.execute("""SELECT version,template,branch,official,
+                    owner,stamp,note,updated FROM template_versions
+                    ORDER BY template,official DESC,updated DESC""")
+                ],
+            )
 
     def read_version(self, item: ConfigRequest) -> sqlite3.Row:
         """Resolve an opaque identifier only within its group.
@@ -98,7 +110,7 @@ class TemplateStore:
         return result
 
     def apply_change(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:
-        """Write one branch, receipt and audit event atomically without global version checks.
+        """Commit a library change with its receipt and audit event.
 
         :param owner: Verified editor identity.
         :param action: Authorized mutation route.
@@ -109,27 +121,41 @@ class TemplateStore:
         """
         if not item.request_id:
             raise ProtocolError("request_id_required", 422)
-        fingerprint = hashlib.sha256((action + item.model_dump_json()).encode()).hexdigest()
+        # A retry from a client without directory fields keeps its original fingerprint.
+        omitted = {"name", "folder_id", "parent_id"} - item.model_fields_set
+        fingerprint = hashlib.sha256(
+            (action + item.model_dump_json(exclude=omitted)).encode()
+        ).hexdigest()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             receipt = self.read_receipt(owner, item.request_id, fingerprint)
             if receipt:
                 return receipt
-            check_name(item.template)
-            if action in {"save_as", "import"}:
-                result = self.create_version(owner, action, item)
+            if action == "move_file":
+                result = self.folders.move_file(item)
+            elif action in FOLDER_ACTIONS:
+                result = self.folders.change_folder(action, item)
             else:
-                result = self.change_branch(owner, action, item)
+                check_name(item.template)
+                if action in {"save_as", "import"}:
+                    result = self.create_version(owner, action, item)
+                else:
+                    result = self.change_branch(owner, action, item)
             self.db.execute(
                 "INSERT INTO template_receipts VALUES(?,?,?,?)",
                 (owner, item.request_id, fingerprint, json.dumps(result)),
             )
+            context = result.copy()
+            if action in {"create_folder", "update_folder"}:
+                context.update(name=item.name, parent_id=item.parent_id or "")
+            elif action != "delete_folder":
+                context["template"] = item.template
             self.store.write_event(
                 owner,
                 "config_" + action,
-                "saved" if action != "delete" else "deleted",
+                "deleted" if action in {"delete", "delete_folder"} else "saved",
                 item.request_id,
-                context=json.dumps(dict(template=item.template, **result)),
+                context=json.dumps(context),
             )
             return result
 
@@ -161,7 +187,7 @@ class TemplateStore:
         if source is None:
             raise ProtocolError("source_required", 422)
         version, stamp = uuid4().hex, uuid4().hex
-        self.db.execute("INSERT OR IGNORE INTO template_groups VALUES(?)", (item.template,))
+        self.folders.ensure_template(item)
         try:
             self.db.execute(
                 "INSERT INTO template_versions VALUES(?,?,?,?,?,?,?,?,?,?)",

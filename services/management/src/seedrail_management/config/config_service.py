@@ -12,8 +12,11 @@ from ..identity.access_store import AccessStore, DeskIdentity
 from ..identity.web_sessions import WebSessions
 from .config_models import ConfigRequest
 from .config_rules import check_content, check_name, check_source
+from .folder_store import FOLDER_ACTIONS
 from .preview_runner import run_preview
 from .template_store import TemplateStore
+
+EDIT_ACTIONS = ("save", "save_as", "delete", *FOLDER_ACTIONS)
 
 
 class ConfigService:
@@ -34,10 +37,8 @@ class ConfigService:
             "read",
             "check",
             "preview",
-            "save",
-            "save_as",
+            *EDIT_ACTIONS,
             "import",
-            "delete",
             "receipt",
         ):
             app.post("/v1/config/" + action)(self.handle_request)
@@ -57,7 +58,7 @@ class ConfigService:
             actor = user.principal
             if action == "import":
                 user.require_access("admin")
-            elif action in {"save", "save_as", "delete", "receipt"}:
+            elif action in EDIT_ACTIONS or action == "receipt":
                 user.require_access("config_edit")
             else:
                 user.require_access("config_view")
@@ -118,7 +119,7 @@ class ConfigService:
                 header_only=True,
             )
             self.verify_user(request, user)
-        if action in {"save", "save_as", "delete", "import"}:
+        if action in EDIT_ACTIONS or action == "import":
             return library.apply_change(owner, action, item)
         row = library.read_version(item)
         source = check_source(row["source"])

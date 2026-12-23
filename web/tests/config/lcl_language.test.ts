@@ -1,0 +1,179 @@
+import type * as Monaco from 'monaco-editor'
+import { expect, it, vi } from 'vitest'
+import { createLclModel } from '../../src/config/lcl_language'
+
+const group = `task_group_template_id: "pricing"
+task_group_id_template: "london"
+tasks.prices.business_calendar: calendars.ALL_WEEKDAYS
+tasks.prices.task_instance_id_template: f"pricing.{组合}"
+tasks.prices.argv: ["prices", 组合]
+parameters.组合.type: "str"
+prior: business_calendar.prev_bd(as_of_date)
+# closing prices
+`
+
+function createDesk() {
+  let completion: Monaco.languages.CompletionItemProvider
+  let hover: Monaco.languages.HoverProvider
+  let colors: Monaco.languages.TokensProvider
+  let update: () => void, dispose: () => void
+  const markers = vi.fn(),
+    release = vi.fn(),
+    register = vi.fn()
+  let source = group
+  const api = {
+    MarkerSeverity: { Error: 8 },
+    editor: {
+      defineTheme: vi.fn(),
+      createModel: (text: string, language: string) => ({
+        language,
+        getValue: () => source,
+        getLineContent: (line: number) => source.split('\n')[line - 1],
+        getWordUntilPosition: ({ column }: Monaco.Position) => ({ startColumn: column, endColumn: column }),
+        onDidChangeContent: (callback) => {
+          update = callback
+          return { dispose: release }
+        },
+        onWillDispose: (callback) => {
+          dispose = callback
+        },
+      }),
+      setModelMarkers: markers,
+    },
+    languages: {
+      register,
+      setLanguageConfiguration: vi.fn(),
+      CompletionItemKind: { Function: 1, Keyword: 2, Field: 3 },
+      CompletionItemInsertTextRule: { InsertAsSnippet: 4 },
+      registerCompletionItemProvider: (_, provider) => {
+        completion = provider
+      },
+      registerHoverProvider: (_, provider) => {
+        hover = provider
+      },
+      setTokensProvider: (_, provider) => {
+        colors = provider
+      },
+    },
+  } as unknown as typeof Monaco
+  const model = createLclModel(api, source)
+  function getSuggestions(line: string, column = line.length + 1) {
+    source = group + line
+    update()
+    return completion.provideCompletionItems(model, { lineNumber: 9, column }, {}, {})!.suggestions
+  }
+  function inspectWord(lineNumber: number, column: number) {
+    return hover
+      .provideHover(model, { lineNumber, column }, {}, {})
+      ?.contents.map((entry) => entry.value)
+      .join(' ')
+  }
+  function tokenizeLine(text: string) {
+    const initial = colors.getInitialState()
+    const result = colors.tokenize(text, initial)
+    expect(result.endState.equals(initial.clone())).toBe(true)
+    return result.tokens.map((item) => [item.startIndex, item.scopes])
+  }
+  return {
+    getSuggestions,
+    inspectWord,
+    tokenizeLine,
+    release,
+    markers,
+    register,
+    api,
+    model,
+    closeDesk: () => dispose(),
+  }
+}
+
+it('keeps calendar hints, member completions, parameter types and read-only field help in sync', () => {
+  const desk = createDesk()
+  expect(desk.api.editor.defineTheme).toHaveBeenCalledWith(
+    'seedrail-lcl',
+    expect.objectContaining({ base: 'vs', inherit: true }),
+  )
+  const labels = (line: string) => desk.getSuggestions(line).map((item) => item.label)
+  expect(desk.inspectWord(3, 18)).toContain('业务日历')
+  expect(desk.inspectWord(7, 1)).toContain('prior · date')
+  expect(desk.inspectWord(7, 15)).toContain('前一个业务日')
+  expect(desk.inspectWord(2, 28)).toContain('str')
+  expect(desk.inspectWord(8, 4)).toBeUndefined()
+  expect(desk.inspectWord(9, 4)).toBeUndefined()
+  expect(desk.inspectWord(5, 20)).toBeUndefined()
+  expect(labels('# no changes')).toEqual([])
+  expect(labels('task_')).toContain('task_group_id_template')
+  expect(labels('tasks.')).toContain('prices')
+  expect(labels('tasks.prices.')).toContain('expected_exit_codes')
+  expect(labels('parameters.组合.')).toContain('display_title')
+  expect(labels('parameters.组合.type: ')).toEqual(['"str"', '"int"', '"bool"', '"float"'])
+  expect(labels('market.type: ')).toContain('prior')
+  expect(labels('tasks.prices.initial_state: "P')).toEqual(['Initialized', 'Paused'])
+  expect(labels('tasks.prices.business_calendar: ')).toContain('calendars.ALL_WEEKDAYS')
+  expect(labels('tasks.prices.business_calendar: calendars.')).toEqual(
+    expect.arrayContaining([
+      'ALL_DAYS',
+      'ALL_WEEKDAYS',
+      'MONDAYS',
+      'TUESDAYS',
+      'WEDNESDAYS',
+      'THURSDAYS',
+      'FRIDAYS',
+      'SATURDAYS',
+      'SUNDAYS',
+      'BEGIN_OF_MONTHS',
+      'END_OF_MONTHS',
+      'BEGIN_OF_YEARS',
+      'END_OF_YEARS',
+      'nth_business_day_of_month',
+    ]),
+  )
+  expect(labels('market: calendars.ALL_WEEKDAYS.')).toContain('prev_bd')
+  expect(labels('shift: prior.')).toContain('isoformat')
+  expect(labels('shift: other.')).toEqual([])
+  expect(labels('tasks.prices.argv: [f"{')).toEqual(expect.arrayContaining(['组合', 'prior', 'seed_next', 'if']))
+  expect(desk.getSuggestions('out: text.')).toContainEqual(expect.objectContaining({ insertText: 'join($0)' }))
+  expect(desk.getSuggestions('out: prior.')).toContainEqual(expect.objectContaining({ insertText: 'isoformat()' }))
+  expect(desk.getSuggestions('out: prior.(', 12)).toContainEqual(expect.objectContaining({ insertText: 'isoformat' }))
+  desk.closeDesk()
+})
+
+it('renders comments, LCL literals, field names and f-string placeholders with independent scopes', () => {
+  const desk = createDesk()
+  expect(desk.tokenizeLine('enabled: True # on')).toEqual([
+    [0, 'attribute.name'],
+    [7, 'delimiter'],
+    [9, 'keyword'],
+    [14, 'comment'],
+  ])
+  expect(desk.tokenizeLine('name: f"{{}}{task_id}"')).toContainEqual([13, 'predefined'])
+  expect(desk.tokenizeLine('value: int(0x1e)')).toContainEqual([7, 'type'])
+  expect(desk.tokenizeLine('parameters.fund.type: "str"')).toContainEqual([22, 'type'])
+  expect(desk.tokenizeLine('ratio: .75')).toContainEqual([7, 'number'])
+  expect(desk.tokenizeLine('input: NEED_OVERRIDE')).toContainEqual([7, 'constant'])
+  desk.closeDesk()
+})
+
+it('clears stale diagnostics after correcting a draft and cancels work on disposal', () => {
+  vi.useFakeTimers()
+  try {
+    const desk = createDesk()
+    expect(desk.markers).toHaveBeenCalledWith(desk.model, 'seedrail-lcl', [])
+    desk.getSuggestions('tasks.fx.argv: [')
+    vi.advanceTimersByTime(200)
+    expect(desk.markers.mock.lastCall![2][0]).toMatchObject({ severity: 8, startLineNumber: 9, startColumn: 16 })
+    desk.getSuggestions('tasks.prices.initial_state: "Paused"')
+    vi.advanceTimersByTime(200)
+    expect(desk.markers.mock.lastCall![2]).toEqual([])
+    desk.getSuggestions('tasks.')
+    desk.closeDesk()
+    vi.runAllTimers()
+    expect(desk.release).toHaveBeenCalledOnce()
+    expect(desk.markers).toHaveBeenCalledTimes(3)
+    createLclModel(desk.api, group)
+    expect(desk.register).toHaveBeenCalledOnce()
+    desk.closeDesk()
+  } finally {
+    vi.useRealTimers()
+  }
+})

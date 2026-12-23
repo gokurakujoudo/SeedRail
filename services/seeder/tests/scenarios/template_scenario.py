@@ -15,13 +15,13 @@ parameters.source.display_title: "Price feed"
 parameters.source.type: "str"
 parameters.source.default: "exchange"
 tasks.prices.task_instance_id_template: f"{task_group_id}.{task_id}"
-tasks.prices.business_calendar: "weekdays"
+tasks.prices.business_calendar: calendars.ALL_WEEKDAYS
 tasks.prices.argv: ["import", source, portfolio, f"{as_of_date}"]
 """
 ROLLOVER = (
     PRICING
     + """tasks.next_day_seeder.task_instance_id_template: f"{task_group_id}.{task_id}"
-tasks.next_day_seeder.business_calendar: "weekdays"
+tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS
 next_date: business_calendar.next_bd(as_of_date)
 tasks.next_day_seeder.argv: seed_next(next_date, f"prices-{next_date}.json")
 tasks.next_day_seeder.expected_exit_codes: [0]
@@ -32,9 +32,9 @@ task_group_template_id: "nav"
 task_group_id_template: f"{task_group_template_id}.{portfolio}"
 parameters.portfolio.type: "str"
 parameters.portfolio.default: "A"
-calendars: {"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday","2026-12-19":"Holiday","2026-12-20":"Holiday","2026-12-21":"BusinessDay"}}
+calendar_tables: {"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday","2026-12-19":"Holiday","2026-12-20":"Holiday","2026-12-21":"BusinessDay"}}
 tasks.stock.task_instance_id_template: f"{task_group_id}.{task_id}"
-tasks.stock.business_calendar: "weekdays"
+tasks.stock.business_calendar: calendars.ALL_WEEKDAYS
 tasks.bond.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.bond.business_calendar: "bonds"
 previous: business_calendar.prev_bd(as_of_date)

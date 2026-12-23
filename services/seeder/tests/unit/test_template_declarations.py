@@ -81,7 +81,7 @@ tasks.prices.priority: limit
             "tasks.vendor.business_calendar",
         ),
         (
-            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.business_calendar: "weekdays"',
+            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.business_calendar: calendars.ALL_WEEKDAYS',
             "vendor.*argv",
         ),
         ('task_group_id: "backup"', "task_group_id"),
@@ -136,7 +136,7 @@ task_group_template_id: "close"
 task_group_id_template: f"{task_group_template_id}"
 tasks.balance.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.balance.argv: ["reconcile"]
-tasks.balance.business_calendar: "weekdays"
+tasks.balance.business_calendar: calendars.ALL_WEEKDAYS
 """
     batch = asyncio.run(preview_seed(make_request(tmp_path, text)))
     assert batch.parameters == () and batch.tasks[0].key.task_instance_id == "close.balance"

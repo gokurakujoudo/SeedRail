@@ -1,0 +1,117 @@
+.versionGraph {
+  overflow: hidden;
+}
+.graphTitle,
+.versionGraph button {
+  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 15px 20px 15px 72px;
+  text-align: left;
+  justify-content: flex-start;
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid #edf2ee;
+  overflow-wrap: anywhere;
+}
+.graphTitle {
+  background: #f8fbf9;
+}
+.graphTitle small:last-child,
+.versionGraph button small:last-child {
+  margin-left: auto;
+}
+.versionGraph button span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+}
+.versionGraph button[aria-pressed='true'] {
+  box-shadow: inset 4px 0 #197453;
+}
+.versionGraph button::after {
+  content: '';
+  position: absolute;
+  left: 23px;
+  top: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 3px solid #1b7557;
+  background: white;
+}
+.mainTip button::after {
+  background: #1b7557;
+  box-shadow: 0 0 0 4px #1b75571c;
+}
+.mainHistory button::before,
+.mainTip.linked button::before,
+.graphTitle.linked::before {
+  position: absolute;
+  content: '';
+  top: 0;
+  bottom: 0;
+  left: 28px;
+  border-left: 2px dashed #90baa7;
+}
+.mainTip.linked button::before {
+  top: 50%;
+}
+.mainHistory button:last-child::before {
+  bottom: 50%;
+}
+.branchOrigin {
+  position: absolute;
+  left: 8px;
+  bottom: 0;
+  padding: 4px 6px;
+  background: #e8f1f9;
+  border-radius: 6px 6px 0 0;
+  font:
+    600 13px Consolas,
+    monospace;
+  color: #335582;
+}
+.versionGraph .branchRow:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 28px;
+  border-left: 2px solid #7196bc;
+}
+.versionGraph .branchRow::after {
+  left: 47px;
+  border-color: #5378ad;
+}
+.versionGraph .branchRow strong::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 28px;
+  width: 25px;
+  height: calc(50% + 1px);
+  border-left: 2px solid #7196bc;
+  border-bottom: 2px solid #7196bc;
+  border-radius: 0 0 0 14px;
+}
+.versionGraph .draftRow::after {
+  border-color: #c3761e;
+}
+.versionGraph p {
+  padding: 13px 20px;
+  font-size: 13px;
+}
+@media (max-width: 720px) {
+  .graphTitle,
+  .versionGraph button {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding-right: 12px;
+  }
+  .versionGraph button small:last-child {
+    flex-basis: 100%;
+  }
+}

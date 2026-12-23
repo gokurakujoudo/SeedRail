@@ -11,6 +11,49 @@ from scenarios.template_scenario import PRICING, ROLLOVER, VALUATION
 from seedrail_seeder.snapshot_preview import serve_preview, simulate_group
 
 
+@pytest.mark.parametrize(
+    "expression,rollover",
+    [
+        ("calendars.ALL_WEEKDAYS", "20260209"),
+        ("calendars.ALL_DAYS", "20260207"),
+        ("calendars.WEDNESDAYS", "20260211"),
+        ("calendars.END_OF_MONTHS", "20260228"),
+        ("calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)", "20260210"),
+    ],
+)
+def test_choose_settlement_day(expression, rollover):
+    """Compute the next settlement day with the calendar entered in the editor.
+
+    :param expression: Native LCL singleton or calendar composition.
+    :param rollover: Next valid date after Friday, February 6.
+    :returns: None.
+    :raises AssertionError: The selected calendar leaks into the independent price import.
+    """
+    source = ROLLOVER.replace(
+        "tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        f"settlement: {expression}\ntasks.next_day_seeder.business_calendar: settlement",
+    )
+    report = asyncio.run(simulate_group("pricing", source, "2026-02-06", {"portfolio": "EU"}))
+    seeder, prices = report["preview"]["tasks"]
+    assert rollover in seeder["argv"]
+    assert prices["business_calendar"] == "ALL_WEEKDAYS"
+    if ".minus" not in expression:
+        assert seeder["business_calendar"] == expression.split(".")[1]
+
+
+@pytest.mark.parametrize("invalid", ['"weekday"', '"weekdays"', '"all_days"', '["MONDAYS"]'])
+def test_reject_calendar_aliases(invalid):
+    """Reject pseudo-calendar names before building the price import.
+
+    :param invalid: A quoted alias or collection in place of a calendar.
+    :returns: None.
+    :raises AssertionError: The editor would accept an unsupported expression.
+    """
+    text = PRICING.replace("calendars.ALL_WEEKDAYS", invalid)
+    with pytest.raises(ValueError, match="prices.business_calendar.*calendars.ALL_WEEKDAYS"):
+        asyncio.run(simulate_group("pricing", text, "2026-02-06", {"portfolio": "EU"}))
+
+
 def test_render_rollover(monkeypatch):
     """Check the Friday rollover without exposing a host path or emitting a Seed.
 

@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor'
+import { createLclModel } from './lcl_language'
 
-type MonacoLoader = { config: (options: object) => void; (deps: string[], success: () => void, failure: () => void): void }
+type MonacoLoader = {
+  config: (options: object) => void
+  (deps: string[], success: () => void, failure: () => void): void
+}
 declare global {
   interface Window {
     monaco: typeof Monaco
@@ -58,9 +62,11 @@ export function SourceEditor({
     let cancelled = false,
       release = () => {}
     loadEditor()
-      .then(({ editor }) => {
+      .then((monaco) => {
         if (cancelled) return
+        const { editor } = monaco
         const options = {
+          theme: 'seedrail-lcl',
           automaticLayout: true,
           minimap: { enabled: false },
           fontSize: 14,
@@ -68,10 +74,12 @@ export function SourceEditor({
           scrollBeyondLastLine: false,
           ariaLabel: '模板源码',
           readOnly: !editable,
+          quickSuggestions: { other: true, strings: true, comments: false },
+          renderValidationDecorations: 'on' as const,
           tabSize: 2,
           wordWrap: 'off' as const,
         }
-        const model = editor.createModel(initial.current, 'plaintext')
+        const model = createLclModel(monaco, initial.current)
         if (mode === '编辑') {
           const control = editor.create(host.current!, { ...options, model })
           control.onDidChangeModelContent(() => update(model.getValue()))
@@ -80,7 +88,7 @@ export function SourceEditor({
             model.dispose()
           }
         } else {
-          const before = editor.createModel(original, 'plaintext')
+          const before = createLclModel(monaco, original)
           const diff = editor.createDiffEditor(host.current!, {
             ...options,
             readOnly: true,

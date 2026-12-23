@@ -1,39 +1,20 @@
 .configDesk,
-.configGrid,
-.configPreview {
+.configPreview,
+.configGrid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   min-width: 0;
 }
-.configGrid {
-  grid-template-columns: minmax(205px, 23%) minmax(0, 1fr);
-  align-items: start;
-}
-.configGrid > aside,
 .configPreview,
 .configDesk > .configLine {
-  padding: 17px;
+  padding: 14px 17px;
   background: white;
   border: 1px solid var(--line);
   border-radius: 12px;
 }
-.configGrid > aside {
-  display: grid;
-  gap: 10px;
-}
-.configGrid > aside > button {
-  justify-content: flex-start;
-  text-align: left;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.configGrid > aside svg {
-  flex: none;
-}
-.configGrid > aside p,
-.configPreview p {
-  font-size: 13px;
-  overflow-wrap: anywhere;
+.configDesk dialog {
+  width: min(420px, 95vw);
 }
 .configLine,
 .sampleList,
@@ -44,14 +25,21 @@
   gap: 8px;
   min-width: 0;
 }
-.configLine strong {
+.configLine :is(strong, h2, h3) {
   margin-right: auto;
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.configLine h2 {
+  font-size: 17px;
+}
+.configDesk svg:not(.monaco-editor *) {
+  flex: none;
+}
 .configLine select {
   width: auto;
-  max-width: 100%;
+  max-width: 36%;
+  text-overflow: ellipsis;
   margin: 0;
 }
 .configLine input {
@@ -59,13 +47,6 @@
   flex: 1;
   min-width: 150px;
   margin: 0;
-}
-.configLine span {
-  max-width: 46%;
-  overflow-wrap: anywhere;
-}
-.configLine small {
-  margin-left: auto;
 }
 .configCode {
   min-width: 0;
@@ -75,10 +56,23 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
 }
+.configCode > .configLine :is(small, strong):first-of-type {
+  margin-right: auto;
+}
+.configCode > .configLine:last-child,
+.readNote {
+  border-bottom: none;
+  border-top: 1px solid var(--line);
+  background: #f8fbf9;
+}
+.readNote {
+  padding: 13px 17px;
+}
 .codeSurface {
-  height: clamp(320px, 48vh, 690px);
-  overflow: auto;
+  height: clamp(330px, 100dvh - 405px, 780px);
+  overflow: hidden;
   min-width: 0;
+  padding-top: 8px;
 }
 .configDesk .monaco-editor button {
   padding: 0;
@@ -89,6 +83,26 @@
   min-height: 0;
   padding: 0;
   border: 0;
+}
+.modeLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: #335582;
+  background: #eaf2fc;
+  border: 1px solid #b9cfe7;
+  padding: 7px 12px;
+  border-radius: 7px;
+}
+.modeLabel.writing {
+  background: #006147;
+  border-color: #006147;
+  color: #fff;
+}
+.unsaved {
+  color: #8d4c02;
+  font-weight: 600;
 }
 .sampleForm {
   align-items: end;
@@ -113,13 +127,22 @@
 .configDesk [role='alert'] {
   color: #913c21;
 }
+.blankConfig {
+  padding: 32px;
+}
+.blankConfig p {
+  margin-top: 8px;
+}
+.configDesk .dangerAction {
+  color: #9e3828;
+}
 @media (max-width: 860px) {
-  .configGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .configLine button,
   .configGrid button {
     font-size: 13px;
+  }
+  .configLine select {
+    max-width: 100%;
   }
   .configDesk > .configLine {
     padding: 10px;
@@ -130,43 +153,4 @@
   .mast nav a {
     flex-shrink: 0;
   }
-}
-
-.configGrid {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.branchRow small {
-  display: block;
-}
-.blankConfig {
-  padding: 32px;
-}
-.blankConfig p {
-  margin-top: 8px;
-}
-.configDesk .dangerAction {
-  color: #9e3828;
-}
-.configCode .configLine select {
-  max-width: 36%;
-  text-overflow: ellipsis;
-}
-.configLine label {
-  max-width: 100%;
-}
-.configDesk form.configLine {
-  align-items: end;
-}
-.configDesk form.configLine input {
-  width: 100%;
-  margin-top: 4px;
-}
-.configDesk form.configLine input[type='file'] {
-  max-width: 250px;
-}
-.configDesk aside h3:not(:first-child) {
-  border-top: 1px solid var(--line);
-  padding-top: 15px;
 }

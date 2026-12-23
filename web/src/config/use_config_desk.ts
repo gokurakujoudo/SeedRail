@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { SessionContext, canAccess, notifyTabs } from '../desk_client'
 import {
   ConfigCatalog,
@@ -13,7 +13,11 @@ import type { EditorMode } from './source_editor'
 
 export function useConfigDesk() {
   const session = useContext(SessionContext)
-  const [catalog, setCatalog] = useState<ConfigCatalog>({ templates: [], versions: [] })
+  const [catalog, setCatalog] = useState<ConfigCatalog>({ templates: [], versions: [], folders: [], files: [] })
+  const pending = useRef(0)
+  const [page, setPage] = useState<'files' | 'source' | 'history'>('files')
+  const [current, setCurrent] = useState('')
+  const folder = catalog.folders.find((f) => f.folder_id === current)
   const [template, setTemplate] = useState('')
   const [opened, setOpened] = useState<VersionRecord>()
   const [text, setText] = useState('')
@@ -26,6 +30,7 @@ export function useConfigDesk() {
   const [comparison, setComparison] = useState<{ before: string; after: string; title: string }>()
   const [generation, setGeneration] = useState(0)
   const rows = catalog.versions.filter((r) => r.template === template)
+  const file = catalog.files.find((f) => f.template === template)
   const selected = rows.find((r) => r.version === opened?.version)
   const stale = !!opened && selected?.stamp !== opened.stamp
   const dirty = !!opened && (text !== opened.source || note !== opened.note)
@@ -37,14 +42,14 @@ export function useConfigDesk() {
     setText(value)
     setReport(undefined)
   }, [])
-  async function runAction(action: () => Promise<void>) {
+  async function runAction(action: () => Promise<unknown>, reportError = setError) {
     setBusy(true)
     setError('')
     setNotice('')
     try {
       await action()
     } catch (e) {
-      setError((e as Error).message)
+      reportError((e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -52,29 +57,55 @@ export function useConfigDesk() {
   function leaveEditor() {
     return !dirty || confirm('当前草稿有未保存的修改，确定放弃这些修改吗？')
   }
+  function changePage(target: typeof page) {
+    setComparison(undefined)
+    setMode('编辑')
+    setPage(target)
+  }
+  function showFiles(id: string) {
+    if (!leaveEditor()) return
+    setCurrent(id)
+    setOpened(undefined)
+    setTemplate('')
+    setNotice('')
+    setError('')
+    setReport(undefined)
+    changePage('files')
+  }
   function openVersion(group: string, row?: VersionRecord) {
     setTemplate(group)
     setOpened(row)
     editText(row?.source ?? '')
     setNote(row?.note ?? '')
-    setComparison(undefined)
-    setMode('编辑')
+    changePage('source')
     setGeneration((n) => n + 1)
   }
   async function refreshList() {
+    const serial = ++pending.current
     const result = await callConfig<ConfigCatalog>('status')
-    setCatalog(result)
+    if (serial === pending.current) setCatalog(result)
     return result
   }
+  async function organizeFiles(action: string, fields: object, message: string) {
+    const result = await callConfig<{ folder_id: string }>(action, { ...fields, request_id: crypto.randomUUID() })
+    notifyTabs('config')
+    await refreshList()
+    if (action === 'create_folder') setCurrent(result.folder_id)
+    if (action === 'delete_folder') setCurrent(folder!.parent_id)
+    setNotice(message)
+  }
   async function selectGroup(group: string, data = catalog) {
-    const row = data.versions.find((r) => r.template === group)
+    const versions = data.versions.filter((r) => r.template === group)
+    const head = data.files.find((f) => f.template === group)?.head
+    const row =
+      versions.find((v) => v.version === head) ??
+      versions.find((v) => v.branch && v.owner === session.principal) ??
+      versions.find((v) => v.branch) ??
+      versions.sort((a, b) => b.official! - a.official!)[0]
     openVersion(group, row ? await readVersion(row) : undefined)
   }
   useEffect(() => {
-    void runAction(async () => {
-      const data = await refreshList()
-      await selectGroup(data.templates[0] || '', data)
-    })
+    void runAction(refreshList)
     const refresh = () => void refreshList().catch((e) => setError(e.message))
     const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('seedrail')
     if (channel)
@@ -96,18 +127,25 @@ export function useConfigDesk() {
       event.returnValue = true
     }
     function guardLink(event: MouseEvent) {
-      if ((event.target as Element).closest('a') && !leaveEditor()) event.preventDefault()
+      if ((event.target as Element).closest('.mast a, .profileMenu button') && !leaveEditor()) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
     }
     window.addEventListener('beforeunload', warnUser)
-    document.addEventListener('click', guardLink)
+    document.addEventListener('click', guardLink, true)
     return () => {
       window.removeEventListener('beforeunload', warnUser)
-      document.removeEventListener('click', guardLink)
+      document.removeEventListener('click', guardLink, true)
     }
   }, [dirty])
   async function saveVersion(action: string, group: string, fields: object) {
     const request_id = crypto.randomUUID()
-    const result = await callConfig<{ version: string; stamp: string }>(action, { template: group, request_id, ...fields })
+    const result = await callConfig<{ version: string; stamp: string }>(action, {
+      template: group,
+      request_id,
+      ...fields,
+    })
     notifyTabs('config')
     await refreshList()
     const row = await callConfig<VersionRecord>('read', { template: group, ...result })
@@ -125,10 +163,11 @@ export function useConfigDesk() {
     async function readSide(id: string) {
       if (!id) return { label: '编辑区', source: text }
       const row = await readVersion(rows.find((v) => v.version === id)!)
-      return { label: showVersion(row), source: row.source }
+      return { label: showVersion(row, file?.head), source: row.source }
     }
     const [a, b] = await Promise.all([readSide(left), readSide(right)])
     setComparison({ before: a.source, after: b.source, title: a.label + ' → ' + b.label })
+    setPage('history')
     setMode('并排')
   }
   async function loadVersion(id: string) {
@@ -136,13 +175,19 @@ export function useConfigDesk() {
     editText(row.source)
     setGeneration((n) => n + 1)
     setMode('编辑')
-    setNotice('已载入 ' + showVersion(row) + '，保存后才会修改当前支线。')
+    setNotice('已载入 ' + showVersion(row, file?.head) + '，保存后才会修改当前支线。')
   }
   async function simulateGroup(day?: string, parameters?: Record<string, unknown>) {
     setReport(await callConfig<PreviewReport>(day ? 'preview' : 'check', { ...getReference(opened!), day, parameters }))
   }
   return {
     catalog,
+    file,
+    folder,
+    page,
+    showFiles,
+    changePage,
+    organizeFiles,
     template,
     opened,
     rows,

@@ -19,7 +19,12 @@ def test_edit_parallel_groups(tmp_path):
         :returns: The committed request and receipt.
         """
         async with open_market(tmp_path) as desk:
-            assert await send_action(desk, "status") == {"templates": [], "versions": []}
+            assert await send_action(desk, "status") == {
+                "templates": [],
+                "versions": [],
+                "files": [],
+                "folders": [],
+            }
             first = make_change(branch="归档 A", source=PRICING)
             current = await send_action(desk, "save_as", first)
             assert await send_action(desk, "save_as", first) == current
@@ -106,6 +111,8 @@ def test_copy_and_remove(tmp_path):
             assert (await desk.post("delete", json=make_change(**first))).status_code == 404
             await send_action(desk, "delete", make_change(**new))
             await send_action(desk, "delete", make_change(**copy), desk.bob)
-            assert await send_action(desk, "status") == {"templates": ["pricing"], "versions": []}
+            catalog = await send_action(desk, "status")
+            assert catalog["templates"] == ["pricing"] and catalog["versions"] == []
+            assert [f["template"] for f in catalog["files"]] == ["pricing"]
 
     asyncio.run(copy_prices())

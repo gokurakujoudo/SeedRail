@@ -77,4 +77,4 @@ def test_service_commands(tmp_path, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "request", receive_seed)
     assert start_seeder(seed_args) == 0
     assert requests[0].url.params["submission_id"] == "quotes"
-    assert b"weekdays" in requests[0].content
+    assert b"ALL_WEEKDAYS" in requests[0].content

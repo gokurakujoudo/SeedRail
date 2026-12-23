@@ -63,7 +63,7 @@ def test_replay_market_file(tmp_path):
     primary = TaskSpec(
         EXCHANGE,
         task_id="open",
-        business_calendar="weekdays",
+        business_calendar="ALL_WEEKDAYS",
         argv=("feed", "main"),
         expected_exit_codes=[0, 2],
     )
