@@ -1,4 +1,4 @@
-"""Store independent task group drafts, read-only imports and mutation receipts."""
+"""Store independent task group drafts, main versions and mutation receipts."""
 
 import hashlib
 import json
@@ -13,6 +13,7 @@ from ..identity.access_store import AccessStore
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
 from .folder_store import FOLDER_ACTIONS, FolderStore
+from .main_versions import initialize_main, restore_main
 
 
 class TemplateStore:
@@ -39,11 +40,12 @@ class TemplateStore:
         CREATE TABLE IF NOT EXISTS template_receipts(
             owner TEXT, request TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(owner,request));
         """)
+        restore_main(self.db)
 
     def list_versions(self) -> dict[str, Any]:
         """List public metadata without loading every template's contents.
 
-        :returns: One snapshot of folders, main pointers, named drafts and historical imports.
+        :returns: One snapshot of folders, main pointers and named drafts.
         :raises sqlite3.Error: Database read failed.
         """
         with self.db:
@@ -137,7 +139,7 @@ class TemplateStore:
                 result = self.folders.change_folder(action, item)
             else:
                 check_name(item.template)
-                if action in {"save_as", "import"}:
+                if action in {"save_as", "import", "create_template"}:
                     result = self.create_version(owner, action, item)
                 else:
                     result = self.change_branch(owner, action, item)
@@ -160,43 +162,51 @@ class TemplateStore:
             return result
 
     def create_version(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:
-        """Create an independent named draft or import an immutable historical version.
+        """Create a named draft or initialize a new group with an inactive main.
 
         :param owner: Editor or importing administrator.
-        :param action: Save as or read-only history import.
-        :param item: Optional source copy and new name or historical number.
+        :param action: Save a branch or import the first main version.
+        :param item: Draft name and source copy, or the uploaded group text.
         :returns: Opaque identity and current write token.
-        :raises ProtocolError: A name or number conflicts, or the input is incomplete.
+        :raises ProtocolError: A group or branch already exists, or the input is incomplete.
+        :raises sqlite3.Error: The version or main pointer could not be stored.
         """
         source = item.source
-        branch = None
-        name_key = None
-        if action == "save_as":
-            branch = check_name(item.branch)
-            name_key = branch.casefold()
-            if name_key == "main" or item.official is not None:
-                raise ProtocolError("reserved_main", 422)
-            if item.version:
-                copied = self.read_version(item)
-                if item.stamp != copied["stamp"]:
-                    raise ProtocolError("version_changed")
-                if source is None:
-                    source = copied["source"]
-        elif item.official is None or item.branch or item.version:
-            raise ProtocolError("invalid_history_import", 422)
+        if action != "save_as":
+            if item.official is not None or item.branch or item.version or item.stamp:
+                raise ProtocolError("invalid_main_import", 422)
+            if action == "create_template" and source is not None:
+                raise ProtocolError("invalid_main_import", 422)
+            if action == "import":
+                source = check_source(source or "")
+            self.folders.ensure_template(
+                item.model_copy(update={"folder_id": item.folder_id or ""})
+            )
+            return initialize_main(self.db, item.template, owner, source, item.note)
+
+        branch = check_name(item.branch)
+        name_key = branch.casefold()
+        if name_key == "main" or item.official is not None:
+            raise ProtocolError("reserved_main", 422)
+        if item.version:
+            copied = self.read_version(item)
+            if item.stamp != copied["stamp"]:
+                raise ProtocolError("version_changed")
+            if source is None:
+                source = copied["source"]
         if source is None:
             raise ProtocolError("source_required", 422)
+        if self.folders.ensure_template(item):
+            initialize_main(self.db, item.template, owner)
         version, stamp = uuid4().hex, uuid4().hex
-        self.folders.ensure_template(item)
         try:
             self.db.execute(
-                "INSERT INTO template_versions VALUES(?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO template_versions VALUES(?,?,?,?,NULL,?,?,?,?,?)",
                 (
                     version,
                     item.template,
                     branch,
                     name_key,
-                    item.official,
                     owner,
                     check_source(source),
                     stamp,
@@ -205,7 +215,7 @@ class TemplateStore:
                 ),
             )
         except sqlite3.IntegrityError as exc:
-            raise ProtocolError("branch_exists" if branch else "official_exists") from exc
+            raise ProtocolError("branch_exists") from exc
         return dict(version=version, stamp=stamp)
 
     def change_branch(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:

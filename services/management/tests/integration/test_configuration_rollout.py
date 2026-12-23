@@ -73,7 +73,7 @@ def test_review_independent_feeds(tmp_path):
                 desk.store.db.execute(
                     "SELECT count(*) FROM template_versions WHERE official IS NOT NULL"
                 ).fetchone()[0]
-                == 0
+                == 2
             )
             return updated
 
@@ -86,7 +86,8 @@ def test_review_independent_feeds(tmp_path):
         """
         async with open_market(tmp_path) as desk:
             state = await send_action(desk, "status")
-            assert len(state["versions"]) == 3
+            assert len(state["versions"]) == 5
+            assert all(f["head"] and not f["active"] for f in state["files"])
             tree = {row["name"]: row for row in state["folders"]}
             assert tree["UK"]["parent_id"] == tree["Live markets"]["folder_id"]
             assert {f["template"]: f["folder_id"] for f in state["files"]} == {

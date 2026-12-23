@@ -40,7 +40,7 @@ export function ConfigWorkspace() {
                   onClick={() => d.changePage('history')}
                 >
                   <History size={16} />
-                  历史与比较
+                  版本与比较
                 </button>
                 <TemplateActions desk={d} />
               </>
@@ -82,7 +82,7 @@ export function ConfigWorkspace() {
           ) : (
             <section className="card blankConfig">
               <h2>暂无可查看的版本</h2>
-              {d.editor && <p>可以从空 main 新建支线。</p>}
+              <p>请刷新模板列表后重新打开文件。</p>
             </section>
           )}
         </>

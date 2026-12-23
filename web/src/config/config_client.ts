@@ -14,7 +14,7 @@ export type TemplateFile = {
   template: string
   folder_id: string
   stamp: string
-  head: string | null
+  head: string
   active: boolean
 }
 export type ConfigCatalog = {
@@ -29,20 +29,18 @@ export type PreviewReport = {
   preview?: { group: string; date: string; tasks: Record<string, unknown>[] }
 }
 
-export function showVersion(row: VersionSummary, head?: string | null) {
-  return row.branch ?? 'main · v' + row.official + (row.version === head ? '' : '（导入）')
+export function showVersion(row: VersionSummary) {
+  return row.branch ?? 'main · v' + row.official
 }
-export function showAuthor(row: VersionSummary, head?: string | null) {
-  return (row.branch ? '支线创建者 ' : row.version === head ? '提交人 ' : '导入人 ') + row.owner
+export function showAuthor(row: VersionSummary) {
+  return (row.branch ? '支线创建者 ' : '提交人 ') + row.owner
 }
 export function splitVersions(catalog: ConfigCatalog, file: TemplateFile) {
   const versions = catalog.versions.filter((row) => row.template === file.template)
+  const main = versions.filter((row) => row.official).sort((a, b) => a.official! - b.official!)
+  const head = main.find((row) => row.version === file.head)
   const branches = versions.filter((row) => row.branch)
-  const official = versions.filter((row) => row.official).sort((a, b) => b.official! - a.official!)
-  const head = official.find((row) => row.version === file.head)
-  const latest = head ?? official[0]
-  const history = official.filter((row) => row !== latest)
-  return { latest, branches, history, head }
+  return { branches, main, head }
 }
 export function getReference(row: VersionRef) {
   return { template: row.template, version: row.version, stamp: row.stamp }
@@ -59,7 +57,7 @@ const messages: Record<string, string> = {
   invalid_config_name: '名称需以文字、数字、下划线或短横线开头，不能包含路径或首尾空格。',
   reserved_main: 'main 是保留名称，请为支线另取名字。',
   branch_exists: '此模板已有同名支线，请换一个名字。',
-  official_exists: '此正式版本已经导入，不允许覆盖。',
+  invalid_main_import: '导入模板时由系统创建 main · v1，不能指定版本号或支线。',
   version_changed: '支线已更新，保留本页内容。请对比最新草稿，或另存为新支线。',
   unknown_version: '版本已删除，请刷新列表。可将本页内容另存为新支线。',
   branch_owner_required: '只有支线创建者可以覆盖或删除，正式版本只读。',

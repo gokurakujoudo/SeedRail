@@ -96,10 +96,13 @@ def test_check_identity():
             asyncio.run(simulate_group("pricing", text))
     broken = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: False\ntasks.bad.argv: unknown\n'
     assert asyncio.run(simulate_group("pricing", broken)) == {"enabled": False, "parameters": {}}
-    assert asyncio.run(simulate_group("pricing", PRICING, header_only=True)) == {
+    assert asyncio.run(simulate_group("", PRICING, header_only=True)) == {
+        "template": "pricing",
         "enabled": True,
         "parameters": {},
     }
+    with pytest.raises(ValueError, match="task_group_template_id"):
+        asyncio.run(simulate_group("", PRICING))
     form = asyncio.run(simulate_group("pricing", PRICING))
     assert form["enabled"] and "portfolio" in form["parameters"] and "preview" not in form
 

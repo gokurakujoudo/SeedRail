@@ -35,6 +35,7 @@ def test_research_portfolios(tmp_path):
     (tmp_path / (module + ".json")).write_text(config.model_dump_json(), encoding="utf8")
     with AccessStore(config.database) as store:
         library = TemplateStore(store)
+        library.apply_change("archivist", "import", ConfigRequest(**make_change(source=ROLLOVER)))
         library.apply_change(
             "research", "save_as", ConfigRequest(**make_change(branch="伦敦", source=ROLLOVER))
         )
@@ -60,11 +61,19 @@ def test_research_portfolios(tmp_path):
             timeout=150,
         )
     with AccessStore(config.database) as store:
-        rows = TemplateStore(store).list_versions()["versions"]
+        catalog = TemplateStore(store).list_versions()
+        rows = catalog["versions"]
         assert [(r["branch"], r["owner"]) for r in rows] == [
             (None, "archivist"),
-            (None, "archivist"),
             ("伦敦", "research"),
+            (None, "archivist"),
+            ("开市准备", "archivist"),
+            (None, "archivist"),
         ]
-        assert [r["official"] for r in rows] == [7, 4, None]
+        assert [r["official"] for r in rows] == [1, None, 1, None, 1]
+        pricing, quotes, settlement = catalog["files"]
+        assert pricing["folder_id"] == quotes["folder_id"] == settlement["folder_id"] != ""
+        assert quotes["head"] == rows[2]["version"] and not quotes["active"]
+        assert settlement["template"] == "settlement" and not settlement["active"]
+        assert settlement["head"] == rows[4]["version"]
         assert store.db.execute("SELECT count(*) FROM requests").fetchone()[0] == 0

@@ -8,10 +8,11 @@ import { showTime } from '../desk_client'
 
 export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
   const row = d.opened!
+  const disabledGroup = /^enabled\s*:\s*False\s*(?:#.*)?$/m.test(d.text)
   const [load, setLoad] = useState('')
   const options = d.rows.map((version) => (
     <option key={version.version} value={version.version}>
-      {showVersion(version, d.file?.head)}
+      {showVersion(version)}
     </option>
   ))
   return (
@@ -44,8 +45,13 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
             {options}
           </select>
           <small>
-            {showAuthor(row, d.file?.head)} · {showTime(row.updated)}
+            {showAuthor(row)} · {showTime(row.updated)}
           </small>
+          {row.version === d.file?.head && (
+            <span className="badge" data-state={d.file.active ? 'Success' : ''}>
+              {d.file.active ? '已激活' : '未激活'}
+            </span>
+          )}
           {d.mine && (
             <>
               <small className={d.dirty || d.stale ? 'unsaved' : ''}>
@@ -104,13 +110,13 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
               onClick={() => {
                 d.editText(
                   /^enabled\s*:/m.test(d.text)
-                    ? d.text.replace(/^enabled\s*:.*$/m, 'enabled: False')
+                    ? d.text.replace(/^enabled\s*:.*$/m, disabledGroup ? 'enabled: True' : 'enabled: False')
                     : d.text + '\nenabled: False\n',
                 )
                 d.setGeneration((n) => n + 1)
               }}
             >
-              停用组
+              {disabledGroup ? '启用组' : '停用组'}
             </button>
             <button
               disabled={d.busy || d.stale}

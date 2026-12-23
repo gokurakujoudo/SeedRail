@@ -163,7 +163,7 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
           ))}
           {files.map((file) => {
             const { template } = file
-            const { latest, history, branches } = splitVersions(catalog, file)
+            const { head, branches } = splitVersions(catalog, file)
             return (
               <div className="fileRow" key={template}>
                 <button
@@ -174,12 +174,9 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
                   {template}.lclcfg
                 </button>
                 <span className="badge" data-state={file.active ? 'Success' : ''}>
-                  {latest ? 'main · v' + latest.official + (file.head ? '' : '（导入）') : '主线为空'} ·{' '}
-                  {file.active ? '已激活' : '未激活'}
+                  {head ? 'main · v' + head.official + (file.active ? ' · 已激活' : ' · 未激活') : '暂无主线版本'}
                 </span>
-                <small>
-                  {history.length} 份历史 · {branches.length} 条支线
-                </small>
+                <small>{branches.length} 条支线</small>
                 {d.editor && (
                   <button
                     className="textButton"

@@ -33,7 +33,7 @@ class ConfigRequest(WireRecord):
     :param version: Opaque snapshot identifier scoped to the template.
     :param stamp: Last observed content token for conflict detection.
     :param source: Complete single-file text when saving.
-    :param official: Existing main version number for a read-only history import.
+    :param official: Reserved for the server. Clients cannot assign main version numbers.
     :param note: Optional description of this change.
     :param day: Business date for simulation.
     :param parameters: Literal, non-sensitive business inputs.

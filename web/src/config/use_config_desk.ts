@@ -8,6 +8,7 @@ import {
   requestConfig,
   PreviewReport,
   showVersion,
+  splitVersions,
 } from './config_client'
 import type { EditorMode } from './source_editor'
 
@@ -29,8 +30,9 @@ export function useConfigDesk() {
   const [mode, setMode] = useState<EditorMode>('编辑')
   const [comparison, setComparison] = useState<{ before: string; after: string; title: string }>()
   const [generation, setGeneration] = useState(0)
-  const rows = catalog.versions.filter((r) => r.template === template)
   const file = catalog.files.find((f) => f.template === template)
+  const graph = file && splitVersions(catalog, file)
+  const rows = graph ? [...graph.main, ...graph.branches] : []
   const selected = rows.find((r) => r.version === opened?.version)
   const stale = !!opened && selected?.stamp !== opened.stamp
   const dirty = !!opened && (text !== opened.source || note !== opened.note)
@@ -95,14 +97,11 @@ export function useConfigDesk() {
     setNotice(message)
   }
   async function selectGroup(group: string, data = catalog) {
-    const versions = data.versions.filter((r) => r.template === group)
-    const head = data.files.find((f) => f.template === group)?.head
-    const row =
-      versions.find((v) => v.version === head) ??
-      versions.find((v) => v.branch && v.owner === session.principal) ??
-      versions.find((v) => v.branch) ??
-      versions.sort((a, b) => b.official! - a.official!)[0]
-    openVersion(group, row ? await readVersion(row) : undefined)
+    const { head } = splitVersions(
+      data,
+      data.files.find((f) => f.template === group)!,
+    )
+    openVersion(group, head ? await readVersion(head) : undefined)
   }
   useEffect(() => {
     void runAction(refreshList)
@@ -141,7 +140,7 @@ export function useConfigDesk() {
   }, [dirty])
   async function saveVersion(action: string, group: string, fields: object) {
     const request_id = crypto.randomUUID()
-    const result = await callConfig<{ version: string; stamp: string }>(action, {
+    const result = await callConfig<{ version: string; stamp: string; template?: string }>(action, {
       template: group,
       request_id,
       ...fields,
@@ -149,8 +148,12 @@ export function useConfigDesk() {
     notifyTabs('config')
     await refreshList()
     const row = await callConfig<VersionRecord>('read', { template: group, ...result })
-    openVersion(group, row)
-    setNotice(action === 'import' ? '已导入只读历史版本' : '已保存支线 · ' + row.branch)
+    openVersion(row.template, row)
+    setNotice(
+      row.branch
+        ? '已保存支线 · ' + row.branch
+        : (action === 'import' ? '已导入模板' : '已新建模板') + ' · main · v1 未激活',
+    )
   }
   async function deleteBranch() {
     await callConfig('delete', { ...getReference(opened!), request_id: crypto.randomUUID() })
@@ -163,7 +166,7 @@ export function useConfigDesk() {
     async function readSide(id: string) {
       if (!id) return { label: '编辑区', source: text }
       const row = await readVersion(rows.find((v) => v.version === id)!)
-      return { label: showVersion(row, file?.head), source: row.source }
+      return { label: showVersion(row), source: row.source }
     }
     const [a, b] = await Promise.all([readSide(left), readSide(right)])
     setComparison({ before: a.source, after: b.source, title: a.label + ' → ' + b.label })
@@ -175,7 +178,7 @@ export function useConfigDesk() {
     editText(row.source)
     setGeneration((n) => n + 1)
     setMode('编辑')
-    setNotice('已载入 ' + showVersion(row, file?.head) + '，保存后才会修改当前支线。')
+    setNotice('已载入 ' + showVersion(row) + '，保存后才会修改当前支线。')
   }
   async function simulateGroup(day?: string, parameters?: Record<string, unknown>) {
     setReport(await callConfig<PreviewReport>(day ? 'preview' : 'check', { ...getReference(opened!), day, parameters }))
@@ -191,6 +194,7 @@ export function useConfigDesk() {
     template,
     opened,
     rows,
+    graph,
     selected,
     editor,
     mine,

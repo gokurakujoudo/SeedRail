@@ -1,4 +1,4 @@
-"""Exercise historical imports, branch isolation and revocation during simulation."""
+"""Exercise main creation, branch isolation and revocation during simulation."""
 
 import asyncio
 
@@ -7,41 +7,43 @@ from scenarios.template_scenario import ROLLOVER
 from seedrail_management.config import config_service
 
 
-def test_compare_archives(tmp_path):
-    """Allow a researcher to read imported main versions without changing production.
+def test_import_market(tmp_path):
+    """Import a price feed once and keep its initial main inactive.
 
     :param tmp_path: Private library.
     :returns: None.
     """
 
-    async def read_archives():
-        """Distinguish importing read-only records from publishing a draft.
+    async def import_prices():
+        """Fork the imported source and verify that retries never replace main.
 
         :returns: None.
         """
         async with open_market(tmp_path) as desk:
-            imported = make_change(official=5, source=ROLLOVER)
+            raw = ROLLOVER.replace("exchange", "feed8")
+            imported = make_change("", source=raw, folder_id="")
             assert (await desk.post("import", json=imported)).status_code == 403
-            for number in [5, 8]:
-                raw = ROLLOVER.replace("exchange", f"feed{number}")
-                args = make_change(official=number, source=raw)
-                record = await send_action(desk, "import", args, desk.admin)
-                view = await send_action(
-                    desk, "read", dict(template="pricing", **record), desk.read
-                )
-                assert view["source"] == raw and view["branch"] is None
-                assert (
-                    await desk.post("delete", json=make_change(**record), headers=desk.admin)
-                ).status_code == 403
+            result = await send_action(desk, "import", imported, desk.admin)
+            assert result == await send_action(desk, "import", imported, desk.admin)
+            assert result["template"] == "pricing"
+            view = await send_action(desk, "read", result, desk.read)
+            assert view["source"] == raw and view["branch"] is None
+            record = {key: result[key] for key in ("version", "stamp")}
+            for action in ("delete", "save"):
+                msg = make_change(**record, source=ROLLOVER)
+                assert (await desk.post(action, json=msg, headers=desk.admin)).status_code == 403
             catalog = await send_action(desk, "status", headers=desk.read)
-            assert [r["official"] for r in catalog["versions"]] == [8, 5]
-            assert catalog["files"][0]["head"] is None and catalog["files"][0]["active"] is False
-            assert (await desk.post("import", json=imported, headers=desk.admin)).json()[
-                "code"
-            ] == "official_exists"
-            for values in [dict(branch="test", official=6), {}, dict(version="other", official=6)]:
+            assert [r["official"] for r in catalog["versions"]] == [1]
+            assert catalog["files"][0]["head"] == record["version"]
+            assert catalog["files"][0]["active"] is False
+            retry = make_change(source=ROLLOVER)
+            assert (await desk.post("import", json=retry, headers=desk.admin)).status_code == 409
+            for values in [dict(branch="test"), dict(official=6), dict(version="other")]:
                 msg = make_change(source=ROLLOVER, **values)
                 assert (await desk.post("import", json=msg, headers=desk.admin)).status_code == 422
+            wrong = make_change("nav", source=raw)
+            assert (await desk.post("import", json=wrong, headers=desk.admin)).status_code == 422
+            assert await send_action(desk, "status") == catalog
             copied = await send_action(desk, "save_as", make_change(**record, branch="伦敦"))
             assert (await send_action(desk, "read", dict(template="pricing", **copied)))[
                 "source"
@@ -64,7 +66,31 @@ def test_compare_archives(tmp_path):
                 "enabled"
             ]
 
-    asyncio.run(read_archives())
+    asyncio.run(import_prices())
+
+
+def test_protect_open_drafts(tmp_path):
+    """Prevent an administrator from replacing main for a group with open drafts.
+
+    :param tmp_path: Isolated template and account storage.
+    :returns: None.
+    :raises AssertionError: The import replaced a draft or changed its main.
+    """
+
+    async def preserve_drafts():
+        """Check the same group after a rejected unnumbered import.
+
+        :returns: None.
+        :raises AssertionError: A conflicting import changed the library.
+        """
+        async with open_market(tmp_path) as desk:
+            await send_action(desk, "save_as", make_change(branch="香港", source=ROLLOVER))
+            before = await send_action(desk, "status")
+            reply = await desk.post("import", json=make_change(source=ROLLOVER), headers=desk.admin)
+            assert reply.json()["code"] == "template_exists"
+            assert await send_action(desk, "status") == before
+
+    asyncio.run(preserve_drafts())
 
 
 def test_revoke_during_preview(tmp_path, monkeypatch):

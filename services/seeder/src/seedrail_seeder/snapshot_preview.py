@@ -26,11 +26,11 @@ async def simulate_group(
 ) -> dict[str, Any]:
     """Inspect a single file and optionally simulate a business day without publication.
 
-    :param template: Permanent task group template identifier.
+    :param template: Expected group ID. Only an import may discover it from the file.
     :param source: Exact version or private draft text.
     :param day: ISO business date, empty to inspect parameters only.
     :param parameters: Non-sensitive scalar bindings for the selected day.
-    :param header_only: Verify the identity of an imported historical version without evaluation.
+    :param header_only: Read the literal group ID and switch without evaluating tasks.
     :returns: Switch, parameter form and optional normalized task details.
     :raises ValueError: The identity changed, a file import or custom calendar was used,
         or the requested business case could not be evaluated.
@@ -41,9 +41,11 @@ async def simulate_group(
         path = root / "group.lclcfg"
         path.write_bytes(source.encode())
         identity, enabled = read_switch(path)
-        if identity != template:
+        if identity != template and (template or not header_only):
             raise ValueError(f"Keep task_group_template_id equal to {template!r}.")
-        if not enabled or header_only:
+        if header_only:
+            return dict(template=identity, enabled=enabled, parameters={})
+        if not enabled:
             return dict(enabled=enabled, parameters={})
         declarations = parse_config(source.removeprefix("\ufeff")).declarations
         if any(not isinstance(item, ConfigDefinition) for item in declarations):

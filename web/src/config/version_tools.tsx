@@ -5,14 +5,24 @@ import type { ConfigDesk } from './use_config_desk'
 import { SourceEditor } from './source_editor'
 
 export function VersionTools({ desk: d }: { desk: ConfigDesk }) {
-  const [left, setLeft] = useState(d.selected?.version ?? '')
-  const [right, setRight] = useState('')
+  const local = d.dirty || d.stale
+  const current = d.selected?.version
+  const main = d.file!.head
+  const firstBranch = d.graph!.branches[0]?.version
+  const prior = d.graph!.main.at(-2)?.version
+  const showPrior = current === main && !firstBranch
+  const [left, setLeft] = useState(
+    local ? (current ?? main) : d.selected?.branch ? main : (showPrior && prior) || current || main,
+  )
+  const [right, setRight] = useState(
+    local ? '' : current === main ? (firstBranch ?? main) : d.selected?.branch ? current! : main,
+  )
   const options = d.rows.map((r) => (
     <option key={r.version} value={r.version}>
-      {showVersion(r, d.file?.head)}
+      {showVersion(r)}
     </option>
   ))
-  const known = (id: string) => !id || d.rows.some((r) => r.version === id)
+  const known = (id: string) => (!id && local) || d.rows.some((r) => r.version === id)
   const diff = d.comparison
   return diff ? (
     <section className="card configCode">
@@ -37,9 +47,9 @@ export function VersionTools({ desk: d }: { desk: ConfigDesk }) {
     </section>
   ) : (
     <div className="configLine">
-      <h3>历史与比较</h3>
+      <h3>版本与比较</h3>
       <select aria-label="左侧版本" value={left} onChange={(e) => setLeft(e.target.value)}>
-        <option value="">编辑区</option>
+        {local && <option value="">本页编辑区</option>}
         {options}
       </select>
       <button
@@ -52,7 +62,7 @@ export function VersionTools({ desk: d }: { desk: ConfigDesk }) {
         <ArrowLeftRight size={15} />
       </button>
       <select aria-label="右侧版本" value={right} onChange={(e) => setRight(e.target.value)}>
-        <option value="">编辑区</option>
+        {local && <option value="">本页编辑区</option>}
         {options}
       </select>
       <button

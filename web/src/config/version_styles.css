@@ -1,117 +1,119 @@
 .versionGraph {
   overflow: hidden;
 }
-.graphTitle,
-.versionGraph button {
+.versionGraph > * {
   width: 100%;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 15px 20px 15px 72px;
-  text-align: left;
   justify-content: flex-start;
+  gap: 12px;
+  padding: 16px 20px 16px 58px;
+  text-align: left;
   border: none;
   border-radius: 0;
-  border-bottom: 1px solid #edf2ee;
   overflow-wrap: anywhere;
+  min-height: 62px;
 }
-.graphTitle {
-  background: #f8fbf9;
+.versionGraph > .branchRow {
+  border-top: 1px solid #e8eeeb;
+  padding-left: 86px;
 }
-.graphTitle small:last-child,
-.versionGraph button small:last-child {
-  margin-left: auto;
+.versionGraph .mainRow {
+  background: #f6faf7;
 }
-.versionGraph button span {
-  color: var(--sub);
-  font-size: 13px;
-  font-weight: 400;
+.versionGraph .mainRow + .mainRow {
+  border-top: 1px solid #e8eeeb;
 }
 .versionGraph button[aria-pressed='true'] {
+  background: #eef7f2;
   box-shadow: inset 4px 0 #197453;
 }
-.versionGraph button::after {
-  content: '';
-  position: absolute;
-  left: 23px;
-  top: calc(50% - 6px);
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 3px solid #1b7557;
-  background: white;
+.versionGraph button:hover {
+  background: #e5f3eb;
 }
-.mainTip button::after {
-  background: #1b7557;
-  box-shadow: 0 0 0 4px #1b75571c;
+.versionGraph button:focus-visible {
+  outline-offset: -3px;
 }
-.mainHistory button::before,
-.mainTip.linked button::before,
-.graphTitle.linked::before {
+.versionSummary {
+  flex: 1;
+  min-width: 0;
+}
+.versionName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.versionGraph strong {
+  font-size: 15px;
+}
+.versionNote {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.6;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.currentVersion {
+  color: var(--pine);
+  font-weight: 600;
+}
+.versionGraph > :not(:last-child)::before,
+.versionGraph > .mainRow:last-child:not(:first-child)::before {
   position: absolute;
   content: '';
-  top: 0;
+  top: -1px;
   bottom: 0;
   left: 28px;
-  border-left: 2px dashed #90baa7;
+  border-left: 2px solid #8caea4;
 }
-.mainTip.linked button::before {
+.versionGraph > .mainRow:first-child::before {
   top: 50%;
 }
-.mainHistory button:last-child::before {
+.versionGraph > .mainRow:last-child:not(:first-child)::before {
   bottom: 50%;
 }
-.branchOrigin {
-  position: absolute;
-  left: 8px;
-  bottom: 0;
-  padding: 4px 6px;
-  background: #e8f1f9;
-  border-radius: 6px 6px 0 0;
-  font:
-    600 13px Consolas,
-    monospace;
-  color: #335582;
-}
-.versionGraph .branchRow:not(:last-child)::before {
+.versionGraph > *::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 28px;
-  border-left: 2px solid #7196bc;
+  box-sizing: border-box;
+  left: 22px;
+  top: calc(50% - 7px);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid #1b7557;
+  background: #1b7557;
+}
+.versionGraph .mainRow:has(+ .mainRow)::after {
+  background: white;
 }
 .versionGraph .branchRow::after {
-  left: 47px;
+  left: 51px;
+  background: white;
   border-color: #5378ad;
 }
-.versionGraph .branchRow strong::before {
+.branchRow .versionSummary::before {
   content: '';
   position: absolute;
-  top: 0;
+  top: -1px;
   left: 28px;
-  width: 25px;
-  height: calc(50% + 1px);
-  border-left: 2px solid #7196bc;
-  border-bottom: 2px solid #7196bc;
+  width: 29px;
+  height: calc(50% + 2px);
+  box-sizing: border-box;
+  border-left: 2px solid #8caea4;
+  border-bottom: 2px solid #8caea4;
   border-radius: 0 0 0 14px;
 }
-.versionGraph .draftRow::after {
-  border-color: #c3761e;
-}
-.versionGraph p {
-  padding: 13px 20px;
-  font-size: 13px;
-}
-@media (max-width: 720px) {
-  .graphTitle,
+@media (max-width: 800px) {
   .versionGraph button {
     flex-wrap: wrap;
-    gap: 6px 12px;
+    gap: 6px;
     padding-right: 12px;
   }
-  .versionGraph button small:last-child {
+  .versionGraph button > small {
     flex-basis: 100%;
   }
 }

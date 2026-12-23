@@ -94,10 +94,13 @@ try {
   await alice.getByText('已移动 pricing.lclcfg').waitFor()
   await button(alice, '打开文件夹 交易所').click()
   await button(alice, '查看 pricing.lclcfg').click()
+  await alice.getByLabel('当前版本').selectOption({ label: '伦敦' })
   await alice.getByText('编辑模式', { exact: true }).waitFor()
   await inspectLanguage(alice)
   for (const page of [bob, reader]) {
     await button(page, '打开 pricing.lclcfg').click()
+    await page.getByLabel('当前版本').selectOption({ label: '伦敦' })
+    await page.getByText(/支线创建者 research/).waitFor()
     await page.getByText('只读模式', { exact: true }).waitFor()
   }
   assert.equal(await button(reader, '另存为新支线').count(), 0)
@@ -105,6 +108,7 @@ try {
   const second = await alice.context().newPage()
   await second.goto(url)
   await button(second, '打开 pricing.lclcfg').click()
+  await second.getByLabel('当前版本').selectOption({ label: '伦敦' })
   await button(second, '停用组').click()
   await alice.locator('.monaco-editor').first().waitFor()
   await alice.evaluate(() => {
@@ -131,7 +135,7 @@ try {
   await bob.getByLabel('新支线名').fill('纽约')
   await button(bob, '确认另存为新支线').click()
   await bob.getByText('已保存支线 · 纽约').waitFor()
-  await button(bob, '历史与比较').click()
+  await button(bob, '版本与比较').click()
   await bob.getByLabel('左侧版本').selectOption({ label: '伦敦' })
   await bob.getByLabel('右侧版本').selectOption({ label: '纽约' })
   await button(bob, '比较版本').click()
@@ -146,7 +150,7 @@ try {
   await bob.waitForFunction(() => window.monaco.editor.getModels().some((m) => m.getValue().includes('backup')))
   await reader.reload()
   await button(reader, '打开 pricing.lclcfg').click()
-  await button(reader, '历史与比较').click()
+  await button(reader, '版本与比较').click()
   await reader.locator('.branchRow').filter({ hasText: '纽约' }).click()
   await reader.waitForFunction(() => window.monaco?.editor?.getModels().some((m) => m.getValue().includes('exchange')))
   await button(bob, '覆盖保存').click()
@@ -157,49 +161,57 @@ try {
   await button(bob, '删除支线').click()
   await bob.getByText('已删除支线 · 纽约').waitFor()
   const admin = await signIn('archivist')
-  await button(admin, '打开 pricing.lclcfg').click()
-  for (const number of [4, 7]) {
-    await button(admin, '导入正式版本').click()
-    await admin.getByLabel('正式版本号').fill(String(number))
-    await admin.getByLabel('正式版本文件').setInputFiles({
-      name: 'pricing.lclcfg',
-      mimeType: 'text/plain',
-      buffer: Buffer.from(
-        '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: False\n# Close ' + number + '\n',
-      ),
-    })
-    await button(admin, '确认导入正式版本').click()
-    await admin.getByText('已导入只读历史版本').waitFor()
-    await admin
-      .getByLabel('当前版本')
-      .locator('option:checked')
-      .filter({ hasText: 'v' + number })
-      .waitFor({ state: 'attached' })
-  }
+  await button(admin, '打开文件夹 交易所').click()
+  await button(admin, '导入模板').click()
+  assert.equal(await admin.getByLabel('正式版本号').count(), 0)
+  await admin.getByLabel('任务组模板文件').setInputFiles({
+    name: 'original.lclcfg',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('__LCL_VERSION__: 1\ntask_group_template_id: "quotes"\nenabled: False\n'),
+  })
+  await button(admin, '确认导入模板').click()
+  await admin.getByText('已导入模板 · main · v1 未激活').waitFor()
+  await admin.getByRole('heading', { name: 'quotes.lclcfg' }).waitFor()
   assert.equal(await button(admin, '覆盖保存').count(), 0)
-  await button(admin, '历史与比较').click()
-  await admin
-    .getByText(/未激活/)
-    .first()
-    .waitFor()
+  await button(admin, '从 main 新建支线').click()
+  await admin.getByLabel('新支线名').fill('开市准备')
+  await button(admin, '确认从 main 新建支线').click()
+  await admin.getByText('已保存支线 · 开市准备').waitFor()
+  await admin.waitForFunction(() =>
+    window.monaco.editor.getModels().some((m) => m.getValue().includes('enabled: False')),
+  )
+  await admin.evaluate(() => {
+    const model = window.monaco.editor.getModels()[0]
+    model.setValue(model.getValue().replace('enabled: False', 'enabled: True'))
+  })
+  await button(admin, '覆盖保存').click()
+  await admin.getByText('已保存支线 · 开市准备').waitFor()
+  await button(admin, '版本与比较').click()
   const diagram = admin.getByRole('region', { name: '版本历史图' })
-  assert.match(await diagram.locator('.mainTip button').innerText(), /v7/)
-  assert.match(await diagram.locator('.mainHistory button').innerText(), /v4/)
-  assert.equal(await diagram.locator('.branchGraph button').count(), 1)
-  for (const number of [4, 7]) {
-    assert.equal(await button(admin, 'main · v' + number + '（导入）').count(), 1)
-  }
-  await admin.getByLabel('左侧版本').selectOption({ label: 'main · v4（导入）' })
-  await admin.getByLabel('右侧版本').selectOption({ label: 'main · v7（导入）' })
+  assert.equal(await diagram.locator('button').count(), 2)
+  assert.match(await diagram.locator('.mainRow').innerText(), /未激活/)
+  assert.match(await diagram.locator('.branchRow').innerText(), /开市准备/)
+  assert.equal(await admin.getByLabel('左侧版本').locator('option:checked').innerText(), 'main · v1')
+  assert.equal(await admin.getByLabel('右侧版本').locator('option:checked').innerText(), '开市准备')
   await button(admin, '比较版本').click()
   await admin.waitForFunction(() =>
-    [4, 7].every((n) => window.monaco?.editor?.getModels().some((m) => m.getValue().includes('Close ' + n))),
+    ['True', 'False'].every((v) =>
+      window.monaco.editor.getModels().some((m) => m.getValue().includes('enabled: ' + v)),
+    ),
   )
   await button(admin, '退出比较').click()
-  await button(admin, '返回源码').click()
+  await button(admin, 'main · v1').click()
   await admin.getByText('只读模式', { exact: true }).waitFor()
   await button(admin, '模板文件').click()
   await admin.getByRole('heading', { name: '交易所', exact: true }).waitFor()
+  await admin.getByText('main · v1 · 未激活').first().waitFor()
+  await button(admin, '新建模板').click()
+  await admin.getByLabel('模板 ID').fill('settlement')
+  await button(admin, '确认新建模板').click()
+  await admin.getByText('已新建模板 · main · v1 未激活').waitFor()
+  await button(admin, '版本与比较').click()
+  assert.equal(await diagram.locator('button').count(), 1)
+  assert.equal(await button(admin, '比较版本').isDisabled(), true)
   assert.deepEqual(errors, [])
 } catch (error) {
   for (const context of browser.contexts())

@@ -6,7 +6,6 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
   const [form, setForm] = useState('')
   const [error, setError] = useState('')
   const [name, setName] = useState('')
-  const [official, setOfficial] = useState('')
   const [file, setFile] = useState<File>()
   const [branch, setBranch] = useState('')
   const [folder, setFolder] = useState('')
@@ -15,7 +14,7 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
     if (form) dialog.current!.showModal()
   }, [form])
 
-  const importing = form === '导入正式版本'
+  const importing = form === '导入模板'
   const copying = form === '另存为新支线'
   const existing = d.catalog.templates.includes(name)
   const duplicate = form === '新建模板' && existing
@@ -26,31 +25,28 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
     setForm(action)
     setFile(undefined)
     setBranch('')
-    setOfficial('')
     setFolder(d.file?.folder_id ?? d.folder?.folder_id ?? '')
   }
   async function submitForm() {
-    const destination = existing ? {} : { folder_id: folder }
     const head = d.rows.find((row) => row.version === d.file?.head)
     if (importing) {
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file!.arrayBuffer())
-      await d.saveVersion('import', name, { ...destination, official: Number(official), source })
+      await d.saveVersion('import', '', { folder_id: folder, source })
+    } else if (form === '新建模板') {
+      await d.saveVersion('create_template', name, { folder_id: folder })
     } else if (copying) {
       await d.saveVersion('save_as', name, { branch, source: d.text, note: d.note })
     } else if (head) {
       await d.saveVersion('save_as', name, { branch, version: head.version, stamp: head.stamp })
-    } else {
-      const source = '__LCL_VERSION__: 1\ntask_group_template_id: ' + JSON.stringify(name) + '\n'
-      await d.saveVersion('save_as', name, { ...destination, branch, source })
     }
     setForm('')
   }
   return (
     <>
-      {d.admin && (
-        <button disabled={d.busy} onClick={() => openForm('导入正式版本')}>
+      {d.admin && d.page === 'files' && (
+        <button disabled={d.busy} onClick={() => openForm('导入模板')}>
           <Upload size={16} />
-          导入正式版本
+          导入模板
         </button>
       )}
       {d.editor &&
@@ -61,7 +57,7 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
           </button>
         ) : (
           <>
-            <button disabled={d.busy} onClick={() => openForm('从 main 新建支线')}>
+            <button disabled={d.busy || !d.file?.head} onClick={() => openForm('从 main 新建支线')}>
               <GitBranch size={16} />从 main 新建支线
             </button>
             {d.opened && (
@@ -81,33 +77,26 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
             }}
           >
             <h2>{form}</h2>
-            {form === '新建模板' || importing ? (
+            {form === '新建模板' ? (
               <label>
                 模板 ID
                 <input required maxLength={128} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
             ) : (
-              <p>{name}.lclcfg</p>
+              !importing && <p>{name}.lclcfg</p>
             )}
             {importing ? (
               <>
                 <label>
-                  正式版本号
-                  <input
-                    required
-                    type="number"
-                    min={1}
-                    max={2147483647}
-                    value={official}
-                    onChange={(e) => setOfficial(e.target.value)}
-                  />
-                </label>
-                <label>
-                  正式版本文件
+                  任务组模板文件
                   <input type="file" accept=".lclcfg" required onChange={(e) => setFile(e.target.files![0])} />
                 </label>
-                <small>仅供查看和比较，不激活导入版本。</small>
+                <small>
+                  用文件中的 task_group_template_id 新建任务组。导入后生成 main · v1，保持未激活。已有同名组时不会覆盖。
+                </small>
               </>
+            ) : form === '新建模板' ? (
+              <small>创建未激活的 main · v1，初始模板设为停用。创建后从 main 新建支线，填写任务并启用组。</small>
             ) : (
               <label>
                 新支线名

@@ -16,7 +16,7 @@ from .folder_store import FOLDER_ACTIONS
 from .preview_runner import run_preview
 from .template_store import TemplateStore
 
-EDIT_ACTIONS = ("save", "save_as", "delete", *FOLDER_ACTIONS)
+EDIT_ACTIONS = ("create_template", "save", "save_as", "delete", *FOLDER_ACTIONS)
 
 
 class ConfigService:
@@ -111,14 +111,16 @@ class ConfigService:
                 raise ProtocolError("unknown_config_request", 404)
             return receipt
         if action == "import":
-            check_name(item.template)
-            await asyncio.to_thread(
+            header = await asyncio.to_thread(
                 run_preview,
                 template=item.template,
                 source=check_source(item.source or ""),
                 header_only=True,
             )
             self.verify_user(request, user)
+            item = ConfigRequest.model_validate(
+                item.model_dump(exclude_unset=True) | {"template": check_name(header["template"])}
+            )
         if action in EDIT_ACTIONS or action == "import":
             return library.apply_change(owner, action, item)
         row = library.read_version(item)

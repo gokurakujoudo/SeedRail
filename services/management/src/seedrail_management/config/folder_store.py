@@ -60,11 +60,11 @@ class FolderStore:
             raise ProtocolError("unknown_folder", 404)
         return folder_id
 
-    def ensure_template(self, item: ConfigRequest) -> None:
+    def ensure_template(self, item: ConfigRequest) -> bool:
         """Create a file in the selected folder or add a branch to a known template.
 
         :param item: A destination makes this a request for a new template only.
-        :returns: None. Existing groups retain their folder and independent move stamp.
+        :returns: True if the caller must initialize main in the same transaction.
         :raises ProtocolError: The name is taken or the destination no longer exists.
         """
         if self.db.execute(
@@ -72,12 +72,13 @@ class FolderStore:
         ).fetchone():
             if item.folder_id is not None:
                 raise ProtocolError("template_exists")
-            return
+            return False
         destination = self.check_destination(item.folder_id or "")
         self.db.execute(
             "INSERT INTO template_groups(template,folder_id,stamp) VALUES(?,?,?)",
             (item.template, destination, uuid4().hex),
         )
+        return True
 
     def move_file(self, item: ConfigRequest) -> dict[str, str]:
         """Move a group and all its versions by changing only the file location.

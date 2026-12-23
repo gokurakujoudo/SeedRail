@@ -126,7 +126,7 @@ def test_move_pricing(tmp_path):
             catalog = await send_action(desk, "status")
             file = catalog["files"][0]
             assert file["folder_id"] == folder_id and file["template"] == "pricing"
-            assert file["head"] is None and file["active"] is False
+            assert file["head"] == catalog["versions"][0]["version"] and not file["active"]
             move = make_change(folder_id="", stamp=file["stamp"])
             await reject_change(desk, "move_file", move, "permission_denied", desk.read)
             await reject_change(desk, "move_file", move | dict(template="nav"), "unknown_template")
@@ -168,6 +168,8 @@ def test_upgrade_library(tmp_path):
             owner TEXT, source TEXT, stamp TEXT, note TEXT, updated TEXT)""")
         store.db.execute("""INSERT INTO template_versions VALUES(
             'march-prices','pricing','London','london',NULL,'alice','revised','newer','','2026-03-02')""")
+        store.db.execute("""INSERT INTO template_versions VALUES(
+            'reference','pricing',NULL,NULL,1,'admin','old feed','archived','','2026-03-01')""")
         store.db.execute("""CREATE TABLE template_receipts(
             owner TEXT, request TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(owner,request))""")
         store.db.execute(
@@ -187,7 +189,13 @@ def test_upgrade_library(tmp_path):
             )
             assert saved["source"] == "revised" and saved["stamp"] == "newer"
             catalog = await send_action(desk, "status")
-            assert len(catalog["versions"]) == 1
+            assert len(catalog["versions"]) == 3
+            assert all(f["head"] and not f["active"] for f in catalog["files"])
+            archived = desk.store.db.execute(
+                "SELECT source FROM legacy_template_references"
+            ).fetchall()
+            assert [r["source"] for r in archived] == ["old feed"]
+            assert not any(r["version"] == "reference" for r in catalog["versions"])
             files = catalog["files"]
             assert [f["template"] for f in files] == ["nav", "pricing"]
             assert len({f["stamp"] for f in files}) == 2 and all(

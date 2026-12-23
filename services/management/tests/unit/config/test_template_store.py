@@ -53,8 +53,11 @@ def test_edit_parallel_groups(tmp_path):
                 await send_action(desk, "read", dict(template="pricing", **updated), desk.read)
             )["source"] == text
             catalog = await send_action(desk, "status")
-            assert len(catalog["versions"]) == 2
-            assert all(v["official"] is None for v in catalog["versions"])
+            assert len(catalog["versions"]) == 4
+            for file in catalog["files"]:
+                assert not file["active"]
+                main = next(r for r in catalog["versions"] if r["version"] == file["head"])
+                assert main["official"] == 1 and main["template"] == file["template"]
             return edit, updated
 
     edit, updated = asyncio.run(edit_groups())
@@ -112,7 +115,43 @@ def test_copy_and_remove(tmp_path):
             await send_action(desk, "delete", make_change(**new))
             await send_action(desk, "delete", make_change(**copy), desk.bob)
             catalog = await send_action(desk, "status")
-            assert catalog["templates"] == ["pricing"] and catalog["versions"] == []
+            assert catalog["templates"] == ["pricing"] and len(catalog["versions"]) == 1
+            assert catalog["versions"][0]["version"] == catalog["files"][0]["head"]
+            assert catalog["versions"][0]["official"] == 1
             assert [f["template"] for f in catalog["files"]] == ["pricing"]
 
     asyncio.run(copy_prices())
+
+
+def test_create_template(tmp_path):
+    """Start a new portfolio with inactive main and no implicit named draft.
+
+    :param tmp_path: Isolated Management storage.
+    :returns: None.
+    :raises AssertionError: A duplicate or unauthorized request changes the file.
+    """
+
+    async def create_market():
+        """Create once, replay the request and read the original starter text.
+
+        :returns: None.
+        :raises AssertionError: The starter template is writable or belongs to another group.
+        """
+        async with open_market(tmp_path) as desk:
+            request = make_change("沪深", folder_id="")
+            denied = await desk.post("create_template", json=request, headers=desk.read)
+            assert denied.status_code == 403
+            result = await send_action(desk, "create_template", request)
+            assert await send_action(desk, "create_template", request) == result
+            assert (await desk.post("create_template", json=make_change("沪深"))).status_code == 409
+            invalid = make_change("nav", source=PRICING)
+            assert (await desk.post("create_template", json=invalid)).status_code == 422
+            catalog = await send_action(desk, "status")
+            assert len(catalog["versions"]) == 1 and not catalog["files"][0]["active"]
+            assert catalog["files"][0]["head"] == result["version"]
+            version = await send_action(desk, "read", result)
+            assert version["official"] == 1 and version["branch"] is None
+            assert 'task_group_template_id: "沪深"' in version["source"]
+            assert not (await send_action(desk, "check", result))["enabled"]
+
+    asyncio.run(create_market())
