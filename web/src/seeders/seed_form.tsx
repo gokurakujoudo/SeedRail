@@ -6,6 +6,8 @@ export type SeedTemplate = {
   template: string
   head: string
   official: number
+  can_run: boolean
+  can_read: boolean
   published: number | null
   version: string | null
 }

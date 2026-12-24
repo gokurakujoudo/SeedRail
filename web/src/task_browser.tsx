@@ -2,6 +2,7 @@ import React from 'react'
 import { ChevronLeft, ChevronRight, ListFilter, Search } from 'lucide-react'
 import { changeView, openTask, RouteState, showTime, TaskRecord, useSnapshot, ViewPage } from './desk_client'
 import { StatusBadge } from './desk_labels'
+import { TaskGrid } from './grid/task_grid'
 import { TaskDetail } from './task_detail'
 const states = [
   'Initialized',
@@ -20,6 +21,10 @@ const states = [
 ]
 
 export function TaskBrowser({ route }: { route: RouteState }) {
+  if (route.grid && route.target) return <TaskGrid key={route.grid + route.target} route={route} />
+  return <TaskList route={route} />
+}
+function TaskList({ route }: { route: RouteState }) {
   const filters = { day: route.day || '', group: route.group || '', state: route.state || '' }
   const page = Math.max(0, Number(route.offset) || 0)
   const args = new URLSearchParams({ limit: '25', offset: String(page) })
@@ -79,7 +84,9 @@ export function TaskBrowser({ route }: { route: RouteState }) {
           <button
             className="taskRow"
             key={JSON.stringify(t.key)}
-            aria-pressed={t.key.task_instance_id === selected?.task_instance_id && t.key.as_of_date === selected?.as_of_date}
+            aria-pressed={
+              t.key.task_instance_id === selected?.task_instance_id && t.key.as_of_date === selected?.as_of_date
+            }
             onClick={() => openTask(t.key, data.source, back)}
           >
             <div>
@@ -95,7 +102,11 @@ export function TaskBrowser({ route }: { route: RouteState }) {
           <small>
             {showTime(data?.observed_at || '')}　·　帧 {data?.revision ?? '—'}
           </small>
-          <button aria-label="上一页" disabled={!page} onClick={() => changeView({ ...back, offset: String(page - 25) })}>
+          <button
+            aria-label="上一页"
+            disabled={!page}
+            onClick={() => changeView({ ...back, offset: String(page - 25) })}
+          >
             <ChevronLeft size={16} />
           </button>
           <button

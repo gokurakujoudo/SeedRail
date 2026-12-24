@@ -94,7 +94,9 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
       <div className="configLine">
         <h2>模板文件</h2>
         <button onClick={() => d.openReview('list')}>配置 PR</button>
-        <button onClick={() => d.openReview('policy')}>审批策略</button>
+        <button disabled={!d.catalog.capabilities?.[current]?.length} onClick={() => d.openReview('policy')}>
+          审批策略
+        </button>
         {d.editor && (
           <button disabled={d.busy} onClick={() => setAction({ title: '新建文件夹', parent: current })}>
             <FolderPlus size={16} />
@@ -118,13 +120,17 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
             <small>
               {children.length} 个文件夹 · {files.length} 份模板
             </small>
-            {d.editor && folder && (
+            {(d.editor || d.policy) && folder && (
               <>
-                <button className="textButton" onClick={() => setAction({ title: '重命名文件夹', folder })}>
+                <button
+                  disabled={!d.editor}
+                  className="textButton"
+                  onClick={() => setAction({ title: '重命名文件夹', folder })}
+                >
                   <PencilLine size={15} />
                   重命名文件夹
                 </button>
-                {d.policy && (
+                {d.permits(folder.parent_id, 'approval') && (
                   <button className="textButton" onClick={() => setAction({ title: '移动文件夹', folder })}>
                     <FolderInput size={15} />
                     移动文件夹
@@ -132,7 +138,7 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
                 )}
                 <button
                   className="textButton dangerAction"
-                  disabled={!empty}
+                  disabled={!empty || !d.editor}
                   title={empty ? '' : '只能删除空文件夹'}
                   onClick={() => {
                     if (confirm('删除空文件夹「' + folder.name + '」？')) {
@@ -177,11 +183,19 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
                   <FileCode2 size={19} />
                   {template}.lclcfg
                 </button>
-                <span className="badge" data-state={file.active ? 'Success' : ''}>
-                  {head ? 'main · v' + head.official + (file.active ? ' · 已激活' : ' · 未激活') : '暂无主线版本'}
+                <span className="badge" data-state={file.published ? 'Success' : ''}>
+                  {head
+                    ? 'main · v' +
+                      head.official +
+                      (file.published
+                        ? ' · 生效 v' +
+                          catalog.versions.find((v) => v.version === file.published)?.official +
+                          (file.disabled ? ' · 已禁用' : '')
+                        : ' · 未激活')
+                    : '暂无主线版本'}
                 </span>
                 <small>{branches.length} 条支线</small>
-                {d.editor && d.policy && (
+                {d.policy && (
                   <button
                     className="textButton"
                     aria-label={'移动 ' + template + '.lclcfg'}

@@ -27,4 +27,7 @@ class MainSelection(WireRecord):
 
     template: str
     head: str
+    version: str = ""
+    sequence: int = Field(ge=0)
+    request_id: RequestKey
     active: bool = Field(strict=True)

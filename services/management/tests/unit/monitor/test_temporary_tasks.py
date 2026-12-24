@@ -48,7 +48,7 @@ async def exercise_ownership(wire, engine, host):
                 )
             )
         )
-        with pytest.raises(ProtocolError, match="temporary_owner_required"):
+        with pytest.raises(ProtocolError, match="scope_changed"):
             await desk.service.call_scheduler("commands", other)
         assert engine.executions[1].state == "Paused"
         assert not desk.service.db.execute("SELECT id FROM requests WHERE actor='bob'").fetchall()
@@ -56,7 +56,7 @@ async def exercise_ownership(wire, engine, host):
             await desk.get(
                 "audit?principal=bob&task_instance_id=" + data["key"]["task_instance_id"]
             )
-        ).json()["items"][0]["result"] == "temporary_owner_required"
+        ).json()["items"][0]["result"] == "permission_denied"
         assert (await desk.post(path, headers=desk.other, json=req)).status_code == 403
         assert (await desk.post("/operations", json=command | {"action": "skip"})).json()[
             "state"
@@ -74,3 +74,94 @@ def test_temporary_owner(tmp_path):
     :returns: None.
     """
     asyncio.run(run_scenario(tmp_path, exercise_ownership))
+
+
+def test_share_london_commands(tmp_path):
+    """Keep registered temporary commands in their original trading desk.
+
+    :param tmp_path: Isolated service root.
+    :returns: None.
+    """
+    from config_examples import make_change, send_action
+    from management_examples import open_monitor
+    from seedrail_management.management_command import parse_grants
+
+    async def share_command(wire, engine, host):
+        """Move a desk while confirmation is in flight and check old permissions.
+
+        :param wire: Private service network.
+        :param engine: Local runtime.
+        :param host: Market worker.
+        :returns: None.
+        """
+        async with open_monitor(wire) as desk:
+            a, b = [
+                (
+                    await send_action(
+                        desk, "config/create_folder", make_change(name=n, parent_id=""), desk.admin
+                    )
+                )["folder_id"]
+                for n in ("UK", "US")
+            ]
+            child = (
+                await send_action(
+                    desk,
+                    "config/create_folder",
+                    make_change(name="London", parent_id=a),
+                    desk.admin,
+                )
+            )["folder_id"]
+            body = dict(
+                folder_id=child,
+                as_of_date="2026-02-09",
+                argv=["load", "private"],
+                initial_state="Paused",
+            )
+            preview = (await desk.post("temporary-tasks/preview", json=body)).json()["preview_id"]
+            request = dict(preview_id=preview, request_id="confirm")
+            db = desk.service.db
+            wire.after = lambda: db.execute(
+                "UPDATE template_folders SET parent_id=? WHERE folder_id=?", (b, child)
+            )
+            assert (await desk.post("temporary-tasks", json=request)).json()[
+                "code"
+            ] == "scope_changed"
+            db.execute("UPDATE template_folders SET parent_id=? WHERE folder_id=?", (a, child))
+            db.commit()
+            result = await send_action(desk, "temporary-tasks", request)
+            assert engine.tasks
+            header = {
+                "Authorization": "Bearer "
+                + desk.service.store.set_access(parse_grants("relief", "one_off_task_execute@" + a))
+            }
+            assert (
+                (await desk.get("one-off-folders", headers=header)).json()[child].endswith("London")
+            )
+            assert not (await desk.get("instances", headers=desk.other)).json()["total"]
+            assert "private" not in (await desk.get("executions/1", headers=header)).text
+            db.execute("UPDATE template_folders SET parent_id=? WHERE folder_id=?", (b, child))
+            db.commit()
+            assert (await desk.post("temporary-tasks", json=request)).json()[
+                "code"
+            ] == "scope_changed"
+            assert (
+                await desk.post("temporary-tasks/preview", json=body, headers=header)
+            ).status_code == 403
+            assert (await desk.get("instances", headers=header)).json()["total"] == 1
+            command = dict(
+                request_id="close", action="cancel", expected_version=0, key=result["key"]
+            )
+            assert (await desk.post("operations", json=command, headers=header)).json()[
+                "state"
+            ] == "Cancelled"
+            desk.service.sessions.replace_grants(parse_grants("relief", "task_view"))
+            assert not (await desk.get("operations", headers=header)).json()["items"]
+            assert (await desk.get("operations/close", headers=header)).status_code == 403
+            # Alice now works on the new desk only. A claimed preview belongs to the old desk.
+            snapshot = "temporary-tasks/previews/" + preview
+            desk.service.sessions.replace_grants(parse_grants("alice", "one_off_task_execute@" + b))
+            assert (await desk.get(snapshot)).status_code == 403
+            desk.service.sessions.replace_grants(parse_grants("alice", "one_off_task_execute@" + a))
+            assert (await desk.get(snapshot)).json()["request_id"] == "confirm"
+
+    asyncio.run(run_scenario(tmp_path, share_command))

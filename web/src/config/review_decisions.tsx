@@ -33,7 +33,7 @@ export function ReviewDecisions({
   inspect: (id: string) => void
 }) {
   const [message, setMessage] = useState('')
-  const [activate, setActivate] = useState(true)
+
   const [note, setNote] = useState('')
   const decide = (action: string) =>
     act(action, { message, trial: action === 'withdraw' ? '' : trial }, () => {
@@ -118,10 +118,7 @@ export function ReviewDecisions({
               <h3>
                 合并至 main <small>整份替换 · 删除支线</small>
               </h3>
-              <label>
-                <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
-                合并后立即激活新版
-              </label>
+              <p>{r.rounds.at(-1)?.activate ? '合并后立即激活新版' : '合并后保持原激活状态'}</p>
               <label>
                 合并备注
                 <textarea value={note} maxLength={3000} onChange={(e) => setNote(e.target.value)} />
@@ -132,8 +129,7 @@ export function ReviewDecisions({
                   className="primary"
                   disabled={!!r.blockers.length || (r.checks === 'partial' && !note.trim())}
                   onClick={() =>
-                    confirm('确认将整份支线合并到 main v' + r.official + '？') &&
-                    act('merge_review', { message: note, activate })
+                    confirm('确认将整份支线合并到 main v' + r.official + '？') && act('merge_review', { message: note })
                   }
                 >
                   <GitMerge size={14} />

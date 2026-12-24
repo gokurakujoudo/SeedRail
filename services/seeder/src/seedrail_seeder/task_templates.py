@@ -83,7 +83,10 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
                 rendered = "seeder." + bound.task_group_id
                 options = tuple(n for n in bound.group.seeder if n != "business_calendar")
             else:
-                rendered = await frame.get(field)
+                async with bound.config.to_frame(
+                    preset={k: v for k, v in preset.items() if k != "as_of_date"}
+                ) as id_frame:
+                    rendered = await id_frame.get(field)
                 options = bound.group.tasks[task_id]
                 if not isinstance(rendered, str) or rendered.startswith("seeder."):
                     raise ValueError(
@@ -127,6 +130,37 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
         ) from exc
 
 
+async def calculate_offsets(
+    tasks: list[TaskSpec], day: date, calendar: BDCalendar
+) -> tuple[tuple[str, int, bool], ...]:
+    """Count group workdays for possible local dates near each UTC timestamp.
+
+    :param tasks: Evaluated business definitions.
+    :param day: Unshifted business date.
+    :param calendar: Calendar used by the group continuation.
+    :returns: Local date, signed workday count and holiday marker within ten years.
+    """
+    targets = {
+        task.not_before.date() + timedelta(days=i)
+        for task in tasks
+        if task.not_before
+        for i in (-1, 0, 1)
+    }
+    result: list[tuple[str, int, bool]] = []
+    for target in sorted(targets):
+        distance = (target - day).days
+        if abs(distance) > 3660:
+            continue
+        step = 1 if distance >= 0 else -1
+        offset = 0
+        for i in range(step, distance + step, step):
+            current = day + timedelta(days=i)
+            if await calendar.this_or_next_bd(current) == current:
+                offset += step
+        result.append((str(target), offset, await calendar.this_or_next_bd(target) != target))
+    return tuple(result)
+
+
 async def preview_seed(request: SeedRequest) -> SeedBatch:
     """Resolve a complete request without publishing a file or invoking commands.
 
@@ -145,6 +179,18 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
             }:
                 raise ValueError(f"Move {path} to tasks.{path} in {request.template}.")
         tasks = [await resolve_task(bound, name) for name in (*bound.group.tasks, "seeder")]
+        async with bound.config.to_frame(
+            preset={
+                **bound.values,
+                "task_group_id": bound.task_group_id,
+                "task_id": "seeder",
+                "as_of_date": request.as_of_date,
+                "calendar_book": bound.calendars,
+            }
+        ) as cal_frame:
+            calendar = await cal_frame.get("seeder.business_calendar")
+        assert isinstance(calendar, BDCalendar)
+        offsets = await calculate_offsets(tasks, request.as_of_date, calendar)
         batch = SeedBatch(
             1,
             "preview",
@@ -154,6 +200,7 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
             str(request.template.resolve()),
             tuple(bound.values.items()),
             tuple(tasks),
+            business_offsets=offsets,
         )
         order_tasks({task.key: frozenset(iterate_targets(task.depends)) for task in batch.tasks})
         return replace(batch, seed_id=sha256(encode_batch(batch).encode()).hexdigest())

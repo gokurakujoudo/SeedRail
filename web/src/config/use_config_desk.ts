@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { SessionContext, canAccess, notifyTabs } from '../desk_client'
+import { SessionContext, notifyTabs } from '../desk_client'
 import {
   ConfigCatalog,
   VersionRecord,
@@ -37,7 +37,9 @@ export function useConfigDesk() {
   const selected = rows.find((r) => r.version === opened?.version)
   const stale = !!opened && selected?.stamp !== opened.stamp
   const dirty = !!opened && (text !== opened.source || note !== opened.note)
-  const editor = canAccess(session, 'config_edit')
+  const permits = (key: string, grant: string) => !!catalog.capabilities?.[key]?.includes('task_group_config_' + grant)
+  const target = page === 'files' ? current : (file?.folder_id ?? current)
+  const editor = permits(target, 'edit')
   const mine = !!opened?.branch && editor && opened.owner === session.principal
   const callConfig = <T>(action: string, item: object = {}) => requestConfig<T>(session, action, item)
   const readVersion = (row: VersionSummary) => callConfig<VersionRecord>('read', getReference(row))
@@ -200,7 +202,8 @@ export function useConfigDesk() {
     refreshList,
     callConfig,
     session,
-    policy: canAccess(session, 'config_policy'),
+    permits,
+    policy: permits(target, 'approval'),
     file,
     folder,
     page,
@@ -229,7 +232,7 @@ export function useConfigDesk() {
     note,
     setNote,
     editText,
-    admin: canAccess(session, 'admin'),
+
     runAction,
     leaveEditor,
     openVersion,

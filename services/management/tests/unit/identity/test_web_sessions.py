@@ -2,40 +2,9 @@
 
 import asyncio
 
-import httpx
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
-
-ORIGIN = "http://127.0.0.1:8888"
-PASSWORD = "A protected test password"
-
-
-def open_browser(desk):
-    """Use a browser cookie jar without an automation credential.
-
-    :param desk: Running local Management client.
-    :returns: Client bound to the approved browser origin.
-    """
-    return httpx.AsyncClient(
-        base_url=ORIGIN + "/v1/",
-        headers={"Origin": ORIGIN},
-        transport=httpx.ASGITransport(app=desk.service.app),
-    )
-
-
-async def sign_in(browser, name="alice", password=PASSWORD):
-    """Open the operator's session and retain the session-bound header.
-
-    :param browser: Isolated browser profile.
-    :param name: Stable principal.
-    :param password: Private password.
-    :returns: Session metadata.
-    """
-    reply = await browser.post("session/login", json=dict(principal=name, password=password))
-    assert reply.status_code == 200, reply.text
-    info = reply.json()
-    browser.headers["X-SeedRail-CSRF"] = info["csrf"]
-    return info
+from session_examples import PASSWORD, open_browser, sign_in
 
 
 async def exercise_sessions(wire, engine, host):
@@ -71,8 +40,8 @@ async def exercise_sessions(wire, engine, host):
         issue_header(sessions.store, "alice", [])
         assert (await desk.get("workers")).status_code == 401
         assert (await a.get("workers")).is_success
-        desk.headers.update(issue_header(sessions.store, "alice", ["view"]))
-        assert (await a.get("session")).json()["rights"] == ["view"]
+        desk.headers.update(issue_header(sessions.store, "alice", ["task_view"]))
+        assert (await a.get("session")).json()["rights"] == ["task_view"]
         sessions.set_password("alice", PASSWORD)
         assert (await a.get("session")).status_code == 401
         assert (await desk.get("workers")).is_success
@@ -159,7 +128,7 @@ async def exercise_expiry(wire, engine, host):
             assert (await a.get("session")).status_code == 401
         sessions.set_enabled("alice", False)
         with pytest.raises(ProtocolError, match="account_disabled"):
-            sessions.store.set_access(DeskIdentity(principal="alice", rights=["view"]))
+            sessions.store.set_access(DeskIdentity(principal="alice", rights=["task_view"]))
 
 
 def test_idle_limits(tmp_path):
@@ -208,15 +177,19 @@ async def exercise_grants(wire, engine, host):
 
             :returns: None.
             """
-            sessions.replace_grants(DeskIdentity(principal="alice", rights=["view"]))
+            sessions.replace_grants(DeskIdentity(principal="alice", rights=["task_view"]))
 
         wire.after = reduce_grants
         assert (await a.post("operations", json=cancel)).json()["code"] == "grants_changed"
-        sessions.replace_grants(DeskIdentity(principal="alice", rights=["admin"]))
+        sessions.replace_grants(
+            DeskIdentity(principal="alice", rights=["one_off_task_execute", "task_execute"])
+        )
         wire.after = reduce_grants
         assert (await a.get("workers")).status_code == 403
         assert (await desk.get("workers")).is_success
-        sessions.replace_grants(DeskIdentity(principal="alice", rights=["admin"]))
+        sessions.replace_grants(
+            DeskIdentity(principal="alice", rights=["one_off_task_execute", "task_execute"])
+        )
         original = desk.service.call_scheduler
 
         async def lose_request(path, command=None):
@@ -244,6 +217,8 @@ async def exercise_grants(wire, engine, host):
         wire.after = delay_change
         assert (await a.post("operations/cancel/reconfirm", json={})).status_code == 403
         assert not engine.tasks
+        assert not (await a.get("operations")).json()["items"]
+        assert (await a.get("operations/cancel")).status_code == 403
 
 
 def test_recheck_grants(tmp_path):

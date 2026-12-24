@@ -7,25 +7,38 @@ from typing import Any
 from seedrail_contracts.rpc_transport import ProtocolError
 
 
-def select_main(db: sqlite3.Connection, template: str, version: str, activate: bool) -> None:
+def select_main(
+    db: sqlite3.Connection, template: str, version: str, activate: bool, target: str = ""
+) -> None:
     """Publish a current main or stop future continuations atomically.
 
     :param db: Template write transaction.
     :param template: Permanent group identifier.
     :param version: Main seen by the administrator.
+    :param target: Optional historical main snapshot.
     :param activate: Publish this version if true.
     :returns: None.
     :raises ProtocolError: A newer main requires another review.
     :raises sqlite3.Error: Activation could not be saved.
     """
+    chosen = target or version
+    if not db.execute(
+        "SELECT 1 FROM template_versions WHERE template=? AND version=? AND official IS NOT NULL",
+        (template, chosen),
+    ).fetchone():
+        raise ProtocolError("main_changed")
     if not db.execute(
         "UPDATE template_groups SET active=? WHERE template=? AND head=?",
-        (activate, template, version),
+        (activate and chosen == version, template, version),
     ).rowcount:
         raise ProtocolError("main_changed")
     db.execute("DELETE FROM seed_publications WHERE template=?", (template,))
     if activate:
-        db.execute("INSERT INTO seed_publications VALUES(?,?)", (template, version))
+        db.execute("INSERT INTO seed_publications VALUES(?,?)", (template, chosen))
+    db.execute(
+        "INSERT INTO publication_revision VALUES(?,1) ON CONFLICT(template) DO UPDATE SET sequence=sequence+1",
+        (template,),
+    )
 
 
 def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -37,7 +50,7 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
     """
     return [
         dict(r)
-        for r in db.execute("""SELECT g.template,g.head,h.official,p.version,v.official AS published
+        for r in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published
       FROM template_groups g JOIN template_versions h ON g.head=h.version
       LEFT JOIN seed_publications p ON g.template=p.template
       LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template""")
@@ -60,10 +73,13 @@ def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | Non
     return row
 
 
-def collect_series(db: sqlite3.Connection, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def collect_series(
+    db: sqlite3.Connection, items: list[dict[str, Any]], allowed: set[str] | None = None
+) -> list[dict[str, Any]]:
     """Join exact Scheduler versions to parameter combinations, including backfills.
 
     :param db: Management journal.
+    :param allowed: Granted roots for historical runs.
     :param items: Scheduler history for managed continuations.
     :returns: Newest requests first, with a separate live link per series.
     :raises sqlite3.Error: Cannot read the seed journal.
@@ -72,6 +88,8 @@ def collect_series(db: sqlite3.Connection, items: list[dict[str, Any]]) -> list[
     groups: dict[str, dict[str, Any]] = {}
     for row in db.execute("SELECT id,series,info,status FROM seed_runs ORDER BY rowid DESC"):
         info = json.loads(row["info"])
+        if allowed is not None and not allowed.intersection(info["scope"]):
+            continue
         series = row["series"]
         group = groups.setdefault(
             series,
@@ -85,6 +103,9 @@ def collect_series(db: sqlite3.Connection, items: list[dict[str, Any]]) -> list[
             ),
         )
         instance = instances.get("desk." + row["id"])
+        info["seeder"] = {
+            k: v for k, v in info["seeder"].items() if k not in ("argv", "env", "cwd")
+        }
         run = dict(info, status=row["status"], instance=instance)
         group["history"].append(run)
         if not info["include"] or row["status"] == "rejected":

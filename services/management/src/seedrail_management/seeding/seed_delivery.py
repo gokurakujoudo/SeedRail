@@ -47,6 +47,8 @@ def build_document(
         selected.append(task)
     batch = dict(
         format_version=1,
+        scope=info["scope"],
+        business_offsets=info["business_offsets"],
         seed_id=submission,
         as_of_date=info["day"],
         task_group_template_id=info["template"],
@@ -73,6 +75,9 @@ class SeedDelivery:
         :raises sqlite3.Error: Cannot install the journal.
         """
         self.db, self.client, self.peer = db, client, peer
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS continuation_skips(id TEXT PRIMARY KEY,info TEXT NOT NULL)"
+        )
         db.execute("""CREATE TABLE IF NOT EXISTS seed_runs(
           id TEXT PRIMARY KEY,series TEXT NOT NULL,grant TEXT UNIQUE,info TEXT NOT NULL,
           status TEXT NOT NULL,fingerprint TEXT NOT NULL,parent TEXT)""")
@@ -120,6 +125,14 @@ class SeedDelivery:
             "SELECT id FROM seed_runs WHERE status IN ('pending','waiting')"
         ).fetchall():
             await self.send_batch(row["id"])
+        return await self.read_links()
+
+    async def read_links(self) -> dict[str, Any]:
+        """Read continuation facts without reconciling any requests.
+
+        :returns: Current links and reservations.
+        :raises ProtocolError: The scheduler cannot be reached.
+        """
         try:
             data: dict[str, Any] = (
                 await send_message(self.client, self.peer, "management/seeders")

@@ -2,7 +2,6 @@
 
 import json
 from pathlib import Path
-from typing import Any, cast
 from urllib.parse import urlencode
 
 import httpx
@@ -22,10 +21,10 @@ from ..identity.access_store import (
     DeskIdentity,
     ManagementSettings,
 )
+from ..identity.account_admin import mount_accounts
 from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
-from .desk_actions import RIGHTS
 
 
 async def secure_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -63,11 +62,13 @@ class ManagementService(BrowserRequests):
         super().__init__(store, config, client)
         self.app = make_server()
         self.sessions.mount_routes(self.app)
+        mount_accounts(self.app, self.sessions)
         self.config_service = ConfigService(self.app, store, self.sessions)
         self.seed_service = SeedService(self.app, self.config_service, config, client)
         self.app.middleware("http")(secure_response)
         for path in (
             "instances",
+            "grid",
             "instances/detail",
             "workers",
             "executions",
@@ -206,12 +207,27 @@ class ManagementService(BrowserRequests):
             ).fetchone()
             if not row:
                 raise ProtocolError("unknown_operation", 404)
+            cmd = OperatorCommand.model_validate_json(row[0])
+            user.require_access("read_temporary" if cmd.one_off else "read_formal", cmd.scope)
             if row[1] and "frame" not in (saved := json.loads(row[1])):
                 return dict(saved)
-            return await self.lookup_request(OperatorCommand.model_validate_json(row[0]))
-        params = request.query_params
+            return await self.lookup_request(cmd)
+        params = dict(request.query_params)
+        access = json.dumps(
+            {
+                r: sorted(user.allowed_folders(r))
+                for r in (
+                    "task_view",
+                    "task_execute",
+                    "read_temporary",
+                    "read_formal",
+                    "one_off_task_execute",
+                )
+            }
+        )
         if path.endswith("/logs"):
-            user.require_access("logs")
+            if not user.allows_access("read_temporary"):
+                user.require_access("read_formal")
             stream = params.get("stream")
             if stream not in ("stdout", "stderr"):
                 raise ProtocolError("invalid_stream", 422)
@@ -219,6 +235,14 @@ class ManagementService(BrowserRequests):
             limit = int(params.get("limit", "65536"))
             if offset < 0 or not 1 <= limit <= 262144:
                 raise ProtocolError("invalid_range", 422)
+            await self.call_scheduler(
+                "executions/"
+                + str(request.path_params["eid"])
+                + "?"
+                + urlencode(dict(access=access))
+            )
+            if self.sessions.check_request(request) != user:
+                raise ProtocolError("grants_changed", 403)
             with self.db:
                 self.store.write_event(
                     user.principal,
@@ -228,18 +252,12 @@ class ManagementService(BrowserRequests):
                     context=f"{stream} offset={offset} limit={limit}",
                 )
         else:
-            user.require_access("view")
+            if path == "workers":
+                user.require_access("task_view", ("",))
+            elif not user.allows_access("read_temporary"):
+                user.require_access("task_view")
+            params["access"] = access
         if "eid" in request.path_params:
             path = path.replace("{eid:int}", str(request.path_params["eid"]))
         result = await self.call_scheduler(path + "?" + urlencode(params))
-        if path.startswith("instances"):
-            rows = result.get("items", [result])
-            assert isinstance(rows, list)
-            for row in cast(list[dict[str, Any]], rows):
-                allowed = row["owner"] in (None, user.principal) or "admin" in user.rights
-                row["actions"] = [
-                    x
-                    for x in row["actions"]
-                    if allowed and user.allows_access(RIGHTS.get(x, "operate"))
-                ]
         return result

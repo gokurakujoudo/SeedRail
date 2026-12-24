@@ -102,7 +102,20 @@ class SchedulerService:
         verify_peer(request, self.config.token)
         if not submission_id.strip():
             raise ProtocolError("missing_submission", 422)
-        return self.driver.engine.submit_batch(submission_id, parse_batch(await request.body()))
+        batch = parse_batch(await request.body())
+        if (
+            submission_id.startswith("desk.")
+            or batch.scope != ("",)
+            or any(
+                self.driver.engine.conflicts_with_scope(t.key, batch.scope)
+                or (old := self.driver.engine.tasks.get(t.key))
+                and old.source
+                and old.source.scope != ("",)
+                for t in batch.tasks
+            )
+        ):
+            raise ProtocolError("folder_conflict", 403)
+        return self.driver.engine.submit_batch(submission_id, batch)
 
     async def lookup_seed(self, request: Request, submission_id: str) -> list[object]:
         """Query queued, waiting and final import outcomes.

@@ -22,10 +22,10 @@ def test_move_london_prices(tmp_path):
         """
         async with open_market(tmp_path) as desk:
             _, ref = await propose_prices(desk)
-            author = issue_header(desk.store, "alice", ["config_edit"])
+            author = issue_header(desk.store, "alice", ["task_group_config_edit"])
             reviewer = grant_reviewer(desk)
             second = grant_reviewer(desk, "treasury")
-            policy = issue_header(desk.store, "risk", ["config_policy"])
+            policy = issue_header(desk.store, "risk", ["task_group_config_approval"])
             archived = await send_action(
                 desk, "create_folder", make_change(name="Old desk", parent_id=""), author
             )
@@ -88,7 +88,7 @@ def test_move_london_prices(tmp_path):
             await send_action(desk, "approve", make_change(**ref), second)
             await send_action(desk, "approve", make_change(**ref), second)
             assert len((await send_action(desk, "review", ref, policy))["approvals"]) == 2
-            issue_header(desk.store, "treasury", ["config_view"])
+            issue_header(desk.store, "treasury", ["task_group_config_view"])
             await reject_action(
                 desk, "merge_review", make_change(**ref), "merge_blocked", desk.admin
             )

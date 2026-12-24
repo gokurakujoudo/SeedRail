@@ -16,8 +16,12 @@ export type TemplateFile = {
   stamp: string
   head: string
   active: boolean
+  disabled?: boolean
+  published?: string | null
+  sequence?: number
 }
 export type ConfigCatalog = {
+  capabilities?: Record<string, string[]>
   reviews?: import('./review_models').ReviewSummary[]
   templates: string[]
   versions: VersionSummary[]

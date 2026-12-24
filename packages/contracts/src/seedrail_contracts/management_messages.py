@@ -13,21 +13,13 @@ from .worker_dispatch import DispatchRequest
 
 type RequestKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$")]
 type AccessRight = Literal[
-    "view",
-    "seed",
-    "logs",
-    "temporary",
-    "operate",
-    "release",
-    "rerun",
-    "abolish",
+    "task_view",
+    "task_execute",
+    "one_off_task_execute",
     "audit",
-    "admin",
-    "config_view",
-    "config_edit",
-    "config_approve",
-    "config_merge",
-    "config_policy",
+    "task_group_config_view",
+    "task_group_config_edit",
+    "task_group_config_approval",
 ]
 
 
@@ -38,6 +30,7 @@ class TemporaryTask(CommandFields):
     """
 
     as_of_date: date
+    folder_id: str = ""
 
     def freeze_task(self, identity: str) -> TaskSpec:
         """Apply the Seeder rules and the native Worker executable checks.
@@ -83,7 +76,8 @@ class OperatorCommand(WireRecord):
     :param source: Expected runtime database.
     :param principal: Stable verified owner of this request.
     :param request_id: Retry key scoped to the principal.
-    :param admin: Whether this principal may act for another owner.
+    :param scope: Frozen folder ancestry for this command.
+    :param one_off: Whether an existing target belongs to the temporary desk.
     :param control: Existing logical task action.
     :param temporary: Frozen preview content for a new task.
     :param identity: Server-generated suffix for a new task.
@@ -92,7 +86,8 @@ class OperatorCommand(WireRecord):
     source: str
     principal: RequestKey
     request_id: RequestKey
-    admin: bool = False
+    scope: tuple[str, ...] = ("",)
+    one_off: bool = False
     control: DeskControl | None = None
     temporary: TemporaryTask | None = None
     identity: str = ""

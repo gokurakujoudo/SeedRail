@@ -36,14 +36,23 @@ async def open_monitor(wire):
     )
     with AccessStore(config.database) as store:
         service = ManagementService(store, config, wire.client)
-        rights = ["view", "temporary", "operate", "rerun", "release", "abolish", "logs", "audit"]
+        rights = ["task_execute", "one_off_task_execute", "audit"]
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=service.app),
             base_url="http://monitor/v1/",
             headers=issue_header(store, "alice", rights),
         ) as desk:
-            desk.admin = issue_header(store, "manager", ["admin"])
-            desk.other = issue_header(store, "bob", rights)
-            desk.viewer = issue_header(store, "reader", ["view"])
+            desk.admin = issue_header(
+                store,
+                "manager",
+                [
+                    "task_execute",
+                    "one_off_task_execute",
+                    "task_group_config_edit",
+                    "task_group_config_approval",
+                ],
+            )
+            desk.other = issue_header(store, "bob", ["task_execute"])
+            desk.viewer = issue_header(store, "reader", ["task_view"])
             desk.service = service
             yield desk

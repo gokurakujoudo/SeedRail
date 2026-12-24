@@ -184,6 +184,7 @@ def test_upgrade_library(tmp_path):
         """
         async with open_market(tmp_path) as desk:
             assert await send_action(desk, "save_as", json.loads(old_request)) == receipt
+            assert await send_action(desk, "receipt", dict(request_id="march-quote")) == receipt
             saved = await send_action(
                 desk, "read", dict(template="pricing", version="march-prices")
             )

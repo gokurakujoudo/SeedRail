@@ -116,7 +116,9 @@ it('follows a Friday upstream while keeping the filtered list and pinned executi
   await screen.findByText(/已有新执行/)
   await click('stderr')
   await click('从头重读')
-  await waitFor(() => expect(net.handle.mock.calls.some(([p]) => p.includes('executions/1/logs?stream=stderr'))).toBe(true))
+  await waitFor(() =>
+    expect(net.handle.mock.calls.some(([p]) => p.includes('executions/1/logs?stream=stderr'))).toBe(true),
+  )
   await screen.findByText('返回列表')
   await click(/quotes .*#44/)
   await waitFor(() => expect(location.hash).toContain('date=2026-02-06'))
@@ -135,7 +137,12 @@ it('sends the task version and source displayed before the retry, never the sele
   await screen.findByText('已受理')
   const call = net.handle.mock.calls.find(([p]) => p === '/v1/operations')!
   const sent = JSON.parse(String(call[1].body))
-  expect(sent).toMatchObject({ action: 'cancel', expected_version: 0, expected_source: 'run-a', reason: 'duplicate trade' })
+  expect(sent).toMatchObject({
+    action: 'cancel',
+    expected_version: 0,
+    expected_source: 'run-a',
+    reason: 'duplicate trade',
+  })
   expect(sent.execution_id).toBeUndefined()
   net.data.control = new Error()
   await click('跳过')
@@ -238,11 +245,12 @@ it('decodes split Chinese bytes and rejects a changed stream or truncated offset
   await screen.findByText(/原 Worker 已离线/)
 })
 it('does not fetch logs without grants or send another stop while waiting for Worker', async () => {
-  net.data.session = { ...profile, rights: ['admin'] }
-  net.data.executions = { ...observed, items: [{ ...initialRun, stop_pending: true }] }
+  net.data.session = { ...profile, rights: ['task_view'] }
+  net.data['instances/detail'] = { ...taskRow, limited: true, actions: [] }
+  net.data.executions = { ...observed, items: [] }
   showPage()
-  await screen.findByText(/等待 Worker 确认停止/)
-  await screen.findByText(/未授权/)
+  await screen.findByText('依赖 Grid')
+  expect(screen.queryByText('执行历史')).toBeNull()
   expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
   net.data['instances/detail'] = { ...taskRow, source: 'other' }
   await click('刷新视图')

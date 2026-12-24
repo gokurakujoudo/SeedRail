@@ -34,8 +34,14 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
             main = await send_action(desk, "config/import", make_change(source=source), desk.admin)
             await send_action(
                 desk,
-                "seeders/publish",
-                dict(template="pricing", head=main["version"], active=True),
+                "config/publish",
+                dict(
+                    template="pricing",
+                    head=main["version"],
+                    active=True,
+                    sequence=0,
+                    request_id="activate",
+                ),
                 desk.admin,
             )
             body = make_change(
@@ -56,6 +62,24 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
             friday = engine.tasks[InstanceKey("seeder.pricing.HK", date(2026, 2, 6))]
             headers = {"Authorization": "Bearer " + dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]}
             delivery = desk.service.seed_service.delivery
+            from unittest.mock import patch as mock_call
+
+            params = dict(execution_id=friday.active_id, source=engine.source)
+            for response, status in [
+                ({"error": "portfolio no longer valid"}, "invalid_expression"),
+                ({"enabled": False}, "inactive_group"),
+            ]:
+                with mock_call(
+                    "seedrail_management.seeding.seed_preview.run_preview", return_value=response
+                ):
+                    assert (await desk.get("seeders/preview", params=params)).json()[
+                        "status"
+                    ] == status
+            with mock_call(
+                "seedrail_management.seeding.seed_preview.read_publication",
+                side_effect=[dict(official=1, source=source), None],
+            ):
+                assert (await desk.get("seeders/preview", params=params)).status_code == 409
             original = delivery.read_runtime
             observed = await original()
             replies = iter([observed, dict(observed, items=[])])
@@ -83,6 +107,16 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
             outcome = await send_action(desk, "seeders/advance", dict(day="2026-02-09"), headers)
             assert outcome["status"] == "registered" and outcome["series"] == snapshot["series"]
             assert len(engine.tasks) == 4
+            import httpx
+
+            child = db.execute("SELECT id FROM seed_runs WHERE parent!=''").fetchone()[0]
+            wire.drop.add("/v1/management/seeds/" + child)
+            assert (await desk.get("seeders/preview", params=params)).json()["status"] == "pending"
+            with mock_call(
+                "seedrail_management.seeding.seed_preview.send_message",
+                return_value=httpx.Response(200, json={"source": "other"}),
+            ):
+                assert (await desk.get("seeders/preview", params=params)).status_code == 409
             eid = friday.active_id
             engine.commit_inputs(
                 datetime.now(UTC), ExecutionStarted(eid), ExecutionFinished(eid, 0)

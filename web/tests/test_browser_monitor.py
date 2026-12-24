@@ -49,7 +49,12 @@ def test_reconcile_holdings(tmp_path):
         accounts = AccountRecords(store, config)
         accounts.set_password("alice", "FirstHoldings27")
         accounts.replace_grants(
-            DeskIdentity(principal="alice", rights=frozenset({"admin", "logs"}))
+            DeskIdentity(
+                principal="alice",
+                rights=frozenset(
+                    {"one_off_task_execute", "task_execute", "audit", "task_group_config_approval"}
+                ),
+            )
         )
     url = f"http://127.0.0.1:{port}/"
     base = f"http://127.0.0.1:{scheduler.port}/v1/"

@@ -1,10 +1,10 @@
-# SeedRail 0.0.9 · Management 本机 API
+# SeedRail 0.0.10 · Management 本机 API
 
-操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。生产发布留到后续阶段。
+操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。主线生效版本在配置页管理，任务详情和跨日查询见[运行监控](runtime-grid.md)。
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.9 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.10 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 
@@ -21,27 +21,25 @@
 ```powershell
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/management
 $cfg = 'C:/SeedRail/management.json'
-.\venv\Scripts\seedrail-management.exe access -o config $cfg -o principal alice -o rights 'view,temporary,operate,rerun'
+.\venv\Scripts\seedrail-management.exe access -o config $cfg -o principal alice -o rights 'task_execute,one_off_task_execute'
 .\venv\Scripts\seedrail-management.exe serve -o config $cfg
 ```
 
 | 权限 | 允许的操作 |
 | --- | --- |
-| `view` | 查看实例、执行和 Worker |
-| `logs` | 读取 stdout、stderr。管理员和创建者也要单独获得此权限 |
-| `temporary` | 预览和确认任意业务命令。只授予可以在 Worker 账户下执行命令的人 |
-| `operate` | `pause`、`resume`、`cancel`、`skip` |
-| `release`、`rerun`、`abolish` | 分别对应 `mark_as_ready`、`force_rerun`、`abolish` |
-| `audit` | 查询操作审计 |
-| `config_view` | 查看已保存的配置、版本和评审记录，按日期及参数模拟 |
-| `config_edit` | 包含配置查看，可复制可见内容、创建支线，只有作者可改删自己的支线 |
-| `config_approve` | 查看、评论、分享模拟、批准他人的配置 PR、要求修改或撤回决定 |
-| `config_merge` | 查看、评论、分享模拟、合并满足条件的配置 PR，激活最新主线或停用模板 |
-| `config_policy` | 查看和维护审批策略，与 `config_edit` 一起授权跨目录移动 |
-| `seed` | 查看编排记录，手工 Seed，确认同组同日覆盖。详见 [Seeder 任务](seed-handoff.md#seeder-任务管理) |
-| `admin` | 除原始日志外的全部权限，可操作他人的临时任务，可导入首个未激活主线版本，仍需满足[配置 PR](config-reviews.md)合并条件，不能改删他人支线 |
+| `task_group_config_view` | 阅读本目录和子目录中的配置、版本、PR 与模拟结果，按需试算 |
+| `task_group_config_edit` | 含配置查看。新建或导入组、创建支线、改删自己的支线、提交和更新自己的 PR，达标后可合并自己的 PR |
+| `task_group_config_approval` | 含配置查看。审批他人 PR、合并已达标的 PR、管理策略、选择任一 main 或停用。跨目录移动需要来源和目标两边的审批权 |
+| `task_view` | 正式实例、状态和 Grid。根目录授权还可查看全局 Worker |
+| `task_execute` | 含正式任务查看。查询执行定义、业务 argv、日志和 Seed 记录，执行人工操作和手工 Seed |
+| `one_off_task_execute` | 创建临时任务、查看和操作同一授权范围的临时任务、查看其日志 |
+| `audit` | 全局只读，含账号授权、审计记录、配置、正式命令、临时任务和原始日志 |
 
-所有临时任务的七种人工操作都要求调用者是创建者或管理员，并具备相应权限。脚本使用个人令牌，浏览器使用服务器会话，两者共用同一身份和权限。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
+前六项按文件夹 ID 授予，父目录授权覆盖自身和子目录，多条授权取并集。CLI 使用 `task_view@目录ID`，不带 `@目录ID` 即授权 Task Group Root。可在“账号授权”中按目录选择。只授予 `audit` 不允许写入或运行。内建账号 `admin` 只能管理其他账号及授权，不能修改自己的凭据或获得业务权限。由本机管理员通过 `account -o principal admin -o action password -o config $cfg` 初始化或恢复密码。
+
+临时任务预览带 `folder_id`，根目录用空字符串。可选目录由 `GET /v1/one-off-folders` 返回。未提交的预览只限本人，登记后由同范围的执行人员共同操作，任何人都不能从历史取回完整临时命令。正式与临时任务的日志分别随对应执行权授权。环境变量值、平台凭据和内部启动命令不会进入任务详情。
+
+脚本使用个人令牌，浏览器使用服务器会话，两者共用同一身份和权限。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
 
 ## 现场创建一次持仓核对
 

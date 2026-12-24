@@ -6,6 +6,7 @@ from typing import Any
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
+from ..identity.folder_access import APPROVE, folder_path
 from .folder_policy import read_principal, resolve_policy
 from .review_inputs import ReviewInput
 
@@ -67,7 +68,11 @@ def count_votes(db: sqlite3.Connection, review: dict[str, Any]) -> dict[str, Any
     else:
         for actor, action in decisions.items():
             identity = read_principal(db, actor)
-            if identity and identity.allows_access("config_approve") and action != "withdraw":
+            if (
+                identity
+                and identity.allows_access(APPROVE, folder_path(db, review["folder_id"]))
+                and action != "withdraw"
+            ):
                 (approvals if action == "approve" else requests).append(actor)
         if review["checks"] not in ("passed", "partial"):
             blockers.append(review["checks"])

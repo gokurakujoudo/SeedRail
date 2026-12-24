@@ -50,7 +50,7 @@ class OperatorRecords:
         ).fetchone()
         if not row:
             return None
-        if command and json.loads(row[0]) != command.model_dump(mode="json", exclude={"admin"}):
+        if command and json.loads(row[0]) != command.model_dump(mode="json"):
             raise ProtocolError("operation_conflict")
         return dict(json.loads(row[1]))
 
@@ -117,7 +117,7 @@ class OperatorRecords:
             (
                 command.principal,
                 command.request_id,
-                command.model_dump_json(exclude={"admin"}),
+                command.model_dump_json(),
                 json.dumps(result),
             ),
         )

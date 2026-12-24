@@ -29,10 +29,10 @@ def test_serve_management(tmp_path, monkeypatch, capsys):
     file.write_text(config.model_dump_json(), encoding="utf8")
     args = ["-o", "config", str(file)]
     access = ["access", *args, "-o", "principal", "alice", "-o", "rights"]
-    assert run_command([*access, "view", "--dryrun"]) == 0
+    assert run_command([*access, "task_view", "--dryrun"]) == 0
     assert run_command(["serve", *args, "--dryrun"]) == 0
     assert not config.database.exists()
-    assert run_command([*access, "view,operate"]) == 0
+    assert run_command([*access, "task_view,task_execute"]) == 0
     output = capsys.readouterr().out
     token = re.search(r"[\w-]{43}", output)
     assert token
@@ -79,7 +79,7 @@ def test_administer_user(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(management_command, "getpass", lambda _: next(entries))
     assert run_command([*base, "password"]) != 0
     assert run_command([*base, "password"]) == 0
-    assert run_command([*base, "grant", "-o", "rights", "view,logs"]) == 0
+    assert run_command([*base, "grant", "-o", "rights", "task_view,task_execute"]) == 0
     assert run_command([*base, "disable"]) == 0
     assert run_command([*base, "enable"]) == 0
     assert password not in capsys.readouterr().out

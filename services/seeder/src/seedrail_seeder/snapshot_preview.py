@@ -102,6 +102,7 @@ async def simulate_group(
             for key in iterate_targets(task.depends)
             if key not in keys
         ]
+        result["business_offsets"] = display["business_offsets"]
         result["seeder_calendar"] = to_source(
             config.definitions["seeder.business_calendar"].expression
         )

@@ -4,6 +4,7 @@ import { SampleFields } from './review_samples'
 import { copySample, parseSamples, listScenarios, type ReviewDetail, type SaveReview } from './review_models'
 
 export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; review?: ReviewDetail; save: SaveReview }) {
+  const [activate, setActivate] = useState(Boolean(review?.rounds.at(-1)?.activate ?? true))
   const [title, setTitle] = useState('')
   const [reason, setReason] = useState('')
   const [rows, change] = useState(() => (review ? review.rounds.at(-1)!.samples.map(copySample) : [copySample()]))
@@ -36,6 +37,10 @@ export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; revi
           </label>
         </>
       )}
+      <label>
+        <input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} />
+        合并后立即激活新版
+      </label>
       <h3>正式模拟</h3>
       <p>启用组至少需要一组成功结果。停用组可移除全部情景，只检查标识和停用标记。</p>
       {review &&
@@ -52,7 +57,9 @@ export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; revi
         className="primary"
         disabled={stale || (!review && (!title.trim() || !reason.trim()))}
         onClick={() =>
-          d.runAction(() => save('submit_review', { ...selection, title, reason, samples: parseSamples(rows) }))
+          d.runAction(() =>
+            save('submit_review', { ...selection, activate, title, reason, samples: parseSamples(rows) }),
+          )
         }
       >
         提交评审

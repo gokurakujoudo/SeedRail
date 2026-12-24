@@ -1,0 +1,145 @@
+"""Filter runtime facts before pagination and before traversing any dependency."""
+
+import json
+from typing import Any
+
+from seedrail_contracts.dependency_order import iterate_targets
+from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.task_definitions import InstanceKey
+from seedrail_scheduler.domain.execution_records import TaskInstance
+
+from .runtime_views import RuntimeViews
+
+
+class RuntimeAccess:
+    """Project only the visible part of a single committed runtime observation."""
+
+    def __init__(self, view: RuntimeViews, access: str):
+        """Decode verified Management scope roots.
+
+        :param view: Scheduler snapshot reader.
+        :param access: Internal folder lists supplied by the authenticated peer.
+        :returns: None.
+        """
+        self.view = view
+        self.engine = view.engine
+        self.grants: dict[str, list[str]] = json.loads(access)
+        self.cache: dict[InstanceKey, bool] = {}
+
+    def permits_task(self, t: TaskInstance, detail: bool = False, write: bool = False) -> bool:
+        """Check a version using its original ancestry.
+
+        :param t: Task version.
+        :param detail: Whether this request exposes execution details.
+        :param write: Whether an operation is being offered.
+        :returns: True when the registered task is in scope.
+        """
+        key = t.spec.key
+        if key not in self.cache:
+            self.cache[key] = self.engine.operations.find_owner(key) is not None
+        right = (
+            ("one_off_task_execute" if write else "read_temporary")
+            if self.cache[key]
+            else ("task_execute" if write else "read_formal" if detail else "task_view")
+        )
+        return bool(set(self.grants[right]).intersection(t.source.scope if t.source else ("",)))
+
+    def permits_key(self, key: InstanceKey, version: int | None = None) -> bool:
+        """Check the version supporting an observed dependency.
+
+        :param key: Logical target.
+        :param version: Specific evidence version where known.
+        :returns: Whether the target may be displayed.
+        """
+        target = self.engine.tasks.get(key)
+        if not target:
+            return "" in self.grants["task_view"]
+        return self.permits_task(target if version is None else self.engine.versions[key][version])
+
+    def read_task(self, t: TaskInstance) -> dict[str, Any]:
+        """Remove unrelated inputs and protected details.
+
+        :param t: Current runtime task.
+        :returns: Status or authorized detail.
+        :raises ProtocolError: The task is outside the selected scope.
+        """
+        if not self.permits_task(t):
+            raise ProtocolError("unknown_instance", 404)
+        row: dict[str, Any] = self.view.read_instance(t)
+        key = t.spec.key
+        if "" not in self.grants["task_view"]:
+            row["workers"] = []
+        if not self.permits_task(t, write=True):
+            row["actions"] = []
+        if not self.permits_task(t, True):
+            for field in (
+                "dependencies",
+                "decision",
+                "deadline",
+                "retry_at",
+                "not_before",
+                "expected_exit_codes",
+                "timeout",
+                "best_result",
+            ):
+                row[field] = None
+            row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=0, limited=True)
+        else:
+            if any(not self.permits_key(k) for k in self.engine.graph.upstream[key]) or any(
+                not self.permits_key(e.key, e.task_instance_version)
+                for e in (*row["inputs"], *(t.decision.evidence if t.decision else ()))
+            ):
+                row.update(
+                    dependencies=None,
+                    decision=None,
+                    inputs=[],
+                    reason="restricted_dependency",
+                    restricted=True,
+                )
+            if t.best_result and not self.permits_key(key, t.best_result.task_instance_version):
+                row["best_result"] = None
+        return row
+
+    def read_attempt(self, eid: int) -> dict[str, Any]:
+        """Join an attempt to the exact frozen command and authorized evidence.
+
+        :param eid: Scheduler attempt number.
+        :returns: Original runtime definition and sanitized trace.
+        :raises ProtocolError: The requested attempt is not visible.
+        """
+        row: dict[str, Any] = self.view.read_execution(eid)
+        attempt = self.engine.executions[eid]
+        task = self.engine.versions[attempt.key][attempt.task_instance_version]
+        if not self.permits_task(task, True):
+            raise ProtocolError("unknown_execution", 404)
+        inputs = row["inputs"]
+        row["inputs"] = [f for f in inputs if self.permits_key(f.key, f.task_instance_version)]
+        row["restricted"] = len(inputs) != len(row["inputs"])
+        spec, source = task.spec, task.source
+        if not self.cache[spec.key] and source:
+            hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
+            row["restricted"] = row["restricted"] or hidden
+            row["definition"] = dict(
+                depends=None if row["restricted"] else spec.depends,
+                template=source.task_group_template_id,
+                group=source.task_group_id,
+                version=source.template
+                if (source.submission_id or "").startswith("desk.")
+                else "offline",
+                parameters=dict(source.parameters),
+                task_id=spec.task_id,
+                not_before=spec.not_before,
+                deadline=spec.deadline,
+                timeout=spec.timeout,
+                priority=spec.priority,
+                tags=sorted(spec.tags),
+                retries=spec.retries,
+                retry_delay=spec.retry_delay,
+                initial_state=spec.initial_state,
+                skip_when=spec.skip_when,
+                expected_exit_codes=spec.expected_exit_codes,
+                argv=None if spec.task_id == "seeder" else spec.argv,
+                scope=source.scope,
+                submission=source.submission_id if spec.task_id == "seeder" else None,
+            )
+        return row

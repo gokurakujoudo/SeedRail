@@ -1,6 +1,6 @@
-# SeedRail 0.0.9 · 本机 Web 监控台
+# SeedRail 0.0.10 · 本机 Web 监控台
 
-Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置权限独立授予，当前版本不提供生产发布或全局依赖图。
+Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置与运行独立授权。参阅[两种 Grid 和执行预览](runtime-grid.md)。
 
 ## 安装和开通账号
 
@@ -10,27 +10,27 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.9-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.10-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password
-& $desk account -o config $cfg -o principal alice -o action grant -o rights 'view,logs,temporary,operate,rerun'
+& $desk account -o config $cfg -o principal alice -o action grant -o rights 'task_execute,one_off_task_execute'
 & $desk serve -o config $cfg
 ```
 
 如果同版本的纯 API 包已经安装，先用 `pip install --force-reinstall --no-deps` 安装构建出的 Management wheel。浏览器访问 `http://127.0.0.1:8402/`，端口以配置为准。只在受信任的本机使用。Cookie 不按端口隔离，不要把这个 HTTP 服务代理到公网。数据库包含确认所需的命令和环境变量，须限制操作系统文件访问权限。
 
-管理员交互输入初始密码两次，长度 12 至 256 个字符。账号名沿用原 `principal`，保留任务归属和审计。新用户初始权限为空，已有用户开通登录时可跳过授权命令以保留原权限。首次登录和管理员重置后须先改密，改密成功后重新登录。
+管理员交互输入初始密码两次，长度 12 至 256 个字符。账号名沿用原 `principal`，保留任务归属和审计。新用户初始权限为空，已有用户开通登录时可跳过授权命令以保留原权限。普通用户首次登录和管理员重置后须先改密，改密成功后重新登录。
 
 | 管理动作 | 效果 |
 | --- | --- |
 | `account -o action password` | 设置或重置密码，注销该用户所有 Web 会话，保留个人令牌 |
-| `account -o action grant -o rights 'view,operate'` | 替换整组权限，保留现有凭据。用 `none` 清空授权 |
+| `account -o action grant -o rights 'task_execute'` | 替换整组权限，保留现有凭据。用 `none` 清空授权 |
 | `access -o rights revoke` | 只撤销个人令牌。发放新令牌时指定的权限会同时用于 Web |
 | `account -o action disable` | 禁止登录，注销所有会话，撤销个人令牌，保留历史 |
 | `account -o action enable` | 允许使用账号密码重新登录，旧令牌和会话仍然失效 |
 
-表中各命令均需提供 `-o config` 和 `-o principal`。不要把用户名重新分配给另一人。只向可以操作 Worker 账户的人授予 `temporary`。管理员也要单独获得 `logs` 才能查看原始输出。完整权限表见[Management API](management-api.md)。
+表中各命令均需提供 `-o config` 和 `-o principal`。不要把用户名重新分配给另一人。只向可以操作 Worker 账户的人授予 `one_off_task_execute`。正式和临时日志分别归相应执行权。内建账号 `admin` 通过本机命令设置密码，登录后仅管理其他账号，不能修改自己的权限或密码。完整权限表见[Management API](management-api.md)。
 
 ## 登录、锁定与换班
 

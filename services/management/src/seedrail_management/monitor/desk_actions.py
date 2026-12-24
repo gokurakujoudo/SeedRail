@@ -17,10 +17,9 @@ from ..identity.access_store import (
     DeskIdentity,
     ManagementSettings,
 )
+from ..identity.folder_access import EXECUTE, TEMPORARY, folder_path
 from ..identity.web_sessions import WebSessions
 from .action_inputs import ActionInput, PreviewConfirmation
-
-RIGHTS = {"force_rerun": "rerun", "mark_as_ready": "release", "abolish": "abolish"}
 
 
 class DeskActions:
@@ -72,8 +71,9 @@ class DeskActions:
         :raises ProtocolError: Temporary execution is forbidden.
         :raises ValueError: A field violates the Seed or Worker contract.
         """
-        user.require_access("temporary")
+        user.require_access(TEMPORARY)
         task = TemporaryTask.model_validate_json(body, strict=True, extra="forbid")
+        user.require_access(TEMPORARY, folder_path(self.db, task.folder_id))
         spec = task.freeze_task("preview")
         identity = uuid4().hex
         with self.db:
@@ -102,7 +102,9 @@ class DeskActions:
         ).fetchone()
         if not row:
             raise ProtocolError("preview_unavailable", 403)
-        return TemporaryTask.model_validate_json(row[0])
+        task = TemporaryTask.model_validate_json(row[0])
+        user.require_access(TEMPORARY, folder_path(self.db, task.folder_id))
+        return task
 
     async def lookup_request(self, cmd: OperatorCommand) -> dict[str, object]:
         """Query the original database without resending the action.
@@ -120,6 +122,7 @@ class DeskActions:
             execution = cast(dict[str, object] | None, result["execution"])
             if receipt.get("status") == "stopping" and execution and execution["finished_at"]:
                 self.store.record_stop(cmd, execution)
+            (execution or {}).pop("inputs", None)
             return {**receipt, "execution": execution}
         return dict(request_id=cmd.request_id, status="confirmation_required")
 
@@ -137,37 +140,42 @@ class DeskActions:
         """
         control = None
         task = None
-        right = "temporary"
         if isinstance(item, ActionInput):
-            right = RIGHTS.get(item.action, "operate")
+            if not user.allows_access(TEMPORARY):
+                user.require_access(EXECUTE)
             control = DeskControl(
                 key=item.key,
                 action=item.action,
                 expected_version=item.expected_version,
                 reason=item.reason,
             )
-        user.require_access(right)
         if isinstance(item, PreviewConfirmation):
             task = self.read_preview(user, item.preview_id)
         body = item.model_dump_json(exclude={"reconfirm"})
         actor = user.principal
-        admin = "admin" in user.rights
-        if control and not admin:
+        if control:
             params = urlencode(
                 dict(
                     task_instance_id=control.key.task_instance_id, as_of_date=control.key.as_of_date
                 )
             )
             snapshot = await self.call_scheduler("identity?" + params)
-            if snapshot["owner"] not in (None, actor):
-                raise ProtocolError("temporary_owner_required", 403)
+            one_off = snapshot["owner"] is not None
+            scope = tuple(cast(list[str], snapshot["scope"]))
+            user.require_access(TEMPORARY if one_off else EXECUTE, scope)
         else:
+            assert task
+            scope = folder_path(self.db, task.folder_id)
+            one_off = True
             snapshot = await self.call_scheduler("identity")
+            if scope != folder_path(self.db, task.folder_id):
+                raise ProtocolError("scope_changed")
         source = str(snapshot["source"])
         cmd = OperatorCommand(
             source=source,
             principal=actor,
-            admin=admin,
+            scope=scope,
+            one_off=one_off,
             request_id=item.request_id,
             control=control,
             temporary=task,
@@ -199,9 +207,9 @@ class DeskActions:
             ).fetchone()
             if saved["body"] != body:
                 raise ProtocolError("operation_conflict")
-            cmd = OperatorCommand.model_validate_json(saved["command"]).model_copy(
-                update={"admin": admin}
-            )
+            cmd = OperatorCommand.model_validate_json(saved["command"])
+            if cmd.scope != scope or cmd.one_off != one_off:
+                raise ProtocolError("scope_changed")
             if cmd.source != source:
                 raise ProtocolError("runtime_changed")
             if saved["receipt"]:

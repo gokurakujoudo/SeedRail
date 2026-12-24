@@ -11,7 +11,15 @@ const files = ['pricing', 'nav'].map((template) => ({
   head: null,
   active: false,
 }))
-const status = { templates: ['pricing', 'nav'], folders: [], files, versions: [] }
+const status = {
+  capabilities: Object.fromEntries(
+    ['', 'lon', 'uk', 'asia'].map((key) => [key, ['task_group_config_edit', 'task_group_config_approval']]),
+  ),
+  templates: ['pricing', 'nav'],
+  folders: [],
+  files,
+  versions: [],
+}
 const click = async (name: string | RegExp) =>
   fireEvent.click(await screen.findByRole('button', { name }, { timeout: 3000 }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -22,7 +30,7 @@ beforeEach(() => {
     this.open = true
   }
   net = makeNetwork()
-  net.data.session = { ...profile, rights: ['config_edit', 'config_policy'] }
+  net.data.session = { ...profile, rights: ['task_group_config_edit', 'task_group_config_approval'] }
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),

@@ -71,6 +71,18 @@ class VersionScheduler(ExecutionLifecycle):
         self._waiting: list[VersionRequest] = []
         self._pending: list[VersionRequest] = []
 
+    def conflicts_with_scope(self, key: InstanceKey, scope: tuple[str, ...]) -> bool:
+        """Check queued replacements before admitting a competing batch.
+
+        :param key: Logical task and business date.
+        :param scope: Incoming folder ancestry.
+        :returns: Whether another scope has a pending definition.
+        """
+        return any(
+            key in req.get_keys() and req.source is not None and req.source.scope != scope
+            for req in (*self._pending, *self._waiting)
+        )
+
     def list_reserved_seeders(self) -> set[InstanceKey]:
         """Find continuations accepted for delivery but not yet in the live graph.
 

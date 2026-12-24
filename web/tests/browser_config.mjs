@@ -259,7 +259,7 @@ try {
   await button(auditor, '讨论').click()
   await button(auditor, '批准').click()
   await auditor.getByText(/有效批准 1 \/ 1/).waitFor()
-  assert.equal(await button(auditor, '合并 PR').count(), 0)
+  assert.equal(await button(auditor, '合并 PR').count(), 1)
   await button(auditor, '正式检查').click()
   await button(auditor, '个人试跑').click()
   await auditor.getByLabel('运行日期').fill('2026-02-27')

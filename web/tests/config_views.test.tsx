@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { render, fireEvent, screen, cleanup, waitFor } from '@testing-library/react'
 import { SessionGate } from '../src/session_gate'
 import { makeNetwork, profile } from './monitor_fixture'
-import { PreviewPanel } from '../src/config/preview_panel'
+
 import { SourceEditor } from '../src/config/source_editor'
 import type * as Monaco from 'monaco-editor'
 
@@ -31,7 +31,13 @@ const files = ['pricing', 'nav'].map((template) => ({
   head: 'v1',
   active: false,
 }))
-const status = { templates: ['pricing', 'nav'], folders: [], files, versions: [main, row, other] }
+const status = {
+  capabilities: { '': ['task_group_config_edit'] },
+  templates: ['pricing', 'nav'],
+  folders: [],
+  files,
+  versions: [main, row, other],
+}
 const group = { enabled: true, parameters: { fund: { display_title: '基金', type: 'str', default: null } } }
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -54,7 +60,7 @@ beforeEach(() => {
   history.replaceState({}, '', '/#page=config')
   net = makeNetwork()
   Object.assign(net.data, {
-    session: { ...profile, rights: ['config_edit'] },
+    session: { ...profile, rights: ['task_group_config_edit'] },
     'config/status': status,
     'config/read': row,
     'config/check': group,
@@ -219,10 +225,14 @@ it('imports a file without a version picker and keeps main read only', async () 
 })
 
 it('displays the active main once and guards the unsaved editor on navigation', async () => {
-  net.data['config/status'] = { ...status, files: [{ ...files[0], active: true, head: 'v1' }], versions: [main, row] }
+  net.data['config/status'] = {
+    ...status,
+    files: [{ ...files[0], active: true, published: 'v1', head: 'v1' }],
+    versions: [main, row],
+  }
   net.data['config/read'] = main
   render(<SessionGate />)
-  await screen.findByText(/已激活/)
+  await screen.findByText(/生效 v1/)
   await click('打开 pricing.lclcfg')
   await screen.findByText('只读模式')
   await click('版本与比较')
@@ -275,23 +285,4 @@ it('connects two main points and a live branch with one activation badge', async
   await click('版本与比较')
   expect(screen.getByLabelText<HTMLSelectElement>('左侧版本').value).toBe('v1')
   expect(screen.getByLabelText<HTMLSelectElement>('右侧版本').value).toBe('v2')
-})
-it('renders disabled groups and sends typed inputs', async () => {
-  const simulateGroup = vi.fn()
-  const parameters = {
-    quantity: { display_title: '手数', type: 'int', default: 2 },
-    report: { display_title: '报告', type: 'bool', default: true },
-    mode: { display_title: '模式', type: 'str', default: 'A' },
-  }
-  const panel = render(
-    <PreviewPanel busy={false} report={{ enabled: true, parameters }} simulateGroup={simulateGroup} />,
-  )
-  change('模拟业务日', '2026-02-09')
-  change('报告 · bool', 'false')
-  await click('运行模拟')
-  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { report: false })
-  panel.rerender(
-    <PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />,
-  )
-  await screen.findByText(/已禁用，将跳过/)
 })

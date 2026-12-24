@@ -139,7 +139,7 @@ async def exercise_admission(wire, engine, host):
         payload = dict(preview_id=preview["preview_id"], request_id="unique")
         result = (await desk.post("temporary-tasks", json=payload)).json()
         assert result["state"] == "Paused"
-        assert (await desk.get("instances", headers=desk.other)).json()["items"][0]["actions"] == []
+        assert (await desk.get("instances", headers=desk.other)).json()["items"] == []
         detail = (await desk.get("instances/detail", params=result["key"])).json()
         assert "mark_as_ready" in detail["actions"] and "resume" in detail["actions"]
         assert (

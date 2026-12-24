@@ -154,3 +154,22 @@
     flex-shrink: 0;
   }
 }
+
+.publicationShade {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #0f302559;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.publicationShade > .card {
+  width: min(1040px, 94vw);
+  max-height: 93vh;
+  overflow: auto;
+}
+.publicationShade .buttons {
+  justify-content: flex-end;
+  margin-top: 12px;
+}

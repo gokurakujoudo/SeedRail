@@ -43,7 +43,7 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
   }
   return (
     <>
-      {d.admin && d.page === 'files' && (
+      {d.editor && d.page === 'files' && (
         <button disabled={d.busy} onClick={() => openForm('导入模板')}>
           <Upload size={16} />
           导入模板

@@ -16,7 +16,13 @@ from .review_schema import append_event, current_time
 
 
 def start_round(
-    db: sqlite3.Connection, pr: int, base: str, draft: sqlite3.Row, samples: str, cause: str
+    db: sqlite3.Connection,
+    pr: int,
+    base: str,
+    draft: sqlite3.Row,
+    samples: str,
+    cause: str,
+    activate: bool,
 ) -> dict[str, int]:
     """Freeze one exact source, base and set of business inputs.
 
@@ -25,6 +31,7 @@ def start_round(
     :param base: Immutable main snapshot ID.
     :param draft: Source and observed content stamp.
     :param samples: Serialized formal inputs.
+    :param activate: Publication decision submitted for approval.
     :param cause: Opening, submission or automatic main change.
     :returns: New review reference.
     :raises sqlite3.Error: Could not freeze the comparison or queue its checks.
@@ -33,8 +40,18 @@ def start_round(
         "UPDATE config_reviews SET revision=revision+1 WHERE pr=? RETURNING revision", (pr,)
     ).fetchone()[0]
     db.execute(
-        "INSERT INTO review_rounds VALUES(?,?,?,?,?,?,?,?)",
-        (pr, revision, base, draft["stamp"], draft["source"], samples, cause, current_time()),
+        "INSERT INTO review_rounds VALUES(?,?,?,?,?,?,?,?,?)",
+        (
+            pr,
+            revision,
+            base,
+            draft["stamp"],
+            draft["source"],
+            samples,
+            cause,
+            current_time(),
+            activate,
+        ),
     )
     queue_attempt(db, pr, revision)
     return dict(pr=pr, revision=revision)
@@ -92,6 +109,7 @@ def submit_review(library: TemplateStore, owner: str, item: ReviewInput) -> dict
         draft,
         json.dumps(item.model_dump(mode="json")["samples"]),
         "resubmit" if item.pr else "open",
+        item.activate,
     )
 
 
@@ -134,7 +152,11 @@ def merge_review(
     db.execute(
         "UPDATE template_groups SET head=?,active=0 WHERE template=?", (version, item.template)
     )
-    if item.activate:
+    prior = db.execute(
+        "SELECT version FROM seed_publications WHERE template=?", (item.template,)
+    ).fetchone()
+    previous = prior[0] if prior else None
+    if review["activate"]:
         select_main(db, item.template, version, True)
     if (
         db.execute(
@@ -152,7 +174,9 @@ def merge_review(
         actor,
         "merge_review",
         **gate,
-        activate=item.activate,
+        previous_publication=previous,
+        publication=version if review["activate"] else previous,
+        activate=bool(review["activate"]),
         message=item.message,
         base=review["base"],
         version=version,
@@ -160,10 +184,12 @@ def merge_review(
         request_id=item.request_id,
     )
     peers = db.execute(
-        """SELECT o.pr,r.stamp,r.source,r.samples FROM review_overview o
+        """SELECT o.pr,r.stamp,r.source,r.samples,r.activate FROM review_overview o
        JOIN review_rounds r USING(pr,revision) WHERE o.template=? AND o.state='open' AND NOT o.pending_update""",
         (item.template,),
     ).fetchall()
     for peer in peers:
-        start_round(db, peer["pr"], version, peer, peer["samples"], "main_changed")
+        start_round(
+            db, peer["pr"], version, peer, peer["samples"], "main_changed", peer["activate"]
+        )
     return dict(pr=item.pr, revision=item.revision, version=version, official=official)

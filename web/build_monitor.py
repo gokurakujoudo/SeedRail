@@ -94,6 +94,7 @@ def prepare_browser(root: Path, package: Path, verify: bool) -> None:
             "node",
             "node_modules/vitest/vitest.mjs",
             "run",
+            "--maxWorkers=4",
             "--coverage.reportOnFailure",
             "--environment=jsdom",
             "--coverage",

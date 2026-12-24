@@ -5,7 +5,7 @@ export const logTime = '2026-02-09T09:00:00Z'
 export const profile = {
   principal: 'Alice',
   csrf: 's77',
-  rights: ['admin', 'logs'],
+  rights: ['task_execute', 'one_off_task_execute', 'audit', 'task_group_config_edit', 'task_group_config_approval'],
   expires_at: Date.now() / 1000 + 3200,
   must_change: false,
 }
@@ -61,6 +61,7 @@ export const receipt = {
 }
 export function makeNetwork() {
   const data: Record<string, unknown> = {
+    'one-off-folders': { '': 'Task Group Root' },
     session: profile,
     'session/login': profile,
     'session/activity': profile,

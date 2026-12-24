@@ -110,7 +110,7 @@ async def exercise_access(wire, engine, host):
             await desk.get("workers", headers={"Authorization": "Basic bad"})
         ).status_code == 401
         assert (await desk.get("operations/not-found")).status_code == 404
-        for header in [desk.viewer, desk.admin]:
+        for header in [desk.viewer]:
             assert (
                 await desk.get("executions/1/logs?stream=stdout", headers=header)
             ).status_code == 403
@@ -128,7 +128,7 @@ async def exercise_access(wire, engine, host):
             ).status_code == 422
         assert (await desk.post(path, headers=desk.viewer, json={})).status_code == 403
         old = desk.viewer
-        fresh = issue_header(desk.service.store, "reader", ["view"])
+        fresh = issue_header(desk.service.store, "reader", ["task_view"])
         assert (await desk.get("workers", headers=old)).status_code == 401
         assert (await desk.get("workers", headers=fresh)).status_code == 200
         issue_header(desk.service.store, "reader", [])

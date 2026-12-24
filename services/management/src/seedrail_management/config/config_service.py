@@ -9,6 +9,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import collect_fields
 
 from ..identity.access_store import AccessStore, DeskIdentity
+from ..identity.folder_access import EDIT, VIEW, folder_path, template_path
 from ..identity.web_sessions import WebSessions
 from ..reviews.folder_policy import list_impact, resolve_policy
 from ..reviews.review_actions import apply_review
@@ -18,6 +19,7 @@ from ..reviews.review_inputs import REVIEW_ACTIONS, ReviewInput
 from .config_models import ConfigRequest
 from .config_rules import check_content, check_name, check_source
 from .folder_store import FOLDER_ACTIONS
+from .library_access import check_target, filter_catalog
 from .preview_runner import run_preview
 from .template_store import TemplateStore
 
@@ -63,12 +65,9 @@ class ConfigService:
         try:
             user = self.sessions.check_request(request)
             actor = user.principal
-            if action == "import":
-                user.require_access("admin")
-            elif action in EDIT_ACTIONS:
-                user.require_access("config_edit")
-            else:
-                user.require_access("config_view")
+            user.require_access(VIEW)
+            if action in (*EDIT_ACTIONS, "import") and action not in ("move_file", "update_folder"):
+                user.require_access(EDIT)
             body = await request.body()
             if len(body) > 2 * 1024 * 1024:
                 raise ProtocolError("configuration_too_large", 413)
@@ -109,12 +108,16 @@ class ConfigService:
             with db:
                 db.execute("BEGIN")
                 if action == "review":
-                    return describe_review(db, item.pr)
+                    data = describe_review(db, item.pr)
+                    user.require_access(VIEW, folder_path(db, data["folder_id"]))
+                    return data
+                user.require_access(VIEW, folder_path(db, item.folder_id))
                 return dict(
                     resolve_policy(db, item.folder_id), impact=list_impact(db, item.folder_id)
                 )
         if action == "simulate_review":
             check_round(db, item)
+            user.require_access(VIEW, template_path(db, item.template))
             return await self.checks.run_trial(
                 user.principal, item.pr, item.revision, item.model_dump(mode="json")["samples"]
             )
@@ -149,9 +152,9 @@ class ConfigService:
         owner = user.principal
         library = self.library
         if action == "status":
-            return library.list_versions()
+            return filter_catalog(library.db, user, library.list_versions())
         if action == "receipt":
-            receipt = library.read_receipt(owner, item.request_id or "")
+            receipt = library.read_receipt(owner, item.request_id or "", user=user)
             if not receipt:
                 raise ProtocolError("unknown_config_request", 404)
             return receipt
@@ -167,7 +170,8 @@ class ConfigService:
                 item.model_dump(exclude_unset=True) | {"template": check_name(header["template"])}
             )
         if action in EDIT_ACTIONS or action == "import":
-            return library.apply_change(owner, action, item)
+            return library.apply_change(owner, action, item, user)
+        check_target(library.db, user, action, item)
         row = library.read_version(item)
         source = check_source(row["source"])
         if action == "read":
@@ -182,6 +186,7 @@ class ConfigService:
             parameters=item.parameters,
         )
         self.verify_user(request, user)
+        check_target(library.db, user, action, item)
         library.read_version(item.model_copy(update={"stamp": row["stamp"]}))
         with library.db:
             library.store.write_event(

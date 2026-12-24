@@ -139,6 +139,12 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
   for (const [index, token] of value.entries()) {
+    if (
+      field === 'task_instance_id_template' &&
+      /\bas_of_date\b/.test(token.text) &&
+      (token.scope === 'identifier' || /^(?:f|fr|rf)["']/i.test(token.text))
+    )
+      report(token, 'Keep the task ID stable. Use as_of_date in scheduling fields only.')
     if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section)
     const [parent, member] = token.text.split('.')
     if (!scoped && value[index - 1]?.text !== '.') checkScope(section, parent, token, report)

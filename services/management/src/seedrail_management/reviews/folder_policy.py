@@ -118,7 +118,7 @@ def guard_move(
         destination = item.parent_id
     if row and destination is not None and row[0] != destination:
         principal = read_principal(db, owner)
-        if not principal or not principal.allows_access("config_policy"):
+        if not principal or not principal.allows_access("task_group_config_approval"):
             raise ProtocolError("permission_denied", 403)
         return capture_scope(db, action, item)
     return None

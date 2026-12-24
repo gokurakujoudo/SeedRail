@@ -64,6 +64,7 @@ export type ReviewEvent = {
   }
 }
 export type ReviewRound = {
+  activate?: number
   revision: number
   official: number
   source: string

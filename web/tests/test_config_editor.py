@@ -47,12 +47,15 @@ def test_research_portfolios(tmp_path):
                     principal=name,
                     rights=[
                         {
-                            "reader": "config_view",
-                            "archivist": "admin",
-                            "auditor": "config_approve",
-                        }.get(name, "config_edit"),
-                        *(["config_policy"] if name in ("research", "editor") else []),
-                        *(["config_approve", "config_merge"] if name == "editor" else []),
+                            "reader": "task_group_config_view",
+                            "archivist": "task_group_config_edit",
+                            "auditor": "task_group_config_approval",
+                        }.get(name, "task_group_config_edit"),
+                        *(
+                            ["task_group_config_approval"]
+                            if name in ("research", "editor", "archivist")
+                            else []
+                        ),
                     ],
                 )
             )

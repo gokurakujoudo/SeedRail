@@ -81,7 +81,11 @@ export function FolderTools({
               目标文件夹
               <select value={target} onChange={(e) => setTarget(e.target.value)}>
                 {choices.map((item) => (
-                  <option key={item.id} value={item.id} disabled={item.id === destination}>
+                  <option
+                    key={item.id}
+                    value={item.id}
+                    disabled={item.id === destination || !d.permits(item.id, 'approval')}
+                  >
                     {item.label}
                   </option>
                 ))}
@@ -94,7 +98,7 @@ export function FolderTools({
             <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
         )}
-        <small>跨目录移动可能改变审批策略。任务组标识、版本和运行行为保持不变。</small>
+        <small>移动将改变授权范围和审批策略，历史实例保留原目录。</small>
         {title.startsWith('移动') &&
           d.catalog.files
             .filter((file) =>
@@ -117,7 +121,7 @@ export function FolderTools({
             className="primary"
             disabled={
               d.busy ||
-              (target === destination && title.startsWith('移动')) ||
+              ((target === destination || !d.permits(target, 'approval')) && title.startsWith('移动')) ||
               (title === '重命名文件夹' && name === initial)
             }
           >

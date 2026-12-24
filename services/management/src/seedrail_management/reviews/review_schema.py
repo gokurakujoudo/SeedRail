@@ -34,7 +34,7 @@ def install_reviews(db: sqlite3.Connection) -> None:
       revision INTEGER DEFAULT 0, state TEXT DEFAULT 'open', merged TEXT, created TEXT);
     CREATE UNIQUE INDEX IF NOT EXISTS open_branch ON config_reviews(version) WHERE state='open';
     CREATE TABLE IF NOT EXISTS review_rounds(
-      pr INTEGER,revision INTEGER, base TEXT,stamp TEXT,source TEXT,samples TEXT,cause TEXT,created TEXT,
+      pr INTEGER,revision INTEGER, base TEXT,stamp TEXT,source TEXT,samples TEXT,cause TEXT,created TEXT,activate INTEGER NOT NULL,
       PRIMARY KEY(pr,revision));
     CREATE TABLE IF NOT EXISTS review_checks(
       attempt INTEGER PRIMARY KEY,pr INTEGER,revision INTEGER,started TEXT,finished TEXT,checker TEXT,
@@ -47,7 +47,7 @@ def install_reviews(db: sqlite3.Connection) -> None:
     CREATE TABLE IF NOT EXISTS review_trials(
       trial TEXT PRIMARY KEY,pr INTEGER,revision INTEGER,actor TEXT,created TEXT,result TEXT,shared INTEGER DEFAULT 0);
     CREATE VIEW IF NOT EXISTS review_overview AS
-      SELECT p.*, g.folder_id,g.head,r.base,r.stamp, b.official,
+      SELECT p.*,r.activate, g.folder_id,g.head,r.base,r.stamp, b.official,
         d.stamp AS draft_stamp, (p.state='open' AND d.stamp IS NOT r.stamp) AS pending_update,
         (SELECT status FROM review_checks c WHERE c.pr=p.pr AND c.revision=p.revision
           ORDER BY attempt DESC LIMIT 1) AS checks
