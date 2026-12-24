@@ -13,14 +13,22 @@ import {
   showTime,
 } from '../desk_client'
 import { TaskDetail } from '../task_detail'
-import { getQuery, getId, GridCell, orderRows, showStart } from './grid_order'
+import { DateRange } from '../date_range'
+import { getQuery, getId, GridCell, showStart } from './grid_order'
+import { buildAxes, type GridForecast } from './grid_forecast'
 import './grid_styles.css'
 
 import { GridLegend, collectLinks } from './grid_links'
 import { GridSquares } from './grid_squares'
 import { GridInspector } from './grid_inspector'
-import { placeCells, width, height, left, top, square } from './grid_geometry'
-type GridResult = ViewPage<GridCell> & { truncated: boolean }
+import { width, height, left, top, square } from './grid_geometry'
+type GridResult = ViewPage<GridCell> & {
+  truncated: boolean
+  forecasts?: GridForecast[]
+  forecasts_truncated?: boolean
+  range_start?: string
+  range_end?: string
+}
 export function TaskGrid({ route: r }: { route: RouteState }) {
   const client = useQueryClient()
   const session = useContext(SessionContext)
@@ -30,15 +38,15 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
   const [base, setBase] = useState(r.sort)
   const pane = useRef<HTMLDivElement>(null)
   const cells = useMemo(() => (error ? [] : (data?.items ?? [])), [data, error])
-  const days = useMemo(() => [...new Set(cells.map((t) => t.key.as_of_date))].sort(), [cells])
-  const ref = r.sort || base || days.at(-1) || ''
+  const edge = 8
+  const sort = r.sort || (dynamic && r.center) || base
+  const { days, rows, ref, groups, coords, planned } = useMemo(
+    () => buildAxes(cells, error ? [] : data?.forecasts, sort, edge),
+    [cells, data, error, sort],
+  )
   useEffect(() => {
     if (!base && ref) setBase(ref)
   }, [ref, base])
-  const rows = useMemo(() => orderRows(cells, ref), [cells, ref])
-  const groups = useMemo(() => [...new Set(cells.map((t) => t.group).filter(Boolean))], [cells])
-  const edge = 8
-  const coords = useMemo(() => placeCells(cells, days, rows, edge), [cells, days, rows, edge])
   const family = dynamic ? r.family : ''
   const anchor = dynamic ? r.target : ''
   const focus = getId({ task_instance_id: r.focus, as_of_date: r.dayKey })
@@ -87,7 +95,8 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
             changeView({
               page: 'tasks',
               group: r.group || '',
-              day: r.day || '',
+              start: r.listStart || '',
+              end: r.listEnd || '',
               state: r.state || '',
               offset: r.offset || '0',
             })
@@ -107,19 +116,14 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
             changeView({
               ...back,
               sort: '',
+              center: '',
+              centerId: '',
               expand: '',
               ...(Object.fromEntries(new FormData(e.currentTarget)) as RouteState),
             })
           }}
         >
-          <label>
-            起始日
-            <input type="date" name="start" defaultValue={r.start} />
-          </label>
-          <label>
-            截至
-            <input type="date" name="end" defaultValue={r.end} />
-          </label>
+          <DateRange start={r.start || data?.range_start || ''} end={r.end || data?.range_end || ''} />
           <label>
             上限
             <input name="limit" type="number" min="1" max="2000" defaultValue={r.limit || '600'} />
@@ -171,11 +175,17 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
           {visible.length}/{cells.length} 实例 · {showTime(data?.observed_at || '')}
         </small>
         {data?.truncated && <strong role="alert">部分结果 · 请提高上限或缩小日期范围</strong>}
+        {planned.size > 0 && (
+          <span>
+            <i className="forecastSample" />待 Seed
+          </span>
+        )}
+        {data?.forecasts_truncated && <strong role="alert">仅显示部分预计任务</strong>}
       </GridLegend>
       <div className="matrixSplit">
         <div className="matrixPane" ref={pane}>
-          {!cells.length && <p>{data ? '该范围内没有可见实例' : '正在读取实例…'}</p>}
-          {!!cells.length && (
+          {!rows.length && <p>{data ? '该范围内没有可见实例' : '正在读取实例…'}</p>}
+          {!!rows.length && (
             <div
               className="matrixCanvas"
               style={
@@ -229,10 +239,10 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
                         ? t.key.task_instance_id.slice(t.group.length + 1)
                         : t.key.task_instance_id}
                     </b>
-                    {!t.masked && (
+                    {(!('masked' in t) || !t.masked) && (
                       <small>
                         {dynamic && t.group && t.group + ' · '}
-                        {showStart(t)}
+                        {'seeder' in t ? '未登记' : showStart(t)}
                       </small>
                     )}
                   </div>
@@ -240,6 +250,9 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
               </div>
               <GridSquares
                 positions={coords}
+                forecasts={planned}
+                status={r.status}
+                family={family}
                 anchor={anchor}
                 shown={shown}
                 focus={focus}

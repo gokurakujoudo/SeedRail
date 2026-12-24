@@ -13,6 +13,7 @@ from seedrail_contracts.rpc_messages import (
 )
 from seedrail_contracts.rpc_transport import ProtocolError, make_server, send_message, verify_peer
 from seedrail_contracts.seed_batches import parse_batch
+from seedrail_contracts.task_definitions import TERMINAL_STATES
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 from .dispatch_driver import DispatchDriver
@@ -193,6 +194,8 @@ class SchedulerService:
         except httpx.HTTPStatusError as error:
             code = error.response.json()["code"]
             if code == "unknown_execution":
+                if item.state in TERMINAL_STATES:
+                    raise ProtocolError("worker_record_missing", 404) from error
                 raise ProtocolError("awaiting_worker_record", 409) from error
             raise ProtocolError(code, error.response.status_code) from error
         except httpx.HTTPError as error:

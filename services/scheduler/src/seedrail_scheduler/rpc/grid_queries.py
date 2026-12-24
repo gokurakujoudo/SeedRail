@@ -11,6 +11,7 @@ from seedrail_scheduler.domain.execution_records import DependencyEvidence, Task
 
 from .grid_scope import GridScope, parse_expansions
 from .grid_status import read_cell_status
+from .grid_window import center_window, find_handoffs
 from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
 
@@ -136,6 +137,8 @@ class GridQueries(RuntimeViews):
         end: date | None = None,
         expand: str = "[]",
         limit: int = 600,
+        center: date | None = None,
+        center_id: str = "",
     ) -> dict[str, object]:
         """Trace current dependencies and recorded dispatches in one observation.
 
@@ -146,6 +149,8 @@ class GridQueries(RuntimeViews):
         :param end: Last anchor business day.
         :param expand: Ordered JSON array of directional clicks for a dependency view.
         :param limit: Budget for visible cells.
+        :param center: Optional business date chosen from a task instance.
+        :param center_id: Task whose frozen calendar supplies the default limits.
         :returns: Each cell's visible parents, the current and recorded subsets,
             and up to 50 authorized input facts from the same revision.
         :raises ProtocolError: The selection is ambiguous or outside the supported limits.
@@ -153,12 +158,15 @@ class GridQueries(RuntimeViews):
         steps = parse_expansions(expand)
         if (
             bool(group) == bool(anchor)
+            or bool(center) != bool(center_id)
             or not 1 <= limit <= 2000
             or (group and steps)
             or (start and end and start > end)
         ):
             raise ProtocolError("invalid_range", 422)
         reader = RuntimeAccess(self, access)
+        if center and not start and not end:
+            start, end = center_window(reader, center, center_id, group, anchor)
         tasks = self.engine.tasks
         seeds = sorted(
             (
@@ -187,4 +195,13 @@ class GridQueries(RuntimeViews):
                         scope.prior_children[fact.key].add(key)
             scope.trace_links(steps)
         cells = [self.read_cell(scope, key, bool(anchor)) for key in sorted(scope.chosen)]
-        return self.stamp_view(items=cells, truncated=scope.truncated, total=len(cells))
+        return self.stamp_view(
+            items=cells,
+            truncated=scope.truncated,
+            total=len(cells),
+            range_start=start,
+            range_end=end,
+            handoffs=find_handoffs(scope, group, anchor, start, end)
+            if end and not scope.truncated
+            else [],
+        )

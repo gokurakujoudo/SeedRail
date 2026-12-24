@@ -25,6 +25,7 @@ from ..identity.account_admin import mount_accounts
 from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
+from .grid_forecast import enrich_grid
 
 
 async def secure_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -229,6 +230,7 @@ class ManagementService(BrowserRequests):
             {
                 r: sorted(user.allowed_folders(r))
                 for r in (
+                    "task_group_config_view",
                     "task_view",
                     "task_execute",
                     "read_temporary",
@@ -272,4 +274,6 @@ class ManagementService(BrowserRequests):
         if "eid" in request.path_params:
             path = path.replace("{eid:int}", str(request.path_params["eid"]))
         result = await self.call_scheduler(path + "?" + urlencode(params))
+        if path == "grid":
+            await enrich_grid(self.db, user, result, int(params.get("limit", "600")))
         return result

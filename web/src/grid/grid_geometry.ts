@@ -9,10 +9,11 @@ type CellPosition = { x: number; y: number; t: GridCell }
 type GridPoint = [number, number]
 type CellLink = { a: string; b: string }
 
-export function placeCells(cells: GridCell[], days: string[], rows: GridCell[], edge = 0) {
+type KeyedTask = Pick<GridCell, 'key'>
+export function placeItems<T extends KeyedTask>(cells: T[], days: string[], rows: KeyedTask[], edge = 0) {
   const columns = new Map(days.map((day, i) => [day, i]))
   const lines = new Map(rows.map((row, i) => [row.key.task_instance_id, i]))
-  return new Map<string, CellPosition>(
+  return new Map<string, { x: number; y: number; t: T }>(
     cells.map((t) => [
       getId(t.key),
       {
@@ -23,6 +24,7 @@ export function placeCells(cells: GridCell[], days: string[], rows: GridCell[], 
     ]),
   )
 }
+export const placeCells = placeItems<GridCell>
 
 function roundCorners(points: GridPoint[]) {
   let path = `M${points[0].join(' ')}`

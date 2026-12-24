@@ -1,6 +1,15 @@
 import React, { useContext, useState } from 'react'
 import { CalendarPlus, Play, Sprout } from 'lucide-react'
-import { canAccess, SessionContext, sendRequest, showTime, useSnapshot, openTask } from '../desk_client'
+import {
+  canAccess,
+  SessionContext,
+  sendRequest,
+  showTime,
+  useSnapshot,
+  openTask,
+  readRoute,
+  type ExecutionFact,
+} from '../desk_client'
 import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries, type SeederInstance } from './seed_form'
 import { TemplateSource } from './template_source'
 import './seed_styles.css'
@@ -36,17 +45,37 @@ function showValues(parameters: Record<string, unknown>) {
 
 export function SeedWorkspace() {
   const session = useContext(SessionContext)
+  const [target] = useState(readRoute)
   const { data, error, refetch } = useSnapshot<{ templates: SeedTemplate[]; groups: SeedSeries[]; source: string }>(
     'seeders',
   )
   const [choice, choose] = useState(''),
-    [mode, setMode] = useState('info'),
+    [mode, setMode] = useState(
+      /^[1-9]\d*$/.test(target.execution) && target.source && target.template ? 'linked' : 'info',
+    ),
     [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
   const groups = data?.groups ?? [],
     templates = data?.templates ?? []
-  const selected = groups.find((g) => g.series === choice) ?? groups[0]
+  const linked = mode === 'linked'
+  const record = useSnapshot<ExecutionFact>('executions/' + target.execution, target.source, 0, linked)
+  const definition = !record.error && linked ? record.data?.definition : undefined
+  const match = definition?.template === target.template && definition?.group === target.group ? definition : undefined
+  const selected = linked
+    ? match &&
+      groups.find(
+        (g) =>
+          g.template === match.template &&
+          g.history.some((run) => run.group === match.group) &&
+          Object.keys(g.parameters).length === Object.keys(match.parameters).length &&
+          Object.entries(g.parameters).every(([key, value]) => match.parameters[key] === value),
+      )
+    : (groups.find((g) => g.series === choice) ?? groups[0])
   const canRun = templates.some((t) => t.can_run)
+  const prefill =
+    linked && !selected && match && templates.some((t) => t.template === match.template && t.can_run)
+      ? match
+      : undefined
   const source = templates.find((t) => t.template === selected?.template)
   const show = (page: string) => {
     setMode(page)
@@ -98,7 +127,7 @@ export function SeedWorkspace() {
         {groups.map((g) => (
           <button
             key={g.series}
-            aria-pressed={selected === g && mode === 'info'}
+            aria-pressed={selected === g && (mode === 'info' || linked)}
             className="seedChoice"
             onClick={() => {
               choose(g.series)
@@ -114,11 +143,13 @@ export function SeedWorkspace() {
       </aside>
       <article>
         {(notice || error) && <p role="status">{error?.message || notice}</p>}
-        {mode === 'new' || mode === 'rerun' ? (
+        {prefill && <p>该参数组合尚无编排记录。已载入实例参数，请选择业务日期。</p>}
+        {mode === 'new' || mode === 'rerun' || prefill ? (
           <SeedForm
             key={mode}
             templates={templates.filter((t) => t.can_run)}
             locked={mode === 'rerun' ? selected : undefined}
+            prefill={prefill}
             busy={busy}
             submit={(body) => perform('run', body)}
             close={() => show('info')}
@@ -146,6 +177,11 @@ export function SeedWorkspace() {
             <ValueGrid values={selected.parameters} />
             <SeedHistory canRead={!!source?.can_read} key={selected.series} group={selected} source={data!.source} />
           </>
+        ) : linked ? (
+          <p role="status">
+            {record.error?.message ??
+              (data && record.data ? '没有对应的可见编排，或当前账号无法创建编排。' : '正在查找编排…')}
+          </p>
         ) : (
           <div className="seedEmpty">
             <Sprout size={30} />

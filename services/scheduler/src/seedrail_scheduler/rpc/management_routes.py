@@ -10,6 +10,7 @@ from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.domain.execution_records import TaskControl
 
+from .instance_tree import group_instances
 from .runtime_access import RuntimeAccess
 from .seed_routes import SeedRoutes
 from .worker_sessions import WorkerSessions
@@ -91,6 +92,9 @@ class ManagementRoutes(SeedRoutes):
         state: TaskState | None = None,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
+        start: date | None = None,
+        end: date | None = None,
+        tree: bool = False,
     ) -> dict[str, object]:
         """Filter before slicing the stable business order.
 
@@ -98,19 +102,29 @@ class ManagementRoutes(SeedRoutes):
         :param as_of_date: Optional business day.
         :param group: Rendered group identity.
         :param state: Logical state.
-        :param offset: Number of matches to skip.
-        :param limit: Requested page size.
+        :param offset: Matching instances, or groups in tree mode, to skip.
+        :param limit: Maximum instances, or groups in tree mode, to return.
+        :param start: First included business date.
+        :param end: Last included business date.
+        :param tree: Request compact rows with group-level pagination.
         :returns: A bounded page and total matching rows.
+        :raises ProtocolError: The end date precedes the start date.
         """
+        if start and end and end < start:
+            raise ProtocolError("invalid_range", 422)
         reader = RuntimeAccess(self, access)
         rows = [
             v
             for k, v in sorted(self.engine.tasks.items())
             if (not as_of_date or k.as_of_date == as_of_date)
+            and (not start or k.as_of_date >= start)
+            and (not end or k.as_of_date <= end)
             and (not group or v.source and group == v.source.task_group_id)
             and (not state or v.state == state)
             and reader.permits_task(v)
         ]
+        if tree:
+            return group_instances(reader, rows, offset, limit)
         return self.stamp_view(
             total=len(rows), items=[reader.read_task(t) for t in rows[offset : offset + limit]]
         )

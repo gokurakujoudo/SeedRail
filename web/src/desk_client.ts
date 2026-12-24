@@ -164,6 +164,7 @@ export const meanings: RouteState = {
   not_dispatched: '尚未派发',
   stream_unavailable: '日志文件不存在',
   awaiting_worker_record: '正在等待 Worker 建档',
+  worker_record_missing: '执行已结束，Worker 没有对应的日志记录',
   log_offset_beyond_end: '日志已截断，请从头重读',
   scheduler_unreachable: '无法连接 Scheduler',
   offline: '离线',

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,12 +27,14 @@ async def simulate_group(
     parameters: dict[str, Any] | None = None,
     header_only: bool = False,
     expressions: dict[str, str] | None = None,
+    forecast_end: str = "",
 ) -> dict[str, Any]:
     """Inspect a single file and optionally simulate a business day without publication.
 
     :param template: Expected group ID. Only an import may discover it from the file.
     :param source: Exact version or private draft text.
     :param day: ISO business date, empty to inspect parameters only.
+    :param forecast_end: Optional inclusive cutoff for read-only Grid projections.
     :param parameters: Non-sensitive scalar bindings for the selected day.
     :param expressions: LCL overrides evaluated with the requested business date.
     :param header_only: Read the literal group ID and switch without evaluating tasks.
@@ -82,14 +85,15 @@ async def simulate_group(
         for key, declaration in group.parameters.items():
             if declaration.type == "float" and type(inputs.get(key)) is int:
                 inputs[key] = float(inputs[key])
-        batch = await preview_seed(
-            SeedRequest(
-                template=path,
-                as_of_date=date.fromisoformat(day),
-                parameters=inputs,
-                resolver=resolver,
-            )
+        request = SeedRequest(
+            template=path,
+            as_of_date=date.fromisoformat(day),
+            parameters=inputs,
+            resolver=resolver,
         )
+        if forecast_end:
+            return await forecast_dates(request, date.fromisoformat(forecast_end))
+        batch = await preview_seed(request)
         display = json.loads(
             encode_batch(batch).replace(
                 json.dumps(str(root), ensure_ascii=False)[1:-1], "<snapshot>"
@@ -113,6 +117,40 @@ async def simulate_group(
             tasks=display["tasks"],
         )
         return result
+
+
+MAX_FORECAST_TASKS = 2000
+
+
+async def forecast_dates(request: SeedRequest, end: date) -> dict[str, Any]:
+    """Evaluate future instance IDs and earliest handoffs without issuing a command.
+
+    :param request: Frozen publication, inputs and first target of a real Seeder.
+    :param end: Inclusive date bound for this interval.
+    :returns: Ordered projected days and a flag if the display budget was reached.
+    :raises ValueError: The template or a future expression cannot be evaluated.
+    """
+    days: list[dict[str, Any]] = []
+    count = 0
+    while request.as_of_date <= end:
+        batch = await preview_seed(request)
+        seeder = next(t for t in batch.tasks if t.task_id == "seeder")
+        count += len(batch.tasks)
+        if count > MAX_FORECAST_TASKS:
+            return dict(days=days, truncated=True)
+        days.append(
+            dict(
+                day=str(request.as_of_date),
+                group=batch.task_group_id,
+                names=[task.key.task_instance_id for task in batch.tasks],
+                seeder=seeder.key.task_instance_id,
+                not_before=str(seeder.not_before),
+                paused=seeder.initial_state == "Paused",
+                skipped=seeder.skip_when,
+            )
+        )
+        request = replace(request, as_of_date=date.fromisoformat(seeder.argv[-1]))
+    return dict(days=days, truncated=False)
 
 
 def serve_preview() -> None:

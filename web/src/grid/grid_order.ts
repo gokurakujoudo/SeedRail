@@ -111,5 +111,9 @@ export function getQuery(route: Record<string, string>) {
   if (route.grid === 'anchor' && route.expand) query.set('expand', route.expand)
   if (route.start) query.set('start', route.start)
   if (route.end) query.set('end', route.end)
+  if (!route.start && !route.end && route.center && route.centerId) {
+    query.set('center', route.center)
+    query.set('center_id', route.centerId)
+  }
   return query
 }

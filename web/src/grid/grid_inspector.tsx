@@ -5,13 +5,13 @@ import { getQuery, getId, GridCell } from './grid_order'
 import { TaskDag } from './task_dag'
 
 type InspectorProps = {
-  selected: GridCell
+  selected: Pick<GridCell, 'key'>
   source: string
-  expand: string
+  expand?: string
   onClose: () => void
 }
 
-function InstanceDag({ selected, source, expand, onClose }: InspectorProps) {
+export function InstanceDag({ selected, source, expand = '', onClose }: InspectorProps) {
   const { task_instance_id: target, as_of_date: day } = selected.key
   const query = getQuery({ grid: 'anchor', target, start: day, end: day, limit: '2000', expand })
   const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean }>('grid?' + query, source)

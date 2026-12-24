@@ -5,14 +5,18 @@ import { showExecution, showEvidence, showTime, TaskKey } from '../desk_client'
 import { placeCells, width, height, square, top } from './grid_geometry'
 import { getId, showStart, GridCell } from './grid_order'
 import { GridLines, GridLink } from './grid_links'
+import { ForecastTip, type ForecastPositions } from './grid_forecast'
 import './grid_squares.css'
 
 type Positions = ReturnType<typeof placeCells>
 type Direction = GridLink['direction']
-type Hover = { id: string; rect: DOMRect; edge: number }
+type Hover = { id: string; rect: DOMRect; edge: number; forecast: boolean }
 type SquareProps = {
   anchor: string
   positions: Positions
+  forecasts: ForecastPositions
+  family: string
+  status: string
   shown: Positions
   focus: string
   links: GridLink[]
@@ -22,19 +26,7 @@ type SquareProps = {
   onExpand?: (direction: Direction) => void
 }
 
-function GridTip({
-  rect,
-  edge,
-  cell,
-  related,
-  absent,
-}: {
-  rect: DOMRect
-  edge: number
-  cell: GridCell
-  related: GridLink[]
-  absent: boolean
-}) {
+function GridTip({ hover: { rect, edge }, children }: { hover: Hover; children: React.ReactNode }) {
   const right = rect.right + 24
   const w = Math.min(innerWidth - 20, 330)
   const x =
@@ -49,6 +41,15 @@ function GridTip({
       className="gridTip"
       style={{ left: x, top: y, width: w, maxHeight: innerHeight - y - 8 }}
     >
+      {children}
+    </div>,
+    document.body,
+  )
+}
+
+function InstanceTip({ cell, related, absent }: { cell: GridCell; related: GridLink[]; absent: boolean }) {
+  return (
+    <>
       <strong>{cell.key.task_instance_id}</strong>
       <div>
         <b>{cell.state}</b> · {cell.key.as_of_date}
@@ -99,14 +100,16 @@ function GridTip({
           ))}
         </>
       )}
-    </div>,
-    document.body,
+    </>
   )
 }
 
 export function GridSquares({
   anchor,
   positions,
+  forecasts,
+  family,
+  status,
   shown,
   focus,
   links,
@@ -127,18 +130,40 @@ export function GridSquares({
     }
   }, [hover])
   const current = shown.get(focus)
-  const hot = hover?.id || ''
+  const hot = hover?.forecast ? '' : hover?.id || ''
   const cell = shown.get(hot)?.t
+  const plans = useMemo(
+    () =>
+      new Map(
+        [...forecasts].filter(
+          ([, { t }]) => t.key.task_instance_id === anchor || (!status && (!family || t.group === family)),
+        ),
+      ),
+    [forecasts, anchor, family, status],
+  )
+  const forecast = hover?.forecast && plans.get(hover.id)?.t
+  function events(id: string, forecast: boolean) {
+    const reveal = (e: React.SyntheticEvent<HTMLElement>) =>
+      setHover({
+        id,
+        forecast,
+        rect: e.currentTarget.getBoundingClientRect(),
+        edge: e.currentTarget.closest('.matrixPane')!.getBoundingClientRect().right,
+      })
+    const hide = () => setHover(undefined)
+    return {
+      onMouseEnter: reveal,
+      onMouseLeave: hide,
+      onFocus: reveal,
+      onBlur: hide,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === 'Escape') hide()
+      },
+    }
+  }
   const nodes = useMemo(() => {
     const peers = new Map(links.map((l) => [getId(l.peer), l.direction]))
     return [...positions].map(([id, { x, y, t }]) => {
-      const reveal = (e: React.SyntheticEvent<HTMLButtonElement>) =>
-        setHover({
-          id,
-          rect: e.currentTarget.getBoundingClientRect(),
-          edge: e.currentTarget.closest('.matrixPane')!.getBoundingClientRect().right,
-        })
-      const hide = () => setHover(undefined)
       return (
         <button
           className="matrixCell"
@@ -152,15 +177,9 @@ export function GridSquares({
           disabled={!shown.has(id)}
           aria-disabled={t.masked || undefined}
           aria-label={[t.key.task_instance_id, t.key.as_of_date, t.state].join(' ')}
-          onMouseEnter={reveal}
-          onMouseLeave={hide}
-          onFocus={reveal}
-          onBlur={hide}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') hide()
-          }}
+          {...events(id, false)}
           onClick={() => {
-            hide()
+            setHover(undefined)
             if (!t.masked) onSelect(t.key)
           }}
           onDoubleClick={() => {
@@ -173,6 +192,20 @@ export function GridSquares({
   return (
     <>
       {nodes}
+      {[...plans].map(([id, { x, y, t }]) => (
+        <span
+          role="img"
+          tabIndex={0}
+          key={id}
+          className="matrixForecast"
+          data-blocked={t.blocked || undefined}
+          data-anchor={t.key.task_instance_id === anchor}
+          aria-label={[t.key.task_instance_id, t.key.as_of_date, t.blocked ? '未 Seed' : '待 Seed'].join(' ')}
+          aria-describedby={forecast && hover?.id === id ? 'grid-hover' : undefined}
+          style={{ left: x + (width - square) / 2, top: y + (height - square) / 2 }}
+          {...events(id, true)}
+        />
+      ))}
       <GridLines coords={shown} focus={focus} links={links} hot={hot} width={fullWidth} height={fullHeight} />
       {onExpand &&
         current &&
@@ -198,14 +231,19 @@ export function GridSquares({
             </button>
           )
         })}
+      {hover && forecast && (
+        <GridTip hover={hover}>
+          <ForecastTip forecast={forecast} />
+        </GridTip>
+      )}
       {hover && cell && (
-        <GridTip
-          rect={hover.rect}
-          edge={hover.edge}
-          cell={cell}
-          related={links.filter((l) => getId(l.peer) === hot)}
-          absent={cell.parents.some((key) => !positions.has(getId(key)))}
-        />
+        <GridTip hover={hover}>
+          <InstanceTip
+            cell={cell}
+            related={links.filter((l) => getId(l.peer) === hot)}
+            absent={cell.parents.some((key) => !positions.has(getId(key)))}
+          />
+        </GridTip>
       )}
     </>
   )

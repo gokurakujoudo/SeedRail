@@ -93,6 +93,13 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+it('opens a configuration directly from the monitoring tree', async () => {
+  history.replaceState({}, '', '/#page=config&template=pricing')
+  net.data['config/read'] = main
+  render(<SessionGate />)
+  await screen.findByText('只读模式')
+  expect(screen.getByRole('heading', { name: 'pricing.lclcfg' })).toBeTruthy()
+})
 
 it('reports a missing offline loader and retries loading Monaco on remount', async () => {
   const mockEditor = window.monaco

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 export async function verifySeeding(page) {
   await page.setViewportSize({ width: 1360, height: 900 })
-  const click = (name) => page.getByRole('button', { name }).click()
+  const click = (name) => page.getByRole('button', { name, exact: true }).click()
   await page.getByRole('link', { name: '配置', exact: true }).click()
   await click('打开 pricing.lclcfg')
 

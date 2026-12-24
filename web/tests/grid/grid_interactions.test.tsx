@@ -139,5 +139,5 @@ it('retains the core valuation while filtering for the Friday feed', async () =>
   await screen.findByText('任务列表')
   expect(document.querySelectorAll('.matrixCanvas path[data-direction=downstream]')).toHaveLength(1)
   await press('任务列表')
-  await screen.findByText('清空筛选')
+  await screen.findByRole('button', { name: '清空筛选' })
 })

@@ -24,6 +24,8 @@ def test_count_settlement_days(tmp_path):
         request = make_request(tmp_path, source, day, portfolio="UK")
         batch = asyncio.run(preview_seed(request))
         assert (str(target), 1, False) in batch.business_offsets
+        assert (str(day - timedelta(days=7)), -5, False) in batch.business_offsets
+        assert (str(day + timedelta(days=7)), 5, False) in batch.business_offsets
         if day == FRIDAY:
             assert ("2026-12-19", 0, True) in batch.business_offsets
     invalid = source.replace("{task_group_id}.{task_id}", "{task_group_id}.{as_of_date}")

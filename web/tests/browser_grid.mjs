@@ -219,6 +219,23 @@ try {
   assert.match(await page.locator('.runs button').first().innerText(), /#2 · v0.*Success/)
   assert.match(await page.locator('.runs button').last().innerText(), /#1 · v0.*Failure/)
   assert.equal(await page.locator('.runs [aria-pressed="true"]').filter({ hasText: 'Failure' }).count(), 1)
+  for (const view of ['任务组 Grid', '依赖 Grid']) {
+    await button(view).click()
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.dateRange input[name=start]')?.value === '2026-12-07' &&
+        document.querySelector('.dateRange input[name=end]')?.value === '2026-12-21',
+    )
+    await button('选择日期段').click()
+    await button('2026-12-11').click()
+    await button('2026-12-14').click()
+    await button('应用范围').click()
+    await page.waitForFunction(
+      () => location.hash.includes('start=2026-12-11') && location.hash.includes('end=2026-12-14'),
+    )
+    await button('fund_nav.UK.custody_positions 2026-12-14 Success').waitFor()
+    await button('查看实例详情').click()
+  }
 } finally {
   await browser.close()
 }

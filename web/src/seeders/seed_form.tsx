@@ -55,19 +55,21 @@ export function ValueGrid({ values }: { values: Record<string, unknown> }) {
 export function SeedForm({
   templates,
   locked,
+  prefill,
   busy,
   submit,
   close,
 }: {
   templates: SeedTemplate[]
   locked?: SeedSeries
+  prefill?: { template: string; parameters: Record<string, unknown> }
   busy: boolean
   submit: (body: Record<string, unknown>) => void
   close: () => void
 }) {
-  const [name, setName] = useState(locked?.template ?? ''),
+  const [name, setName] = useState(locked?.template ?? prefill?.template ?? ''),
     [include, toggle] = useState(!locked),
-    [row, change] = useState(copySample()),
+    [row, change] = useState(copySample({ parameters: prefill?.parameters })),
     [warning, warn] = useState('')
   const current = templates.find((t) => t.template === name)
   const { data, error } = useSnapshot<SeedSchema>(

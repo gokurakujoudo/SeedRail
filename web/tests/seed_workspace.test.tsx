@@ -38,7 +38,7 @@ const market = {
     },
   ],
 }
-function openDesk(rights = profile.rights, groups = [market]) {
+function openDesk(rights = profile.rights, groups = [market], link = '') {
   const net = makeNetwork()
   net.data.session = { ...profile, rights }
   net.data.seeders = {
@@ -56,7 +56,7 @@ function openDesk(rights = profile.rights, groups = [market]) {
       source: { display_title: '行情源', type: 'str', default: 'exchange' },
     },
   }
-  history.replaceState({}, '', '/#page=seeders')
+  history.replaceState({}, '', '/#page=seeders' + link)
   render(<SessionGate />)
   return net
 }
@@ -67,6 +67,22 @@ afterEach(() => {
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const fill = async (name: string | RegExp, value: string) =>
   fireEvent.change(await screen.findByLabelText(name), { target: { value } })
+it('chooses the parameter series behind a linked execution even when two feeds share a rendered group ID', async () => {
+  const alternate = { ...market, series: 'secondary', parameters: { ...market.parameters, size: 1 } }
+  const net = openDesk(
+    profile.rights,
+    [alternate, market],
+    '&execution=31&source=run-a&template=pricing&group=pricing.UK',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    definition: { template: 'pricing', group: 'pricing.UK', parameters: { size: 2, portfolio: 'UK' } },
+  }
+  await screen.findByText('Seed 历史 · 2')
+  const chosen = screen.getByRole('button', { name: /size=2/ })
+  expect(chosen.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: /size=1/ }).getAttribute('aria-pressed')).toBe('false')
+})
 it('shows live dates, effective inputs and automatic preservation to a read-only operator', async () => {
   openDesk(['audit'])
   await click(/portfolio=UK/)

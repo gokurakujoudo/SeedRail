@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { SessionContext, notifyTabs } from '../desk_client'
+import { SessionContext, notifyTabs, readRoute } from '../desk_client'
 import {
   ConfigCatalog,
   VersionRecord,
@@ -107,7 +107,16 @@ export function useConfigDesk() {
     openVersion(group, head ? await readVersion(head) : undefined)
   }
   useEffect(() => {
-    void runAction(refreshList)
+    const target = readRoute().template
+    void runAction(async () => {
+      const data = await refreshList()
+      if (!target) return
+      const file = data.files.find((f) => f.template === target)
+      if (!file) throw Error('找不到可访问的组模板 ' + target)
+      const { main, head } = splitVersions(data, file)
+      const version = main.find((row) => row.version === file.published) ?? head
+      openVersion(target, version ? await readVersion(version) : undefined)
+    })
     const refresh = () => void refreshList().catch((e) => setError(e.message))
     const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('seedrail')
     if (channel)

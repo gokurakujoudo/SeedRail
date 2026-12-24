@@ -146,6 +146,12 @@ async def calculate_offsets(
         if task.not_before
         for i in (-1, 0, 1)
     }
+    # Freeze the navigation window before a later template revision can change the calendar.
+    for move in (calendar.prev_bd, calendar.next_bd):
+        cursor = day
+        for _ in range(5):
+            cursor = await move(cursor)
+            targets.add(cursor)
     result: list[tuple[str, int, bool]] = []
     for target in sorted(targets):
         distance = (target - day).days

@@ -67,6 +67,14 @@ export function TaskDetail({
   back: RouteState
   stale: boolean
 }) {
+  const gridRange = {
+    listStart: (route.grid ? route.listStart : route.start) || '',
+    listEnd: (route.grid ? route.listEnd : route.end) || '',
+    start: '',
+    end: '',
+    center: task.as_of_date,
+    centerId: task.task_instance_id,
+  }
   const args = new URLSearchParams(task)
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
   const historyView = useSnapshot<ViewPage<ExecutionFact>>('executions?' + args, source)
@@ -125,6 +133,7 @@ export function TaskDetail({
                 onClick={() =>
                   changeView({
                     ...back,
+                    ...gridRange,
                     grid: 'group',
                     expand: '',
                     family: '',
@@ -144,6 +153,7 @@ export function TaskDetail({
               onClick={() =>
                 changeView({
                   ...back,
+                  ...gridRange,
                   grid: 'anchor',
                   expand: '',
                   family: '',
