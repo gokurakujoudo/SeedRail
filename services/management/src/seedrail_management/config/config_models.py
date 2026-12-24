@@ -40,6 +40,8 @@ class ConfigRequest(WireRecord):
     :param request_id: Idempotency key for mutations.
     :param folder_id: Selected folder or file destination. An empty string selects the root.
     :param parent_id: Destination parent when creating, moving or renaming a folder.
+    :param pr: Expected open review when deleting a draft.
+    :param revision: Confirmed review round to close with the draft.
     :param name: Display name for a shared folder.
     """
 
@@ -56,3 +58,5 @@ class ConfigRequest(WireRecord):
     folder_id: str | None = Field(default=None, max_length=32)
     parent_id: str | None = Field(default=None, max_length=32)
     name: str = Field(default="", max_length=100)
+    pr: int = 0
+    revision: int = 0

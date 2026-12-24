@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_messages import SchedulerSettings
 from seedrail_contracts.rpc_transport import ProtocolError, verify_peer
-from seedrail_contracts.seed_batches import SeedBatch
+from seedrail_contracts.seed_batches import SeedBatch, parse_batch
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.domain.execution_records import TaskControl
 
@@ -27,6 +27,7 @@ class ManagementRoutes(RuntimeViews):
         super().__init__(driver, sorted(settings.workers))
         self.token = settings.management_token
         self.router = APIRouter(prefix="/v1/management", dependencies=[Depends(self.check_peer)])
+        self.router.get("/seeders", response_model=None)(self.list_seeders)
         self.router.get("/identity", response_model=None)(self.read_identity)
         self.router.get("/workers", response_model=None)(self.read_workers)
         self.router.get("/instances", response_model=None)(self.list_instances)
@@ -35,6 +36,71 @@ class ManagementRoutes(RuntimeViews):
         self.router.get("/executions/{eid}", response_model=None)(self.get_execution)
         self.router.get("/receipts/{request_id}", response_model=None)(self.get_receipt)
         self.router.post("/commands", response_model=None)(self.submit_operation)
+        self.router.post("/seeds/{submission}", response_model=None)(self.register_seed)
+        self.router.get("/seeds/{submission}", response_model=None)(self.read_seed)
+
+    async def list_seeders(self) -> dict[str, object]:
+        """Return attempts by originating submission, never including credentials.
+
+        :returns: Historical phases and current continuation ownership.
+        """
+        reserved = self.engine.list_reserved_seeders()
+        return self.stamp_view(
+            reserved=[(key.task_instance_id, key.as_of_date) for key in sorted(reserved)],
+            items=[
+                dict(
+                    group=t.source.task_group_id,
+                    day=key.as_of_date,
+                    state=t.phase,
+                    version=t.task_instance_version,
+                    submission=t.source.submission_id,
+                    current=t is self.engine.tasks[key],
+                    busy=key in reserved,
+                    active=t.active_id,
+                    execution=t.attempts[-1],
+                    dispatched=self.engine.executions[t.attempts[-1]].dispatched_at is not None,
+                )
+                for key, versions in self.engine.versions.items()
+                for t in versions
+                if t.spec.task_id == "seeder" and t.source
+            ],
+        )
+
+    async def register_seed(
+        self, submission: str, request: Request, expected: int = -1, source: str = ""
+    ) -> dict[str, object]:
+        """Commit a resolved production batch once through the trusted desk.
+
+        :param submission: Stable identifier of one seed request.
+        :param request: Authenticated Management connection with a frozen batch.
+        :param expected: Confirmed same-date version, or -1 for a new date.
+        :param source: Runtime identity observed before confirmation.
+        :returns: Latest receipts and runtime identity.
+        :raises ValueError: The document or execution command is invalid.
+        :raises ProtocolError: The submission conflicts with a recorded request.
+        """
+        batch = parse_batch(await request.body())
+        if source and source != self.engine.source:
+            raise ProtocolError("runtime_changed")
+        for spec in batch.tasks:
+            if spec.task_id == "seeder":
+                old = self.engine.tasks.get(spec.key)
+                if (
+                    spec.key in self.engine.list_reserved_seeders()
+                    or (old.task_instance_version if old else -1) != expected
+                ):
+                    raise ProtocolError("seeder_changed")
+        rows = self.engine.submit_batch("desk." + submission, batch)
+        return self.stamp_view(items=rows)
+
+    async def read_seed(self, submission: str) -> dict[str, object]:
+        """Reconcile a pending handoff without repeating a write.
+
+        :param submission: Identifier previously supplied by Management.
+        :returns: Current outcome for each logical key.
+        :raises ProtocolError: The runtime has no matching submission.
+        """
+        return self.stamp_view(items=self.engine.read_receipts("desk." + submission))
 
     async def check_peer(self, request: Request) -> None:
         """Require a configured management-only credential.

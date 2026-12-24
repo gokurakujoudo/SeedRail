@@ -17,6 +17,7 @@ export function useConfigDesk() {
   const [catalog, setCatalog] = useState<ConfigCatalog>({ templates: [], versions: [], folders: [], files: [] })
   const pending = useRef(0)
   const [page, setPage] = useState<'files' | 'source' | 'history'>('files')
+  const [reviewPage, openReview] = useState<number | 'list' | 'policy' | 'new'>()
   const [current, setCurrent] = useState('')
   const folder = catalog.folders.find((f) => f.folder_id === current)
   const [template, setTemplate] = useState('')
@@ -155,8 +156,16 @@ export function useConfigDesk() {
         : (action === 'import' ? '已导入模板' : '已新建模板') + ' · main · v1 未激活',
     )
   }
+  const linkedReview = catalog.reviews?.find(
+    (r) => r.merged === opened?.version || (r.state === 'open' && r.version === opened?.version),
+  )
   async function deleteBranch() {
-    await callConfig('delete', { ...getReference(opened!), request_id: crypto.randomUUID() })
+    await callConfig('delete', {
+      ...getReference(opened!),
+      pr: linkedReview?.pr,
+      revision: linkedReview?.revision,
+      request_id: crypto.randomUUID(),
+    })
     notifyTabs('config')
     openVersion(template)
     await selectGroup(template, await refreshList())
@@ -185,6 +194,13 @@ export function useConfigDesk() {
   }
   return {
     catalog,
+    reviewPage,
+    openReview,
+    linkedReview,
+    refreshList,
+    callConfig,
+    session,
+    policy: canAccess(session, 'config_policy'),
     file,
     folder,
     page,

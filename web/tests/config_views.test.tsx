@@ -249,7 +249,15 @@ it('displays the active main once and guards the unsaved editor on navigation', 
 
 it('connects two main points and a live branch with one activation badge', async () => {
   const latest = { ...main, version: 'v2', official: 2 }
-  net.data['config/status'] = { ...status, files: [{ ...files[0], head: 'v2' }], versions: [latest, main, row] }
+  net.data['config/status'] = {
+    ...status,
+    files: [{ ...files[0], head: 'v2' }],
+    versions: [latest, main, row],
+    reviews: [
+      { pr: 7, merged: 'v2', state: 'merged' },
+      { pr: 8, version: 'a', state: 'open' },
+    ],
+  }
   net.data['config/read'] = latest
   render(<SessionGate />)
   await click('打开 pricing.lclcfg')
@@ -257,6 +265,9 @@ it('connects two main points and a live branch with one activation badge', async
   const graph = screen.getByRole('region', { name: '版本历史图' })
   expect([...graph.querySelectorAll('strong')].map((e) => e.textContent)).toEqual(['main · v1', 'main · v2', '香港'])
   expect(graph.querySelectorAll('.badge')).toHaveLength(1)
+  expect(graph.children).toHaveLength(3)
+  expect(screen.getByRole('button', { name: 'main · v2 · PR #7' }).parentElement).toBe(graph.children[1])
+  expect(screen.getByRole('button', { name: '香港 · PR #8' }).parentElement).toBe(graph.children[2])
   expect(screen.getByLabelText<HTMLSelectElement>('左侧版本').value).toBe('v2')
   expect(screen.getByLabelText<HTMLSelectElement>('右侧版本').value).toBe('a')
   net.data['config/read'] = main
@@ -278,7 +289,7 @@ it('renders disabled groups and sends typed inputs', async () => {
   change('模拟业务日', '2026-02-09')
   change('报告 · bool', 'false')
   await click('运行模拟')
-  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { quantity: 2, report: false, mode: 'A' })
+  expect(simulateGroup).toHaveBeenCalledWith('2026-02-09', { report: false })
   panel.rerender(
     <PreviewPanel busy={false} report={{ enabled: false, parameters: {} }} simulateGroup={simulateGroup} />,
   )

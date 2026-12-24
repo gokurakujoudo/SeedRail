@@ -1,0 +1,278 @@
+@import './comparison_styles.css';
+@import './scenario_styles.css';
+#root:has(.reviewDesk) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#root:has(.reviewDesk) .mast {
+  padding: 0 16px;
+  gap: 24px;
+}
+#root:has(.reviewDesk) .mast nav a {
+  min-height: 44px;
+  font-size: 13px;
+}
+#root:has(.reviewDesk) .brand {
+  width: 115px;
+}
+#root:has(.reviewDesk) .pageTitle {
+  display: none;
+}
+#root:has(.reviewDesk) .workspace {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+#root:has(.reviewDesk)
+  :is(.workspace, .configDesk, .reviewDesk, fieldset, .reviewFrame, .reviewContent, .scenarioBody) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  gap: 0;
+}
+#root .reviewDesk [hidden] {
+  display: none;
+}
+.reviewDesk {
+  font-size: 13px;
+  background: white;
+  line-height: 1.45;
+}
+.reviewDesk fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  overflow: auto;
+}
+.reviewDesk fieldset:has(.reviewFrame) {
+  overflow: hidden;
+}
+.reviewDesk :is(h2, h3) {
+  font-size: 14px;
+  margin: 0;
+}
+.reviewDesk .reviewHeader h2 {
+  font-size: 17px;
+  margin-right: auto;
+}
+.reviewDesk > .configLine,
+.prBar,
+.reviewPolicy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.reviewDesk > .configLine {
+  padding: 4px 14px;
+  background: #f4f7f6;
+  border-bottom: 1px solid var(--line);
+}
+.reviewDesk :is(button, input, select, textarea):not(.monaco-editor *) {
+  min-height: 29px;
+  font: inherit;
+  border-radius: 5px;
+  padding: 4px 9px;
+  margin: 0;
+  gap: 5px;
+  min-width: 0;
+}
+.reviewDesk button:not(.monaco-editor *) {
+  font-weight: 550;
+  justify-self: start;
+}
+.reviewDesk textarea {
+  font: inherit;
+  resize: vertical;
+  min-height: 68px;
+}
+.reviewDesk :is(input, select) {
+  max-width: 100%;
+}
+.prBar > select {
+  width: auto;
+}
+.reviewDesk label {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.reviewDesk small {
+  font-size: 12px;
+  color: #5c7069;
+  font-weight: 400;
+}
+.reviewDesk details {
+  padding: 4px 0;
+  border: none;
+}
+.reviewDesk summary {
+  width: fit-content;
+}
+.reviewDesk .errorText {
+  color: #a53b19;
+}
+.reviewDesk .passText {
+  color: #146546;
+}
+.reviewSection,
+.reviewSection form,
+.sampleRows,
+.decisionBar section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  align-content: start;
+}
+.reviewSection {
+  padding: 14px 18px;
+  border: none;
+  box-shadow: none;
+  overflow: auto;
+}
+.reviewSection .proposalRow {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  padding: 9px 14px;
+  gap: 12px;
+}
+.proposalRow small {
+  display: block;
+}
+.reviewPolicy {
+  background: #f4f7f6;
+  padding: 8px;
+  gap: 20px;
+}
+.reviewPolicy small {
+  display: block;
+}
+.reviewHeader {
+  padding: 8px 16px 2px;
+  max-height: 29%;
+  overflow: auto;
+  flex: none;
+}
+.metaBar {
+  color: #526860;
+  padding: 3px 0;
+}
+.metaBar span {
+  border-left: 1px solid #c2cec8;
+  padding-left: 10px;
+  white-space: pre-wrap;
+}
+.reviewTabs {
+  border-bottom: 1px solid #cbdad2;
+  padding: 0 12px;
+  gap: 3px;
+}
+.reviewDesk .reviewTabs > button {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  padding: 8px 12px;
+  color: #4d615b;
+}
+.reviewDesk .reviewTabs > button[aria-pressed='true'] {
+  color: var(--pine);
+  border-color: #098261;
+}
+.splitModes {
+  margin-left: auto;
+  gap: 4px;
+}
+.reviewDesk .splitModes button {
+  font-size: 12px;
+  min-height: 24px;
+  padding: 3px 10px;
+}
+.reviewDesk .codeSurface {
+  height: 100%;
+  min-height: 0;
+}
+.decisionDesk {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.reviewTimeline,
+.decisionBar {
+  padding: 14px 18px;
+  overflow: auto;
+  min-width: 0;
+}
+.reviewTimeline {
+  flex: 1;
+}
+.reviewTimeline article {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.reviewTimeline article .prBar {
+  justify-content: space-between;
+}
+.noteText {
+  white-space: pre-wrap;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.decisionBar {
+  width: min(45%, 490px);
+  border-left: 1px solid var(--line);
+  background: #f9fbfa;
+}
+.decisionBar section + section {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 15px;
+}
+@media (max-width: 740px) {
+  #root:has(.reviewDesk) .mast {
+    padding: 4px 10px 0;
+    gap: 0;
+  }
+  #root:has(.reviewDesk) .mast nav a {
+    min-height: 32px;
+  }
+  .reviewDesk .reviewTabs > button {
+    padding: 6px 5px;
+  }
+  .reviewDesk .reviewTabs svg {
+    display: none;
+  }
+  .reviewHeader {
+    padding: 6px 9px;
+  }
+  .reviewDesk > .configLine {
+    padding: 4px;
+    gap: 3px;
+  }
+  .reviewDesk .configLine h2 {
+    display: none;
+  }
+  .decisionDesk {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .decisionBar,
+  .reviewTimeline {
+    width: 100%;
+    flex: none;
+    overflow: visible;
+  }
+  .reviewDesk .proposalRow {
+    grid-template-columns: 1fr;
+  }
+  .splitModes {
+    max-width: 100%;
+  }
+}

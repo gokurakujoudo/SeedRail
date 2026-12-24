@@ -10,6 +10,11 @@ from seedrail_contracts.seed_batches import collect_fields
 
 from ..identity.access_store import AccessStore, DeskIdentity
 from ..identity.web_sessions import WebSessions
+from ..reviews.folder_policy import list_impact, resolve_policy
+from ..reviews.review_actions import apply_review
+from ..reviews.review_checks import ReviewChecks
+from ..reviews.review_details import check_round, describe_review
+from ..reviews.review_inputs import REVIEW_ACTIONS, ReviewInput
 from .config_models import ConfigRequest
 from .config_rules import check_content, check_name, check_source
 from .folder_store import FOLDER_ACTIONS
@@ -32,7 +37,9 @@ class ConfigService:
         """
         self.library = TemplateStore(store)
         self.sessions = sessions
+        self.checks = ReviewChecks(store.db)
         for action in (
+            *REVIEW_ACTIONS,
             "status",
             "read",
             "check",
@@ -58,14 +65,22 @@ class ConfigService:
             actor = user.principal
             if action == "import":
                 user.require_access("admin")
-            elif action in EDIT_ACTIONS or action == "receipt":
+            elif action in EDIT_ACTIONS:
                 user.require_access("config_edit")
             else:
                 user.require_access("config_view")
             body = await request.body()
             if len(body) > 2 * 1024 * 1024:
                 raise ProtocolError("configuration_too_large", 413)
-            item = ConfigRequest.model_validate(json.loads(body, object_pairs_hook=collect_fields))
+            fields = json.loads(body, object_pairs_hook=collect_fields)
+            if action in REVIEW_ACTIONS:
+                change = ReviewInput.model_validate(fields)
+                check_content(change.model_dump_json())
+                self.verify_user(request, user)
+                response = await self.handle_review(user, action, change)
+                self.verify_user(request, user)
+                return response
+            item = ConfigRequest.model_validate(fields)
             check_content(item.model_dump_json())
             self.verify_user(request, user)
             return await self.dispatch_action(request, user, action, item)
@@ -77,6 +92,36 @@ class ConfigService:
                     error.code if isinstance(error, ProtocolError) else "invalid_input",
                 )
             raise
+
+    async def handle_review(
+        self, user: DeskIdentity, action: str, item: ReviewInput
+    ) -> dict[str, Any]:
+        """Route paired simulations and keep subprocesses outside write transactions.
+
+        :param user: Authenticated configuration reader.
+        :param action: Registered review operation.
+        :param item: Parsed review request.
+        :returns: Review detail, private simulations, policy or receipt.
+        :raises ProtocolError: Access denied, stale comparison or invalid operation.
+        """
+        db = self.library.db
+        if action in ("review", "folder_policy"):
+            with db:
+                db.execute("BEGIN")
+                if action == "review":
+                    return describe_review(db, item.pr)
+                return dict(
+                    resolve_policy(db, item.folder_id), impact=list_impact(db, item.folder_id)
+                )
+        if action == "simulate_review":
+            check_round(db, item)
+            return await self.checks.run_trial(
+                user.principal, item.pr, item.revision, item.model_dump(mode="json")["samples"]
+            )
+        result = apply_review(self.library, user, action, item)
+        if action in ("submit_review", "merge_review", "retry_checks"):
+            await self.checks.finish_checks()
+        return result
 
     def verify_user(self, request: Request, user: DeskIdentity) -> None:
         """Check for revocation after asynchronous waits.

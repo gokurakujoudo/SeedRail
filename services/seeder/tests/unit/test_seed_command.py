@@ -38,31 +38,15 @@ def test_export_next_market_day(tmp_path, capsys, monkeypatch):
     )
     assert len(preview["tasks"]) == 2 and not list(tmp_path.glob("*.json"))
     policies = {task["task_id"]: task["expected_exit_codes"] for task in preview["tasks"]}
-    assert policies == {"prices": None, "next_day_seeder": [0]}
+    assert policies == {"prices": None, "seeder": [0]}
     output = tmp_path / "prices.json"
     output.write_text("old data", encoding="utf8")
     assert run_command([*args, "-o", "output", str(output)]) == 0
     assert json.loads(output.read_text(encoding="utf8")) == preview
     friday = {task.task_id: task for task in read_batch(output).tasks}
-    command = friday["next_day_seeder"].argv
-    assert command[:10] == (
-        "seedrail-seeder",
-        "seed",
-        "--as-of",
-        "20261221",
-        "-o",
-        "template",
-        str(path),
-        "-o",
-        "output",
-        "prices-2026-12-21.json",
-    )
-    assert run_command(list(command[1:])) == 0
-    monday = read_batch(tmp_path / "prices-2026-12-21.json")
-    tasks = {task.task_id: task for task in monday.tasks}
-    assert tasks["next_day_seeder"].key.task_instance_id == "pricing.Hong Kong.next_day_seeder"
-    assert tasks["prices"].argv == ("import", "exchange", "Hong Kong", "2026-12-21")
-    assert not (tmp_path / "prices-2026-12-22.json").exists()
+    command = friday["seeder"].argv
+    assert command == ("seedrail-seeder", "advance", "--as-of", "20261221")
+    assert list(tmp_path.glob("*.json")) == [output]
 
 
 @pytest.mark.parametrize(

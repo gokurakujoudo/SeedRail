@@ -160,9 +160,9 @@ class TaskSpec:
     :param argv: Resolved command and arguments.
     :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
     :param task_id: Local name retained for tracing, independent of the logical key.
-    :param business_calendar: Calendar used to resolve the concrete dates.
     :param cwd: Optional working directory for the worker.
     :param env: Sorted environment overrides for the worker.
+    :param skip_when: Skip this version's first execution even if it would start paused.
     :param initial_state: Seed the first execution as Initialized or Paused.
     """
 
@@ -179,9 +179,9 @@ class TaskSpec:
     expected_exit_codes: list[int] | tuple[int, ...] | None = None
     initial_state: TaskState = TaskState.INITIALIZED
     task_id: str = field(default="", compare=False)
-    business_calendar: str = field(default="", compare=False)
     cwd: str | None = None
     env: tuple[tuple[str, str], ...] = ()
+    skip_when: bool = False
 
     def __post_init__(self) -> None:
         """Freeze mutable inputs and normalize both inclusive time bounds to UTC.
@@ -194,6 +194,10 @@ class TaskSpec:
             the retry policy is negative, the timeout is nonpositive or the
             exit policy or initial state is invalid.
         """
+        if type(self.skip_when) is not bool:
+            raise ValueError(
+                f"Set skip_when to True or False for {self.key}. Received {self.skip_when!r}."
+            )
         if self.initial_state not in (TaskState.INITIALIZED, TaskState.PAUSED):
             raise ValueError(
                 f"Cannot seed {self.key}. Choose Initialized or Paused for initial_state. "

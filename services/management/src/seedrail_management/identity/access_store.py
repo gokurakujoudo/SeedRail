@@ -37,7 +37,9 @@ class DeskIdentity(WireRecord):
         """
         return (
             right in self.rights
-            or (right == "config_view" and "config_edit" in self.rights)
+            or (
+                right == "config_view" and any(grant.startswith("config_") for grant in self.rights)
+            )
             or (right != "logs" and "admin" in self.rights)
         )
 

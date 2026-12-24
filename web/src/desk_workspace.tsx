@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
   FileCode2,
+  Sprout,
   ListChecks,
   Server,
   Plus,
@@ -24,6 +25,7 @@ import {
   ViewPage,
   WorkerRecord,
 } from './desk_client'
+import { SeedWorkspace } from './seeders/seed_workspace'
 import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
 import { TemporaryDesk } from './temporary_desk'
@@ -52,6 +54,12 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
     { name: 'tasks', title: '任务', icon: ListChecks, allow: 'view' },
     { name: 'workers', title: 'Worker', icon: Server, allow: 'view' },
     { name: 'config', title: '配置', icon: FileCode2, allow: 'config_view' },
+    {
+      name: 'seeders',
+      title: 'Seeder',
+      icon: Sprout,
+      allow: canAccess(session, 'seed') || canAccess(session, 'config_merge') ? '' : 'view',
+    },
     { name: 'requests', title: '我的请求', icon: ClipboardList, allow: '' },
     { name: 'audit', title: '审计', icon: History, allow: 'audit' },
     { name: 'new', title: '新建临时任务', icon: Plus, allow: 'temporary' },
@@ -94,6 +102,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
           <h1>
             {
               {
+                seeders: 'Seeder 任务',
                 config: '配置管理',
                 tasks: '任务监控',
                 workers: 'Worker 状态',
@@ -107,20 +116,27 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
             <button
               aria-label="刷新视图"
               onClick={() =>
-                active.name === 'config' ? window.dispatchEvent(new Event('refresh-config')) : client.invalidateQueries()
+                active.name === 'config'
+                  ? window.dispatchEvent(new Event('refresh-config'))
+                  : client.invalidateQueries()
               }
             >
               <RefreshCw size={16} />
             </button>
-            {active.name !== 'config' && active.name !== 'new' && canAccess(session, 'temporary') && (
-              <button className="primary" onClick={() => changeView({ page: 'new' })}>
-                <Plus size={17} />
-                新建临时任务
-              </button>
-            )}
+            {active.name !== 'seeders' &&
+              active.name !== 'config' &&
+              active.name !== 'new' &&
+              canAccess(session, 'temporary') && (
+                <button className="primary" onClick={() => changeView({ page: 'new' })}>
+                  <Plus size={17} />
+                  新建临时任务
+                </button>
+              )}
           </div>
         </div>
-        {active.name === 'config' ? (
+        {active.name === 'seeders' ? (
+          <SeedWorkspace />
+        ) : active.name === 'config' ? (
           <ConfigWorkspace />
         ) : active.name === 'tasks' ? (
           <TaskBrowser route={route} />

@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
-from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
+from seedrail_contracts.task_definitions import InstanceKey, TaskSpec, TaskState
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
 from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
 from seedrail_scheduler.domain.frame_events import StateChange
@@ -70,6 +70,20 @@ class VersionScheduler(ExecutionLifecycle):
         self.versions = self.graph.versions
         self._waiting: list[VersionRequest] = []
         self._pending: list[VersionRequest] = []
+
+    def list_reserved_seeders(self) -> set[InstanceKey]:
+        """Find continuations accepted for delivery but not yet in the live graph.
+
+        A batch can queue behind an ordinary task before reserving any graph nodes.
+
+        :returns: Business dates claimed by queued or draining Seeder definitions.
+        """
+        return {
+            task.key
+            for request in (*self._waiting, *self._pending)
+            for task in request.specs
+            if task.task_id == "seeder"
+        }
 
     def import_seed(self, path: Path, at: datetime) -> ImportReceipt | None:
         """Read a file once and submit it for processing at the specified instant.
@@ -233,7 +247,12 @@ class VersionScheduler(ExecutionLifecycle):
                 f"Activated version {version}.",
             )
             self.queue_execution(task)
-            self.activate_task(task)
+            if task.spec.skip_when:
+                self.finish_execution(
+                    task, TaskState.SKIPPED, reason="Seed condition skip_when was true."
+                )
+            else:
+                self.activate_task(task)
             self._dirty.update(self.graph.downstream.get(key, ()))
             status = ImportStatus.REPLACED if version else ImportStatus.ADDED
             self.current_frame.receipts.append(request.make_receipt(key, status, version))

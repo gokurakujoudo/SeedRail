@@ -9,7 +9,7 @@ export const languageKeywords = new Set(
   'if else not or and for in is raise try except finally assert with as true false none True False None'.split(' '),
 )
 export const hostNames = new Set(
-  'as_of_date task_id task_group_id business_calendar at_time duration seed_next'.split(' '),
+  'as_of_date task_id task_group_id business_calendar next_seeder_date at_time duration seed_next'.split(' '),
 )
 
 function describeField(path: string, type: string, description: string) {
@@ -18,7 +18,7 @@ function describeField(path: string, type: string, description: string) {
 
 describeField('__LCL_VERSION__', 'int', '可选。只支持 1，须写在第一条声明。')
 describeField('task_group_template_id', 'str', '必填。固定的模板标识，与文件夹位置无关。')
-describeField('task_group_id_template', 'str', '必填。每次 Seed 根据业务日期和参数生成任务组 ID。')
+describeField('task_group_id_template', 'str', '必填。按组模板标识和参数生成任务组 ID。业务日期仅在任务字段中使用。')
 describeField('enabled', 'bool', '默认 True。False 只校验组头，跳过整个组，已登记的任务不受影响。')
 describeField('parameters', 'section', '按 parameters.参数名.字段 声明。表达式直接引用参数名。')
 describeField('parameters.type', 'str', '必填。每个参数单独声明 "str"、"int"、"bool" 或 "float"。')
@@ -30,11 +30,7 @@ describeField(
   'str',
   '必填。求值后的 ID 和业务日期共同确定逻辑任务，组 ID 需显式引用。',
 )
-describeField(
-  'tasks.business_calendar',
-  'BDCalendar',
-  '必填。此任务的业务日历。使用 calendars.ALL_WEEKDAYS 等原生日历或衍生表达式。',
-)
+describeField('seeder', 'section', '每份启用的模板须声明一个接续任务，使用 seeder.<字段>。')
 describeField(
   'tasks.argv',
   'list[str]',
@@ -44,6 +40,11 @@ describeField(
   'tasks.expected_exit_codes',
   'list[int] | None',
   '匹配则成功。省略、None 或 [] 允许任何按时正常结束的退出码。',
+)
+describeField(
+  'tasks.skip_when',
+  'bool',
+  '默认 False。为 True 时首次执行直接记为 Skipped，优先于 Paused。仍可强制重跑。',
 )
 describeField('tasks.initial_state', 'str', '默认 "Initialized"。设为 "Paused" 可在 Seed 后等待人工恢复。')
 describeField('tasks.tags', 'list[str]', '筛选能满足全部标签的 Worker。')
@@ -61,6 +62,19 @@ describeField(
 describeField('tasks.env', 'dict', '命令的环境变量，键和值都是文本。禁止在配置中传密。')
 describeField('tasks.cwd', 'str | None', '业务命令在 Worker 上的工作目录。')
 
+for (const [path, item] of fieldCatalog) {
+  if (path.startsWith('tasks.') && !['tasks.task_instance_id_template', 'tasks.env', 'tasks.cwd'].includes(path))
+    fieldCatalog.set(path.replace('tasks.', 'seeder.'), item)
+}
+describeField('seeder.business_calendar', 'BDCalendar', '必填。仅用于 Seeder，按此日历推算下一业务日。')
+describeField('seeder.not_before', 'datetime', '必填。启动时刻最多比业务日期提前 30 天。')
+describeField('seeder.argv', 'list[str]', '必填。使用 seed_next(next_seeder_date) 引用接续日期，直接提交任务。')
+describeField(
+  'seeder.expected_exit_codes',
+  'list[int]',
+  '省略时使用 [0]，仅允许 [0]。退出码 3 表示组未激活，跳过接续。',
+)
+
 export function getField(path: string) {
   return fieldCatalog.get(path.replace(/^(tasks|parameters)\.[^.]+\./u, '$1.'))
 }
@@ -69,11 +83,12 @@ function addValues(names: string, type: string, description: string, args?: stri
   for (const name of names.split(' ')) nativeCatalog.set(name, { type, description, args })
 }
 
-addValues('as_of_date', 'date', '当前 Seed 请求的业务日期。')
+addValues('as_of_date', 'date', '当前 Seed 请求的业务日期，仅用于任务字段。')
 addValues('task_id', 'str', '当前 tasks 下的任务名。')
 addValues('task_group_id', 'str', '本次 Seed 已渲染的任务组 ID。')
-addValues('business_calendar', 'BDCalendar', '当前任务的业务日历。')
-addValues('seed_next', 'list[str]', '构造同组下一业务日的 Seeder 命令，日期必须向前推进。', 'day, output')
+addValues('next_seeder_date', 'date', 'Seeder 根据 business_calendar.next_bd(as_of_date) 算出的下一业务日。')
+addValues('business_calendar', 'BDCalendar', '当前 Seeder 的接续日历。')
+addValues('seed_next', 'list[str]', '构造同组下一业务日的 Seeder 命令，日期必须向前推进。', 'day')
 addValues('at_time', 'datetime', '将业务日期与带时区的时刻组合。', 'day, clock')
 addValues('duration', 'timedelta', '构造时间间隔，可用 days、hours、minutes、seconds 等参数。', '…')
 addValues('True False true false', 'bool', 'LCL 布尔值。')

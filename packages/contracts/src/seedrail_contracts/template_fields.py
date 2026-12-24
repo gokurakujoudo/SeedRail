@@ -60,7 +60,7 @@ class DependencyTree(TemplateFields):
         )
 
 
-class TaskTemplate(TemplateFields):
+class CommandFields(TemplateFields):
     """Validate evaluated task fields before publishing a scheduler definition."""
 
     argv: list[str] = Field(min_length=1)
@@ -77,19 +77,18 @@ class TaskTemplate(TemplateFields):
     env: dict[str, str] = Field(default_factory=dict[str, str])
     cwd: str | None = None
 
-    def build_definition(self, key: InstanceKey, task_id: str, calendar: str) -> TaskSpec:
+    def build_definition(self, key: InstanceKey, task_id: str) -> TaskSpec:
         """Copy mutable execution options into a normalized task definition.
 
         :param key: Rendered logical identity.
         :param task_id: Originating task section.
-        :param calendar: Name of the calendar used during evaluation.
         :returns: Definition suitable for preview or explicit registration.
         :raises ValueError: The time window, dependency or execution policy is invalid.
         """
         return TaskSpec(
             key=key,
             task_id=task_id,
-            business_calendar=calendar,
+            skip_when=isinstance(self, TaskTemplate) and self.skip_when,
             argv=tuple(self.argv),
             expected_exit_codes=self.expected_exit_codes,
             initial_state=TaskState(self.initial_state),
@@ -104,3 +103,9 @@ class TaskTemplate(TemplateFields):
             env=tuple(self.env.items()),
             cwd=self.cwd,
         )
+
+
+class TaskTemplate(CommandFields):
+    """Validate the boolean skip decision for a formal task after LCL evaluation."""
+
+    skip_when: bool = False

@@ -1,0 +1,25 @@
+__LCL_VERSION__: 1
+task_group_template_id: "group_1"
+task_group_id_template: f"{task_group_template_id}"
+
+calendar_x: calendars.ALL_WEEKDAYS
+calendar_y: calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)
+calendar_z: calendars.FRIDAYS
+
+seeder.business_calendar: calendar_x
+seeder.not_before: at_time(as_of_date, "18:00+08:00")
+seeder.argv: seed_next(next_seeder_date)
+seeder.expected_exit_codes: [0]
+
+tasks.A.task_instance_id_template: f"{task_group_id}.{task_id}"
+tasks.A.not_before: at_time(calendar_y.next_bd(as_of_date), "09:00+08:00")
+tasks.A.deadline: at_time(calendar_y.next_bd(as_of_date), "17:00+08:00")
+tasks.A.argv: ["python", "-c", "import sys; print(*sys.argv[1:])", "run_a", f"{as_of_date}"]
+tasks.A.expected_exit_codes: [0]
+
+tasks.B.task_instance_id_template: f"{task_group_id}.{task_id}"
+tasks.B.skip_when: calendar_z.this_or_next_bd(as_of_date) != as_of_date
+tasks.B.not_before: at_time(as_of_date, "10:00+08:00")
+tasks.B.deadline: at_time(as_of_date, "17:00+08:00")
+tasks.B.argv: ["python", "-c", "import sys; print(*sys.argv[1:])", "run_b", f"{as_of_date}"]
+tasks.B.expected_exit_codes: [0]

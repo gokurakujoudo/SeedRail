@@ -30,15 +30,13 @@ def test_choose_settlement_day(expression, rollover):
     :raises AssertionError: The selected calendar leaks into the independent price import.
     """
     source = ROLLOVER.replace(
-        "tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS",
-        f"settlement: {expression}\ntasks.next_day_seeder.business_calendar: settlement",
+        "seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        f"settlement: {expression}\nseeder.business_calendar: settlement",
     )
     report = asyncio.run(simulate_group("pricing", source, "2026-02-06", {"portfolio": "EU"}))
-    seeder, prices = report["preview"]["tasks"]
+    prices, seeder = report["preview"]["tasks"]
     assert rollover in seeder["argv"]
-    assert prices["business_calendar"] == "ALL_WEEKDAYS"
-    if ".minus" not in expression:
-        assert seeder["business_calendar"] == expression.split(".")[1]
+    assert "business_calendar" not in prices
 
 
 @pytest.mark.parametrize("invalid", ['"weekday"', '"weekdays"', '"all_days"', '["MONDAYS"]'])
@@ -50,7 +48,7 @@ def test_reject_calendar_aliases(invalid):
     :raises AssertionError: The editor would accept an unsupported expression.
     """
     text = PRICING.replace("calendars.ALL_WEEKDAYS", invalid)
-    with pytest.raises(ValueError, match="prices.business_calendar.*calendars.ALL_WEEKDAYS"):
+    with pytest.raises(ValueError, match="seeder.business_calendar.*calendars.ALL_WEEKDAYS"):
         asyncio.run(simulate_group("pricing", text, "2026-02-06", {"portfolio": "EU"}))
 
 
@@ -73,9 +71,9 @@ def test_render_rollover(monkeypatch):
     report = json.loads(stream.getvalue())
     assert report["preview"]["group"] == "pricing.HK"
     tasks = report["preview"]["tasks"]
-    assert "20260209" in tasks[0]["argv"] and "<snapshot>" in str(tasks)
+    assert "20260209" in tasks[1]["argv"] and "<snapshot>" not in str(tasks)
     assert "seedrail-snapshot-" not in str(report)
-    assert tasks[1]["expected_exit_codes"] is None
+    assert tasks[0]["expected_exit_codes"] is None
     assert report["preview"]["parameters"]["source"] == "exchange"
 
 
@@ -117,3 +115,44 @@ def test_quote_integral_weight():
         simulate_group("pricing", source, "2026-02-09", {"portfolio": "B", "weight": 1})
     )
     assert type(report["preview"]["parameters"]["weight"]) is float
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        (
+            (
+                ROLLOVER
+                + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
+            ),
+            "duplicate_instance_key",
+        ),
+        (
+            PRICING
+            + 'tasks.prices.depends: {"task_instance_id":"pricing.HK.prices","as_of_date":as_of_date}\n',
+            "dependency_cycle",
+        ),
+        (PRICING.replace("pricing", "wrong"), "invalid"),
+    ],
+)
+def test_classify_graph_errors(monkeypatch, source, error):
+    """Distinguish proven graph defects from ordinary client input failures.
+
+    :param monkeypatch: Private simulation channel.
+    :param source: Pricing feed with a broken declaration.
+    :param error: Expected safe diagnostic.
+    :returns: None.
+    """
+    stream = io.BytesIO()
+    body = json.dumps(
+        dict(template="pricing", source=source, day="2026-02-06", parameters=dict(portfolio="HK"))
+    ).encode()
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(body)))
+        patch.setattr(sys, "stdout", SimpleNamespace(buffer=stream))
+        if error == "invalid":
+            with pytest.raises(ValueError):
+                serve_preview()
+        else:
+            serve_preview()
+            assert json.loads(stream.getvalue()) == dict(error=error)

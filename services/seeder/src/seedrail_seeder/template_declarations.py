@@ -3,6 +3,8 @@
 from typing import Literal
 
 from lclang.config import Config
+from lclang.lang import to_source
+from lclang.lang.runtime import analyze_dependencies
 from pydantic import BaseModel, ConfigDict, Field
 from seedrail_contracts.seed_batches import ParameterValue
 
@@ -27,6 +29,7 @@ class GroupTemplate(BaseModel):
     :param task_group_template_id: Stable name of this template across group requests.
     :param tasks: Task names mapped to their local field names in declaration order.
     :param parameters: Named and individually typed scalar inputs.
+    :param seeder: Fields for the unique continuation task.
     :param calendars: Named calendar definitions available for task selection.
     """
 
@@ -34,6 +37,7 @@ class GroupTemplate(BaseModel):
     task_group_template_id: str = Field(pattern=r"\S")
     tasks: dict[str, tuple[str, ...]] = Field(min_length=1)
     parameters: dict[str, ParameterSpec]
+    seeder: tuple[str, ...]
     calendars: dict[str, dict[str, str]]
 
 
@@ -46,8 +50,21 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
         repeats a group identity or field.
     """
     sections: dict[str, dict[str, list[str]]] = {"parameters": {}, "tasks": {}}
-    for path in config.definitions:
+    for path, declaration in config.definitions.items():
         root, _, suffix = path.partition(".")
+        if root == "seeder":
+            if not suffix.isidentifier() or len(config.history[path]) != 1:
+                raise ValueError(
+                    f"Declare {path} once as seeder.<field> in {config.root_origin.name}."
+                )
+            continue
+        if root != "tasks":
+            for reference in analyze_dependencies(declaration.expression):
+                if reference.name in {"business_calendar", "as_of_date", "next_seeder_date"}:
+                    raise ValueError(
+                        f"{path} in {config.root_origin.name} cannot read {reference.name} outside a task field. "
+                        "Pass dates and calendars as function arguments, for example (cal, d) -> cal.next_bd(d)."
+                    )
         if path == "task_instance_id_template":
             raise ValueError(
                 f"Move the task ID expression to tasks.<name>.task_instance_id_template for each task in {config.root_origin.name}."
@@ -72,6 +89,14 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
             raise ValueError(
                 f"Shared settings are not supported. Replace {path} with a declaration for each named parameter."
             )
+        if root == "tasks" and name in {"seeder", "next_day_seeder"}:
+            raise ValueError(f"Move {path} to seeder.<field> in {config.root_origin.name}.")
+        if root == "tasks" and field == "business_calendar":
+            raise ValueError(
+                f"Remove {path} from {config.root_origin.name}. Use seeder.business_calendar "
+                "for the next Seed date. Use the calendar directly in not_before or skip_when "
+                "to schedule an ordinary task."
+            )
         sections[root].setdefault(name, []).append(field)
     for task, fields in sections["tasks"].items():
         if "task_instance_id_template" not in fields:
@@ -95,6 +120,19 @@ async def read_group(config: Config) -> GroupTemplate:
             f"The calendars namespace in {config.root_origin.name} belongs to LCL. "
             "Use calendar_tables for standalone date tables."
         )
+    if not tasks:
+        raise ValueError(f"Define business tasks in {config.root_origin.name}.")
+    if (
+        not {"seeder.argv", "seeder.business_calendar", "seeder.not_before"}
+        <= config.definitions.keys()
+    ):
+        raise ValueError(
+            f"Define seeder.not_before, seeder.business_calendar and seeder.argv with seed_next(next_seeder_date) in {config.root_origin.name}."
+        )
+    if to_source(config.definitions["seeder.argv"].expression) != "seed_next(next_seeder_date)":
+        raise ValueError(
+            f"Set seeder.argv to seed_next(next_seeder_date) in {config.root_origin.name}. The Seeder calendar selects the next date."
+        )
     declarations: dict[str, dict[str, object]] = {}
     async with config.to_frame() as frame:
         for name, fields in parameters.items():
@@ -105,6 +143,7 @@ async def read_group(config: Config) -> GroupTemplate:
         return GroupTemplate.model_validate(
             {
                 "task_group_template_id": await frame.get("task_group_template_id"),
+                "seeder": tuple(k[7:] for k in config.definitions if k.startswith("seeder.")),
                 "tasks": {name: tuple(fields) for name, fields in tasks.items()},
                 "parameters": declarations,
                 "calendars": await frame.get("calendar_tables")

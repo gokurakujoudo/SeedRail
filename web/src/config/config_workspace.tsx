@@ -5,7 +5,9 @@ import { FileBrowser } from './file_browser'
 import { TemplateActions } from './template_actions'
 import { SourcePanel } from './source_panel'
 import { VersionShelf } from './version_shelf'
+import { ReviewWorkspace } from './review_workspace'
 import './config_styles.css'
+import './review_styles.css'
 import './folder_styles.css'
 import './version_styles.css'
 
@@ -23,7 +25,9 @@ export function ConfigWorkspace() {
           {d.notice}
         </p>
       )}
-      {d.page === 'files' ? (
+      {d.reviewPage !== undefined ? (
+        <ReviewWorkspace desk={d} />
+      ) : d.page === 'files' ? (
         <FileBrowser desk={d} />
       ) : (
         <>
@@ -43,6 +47,19 @@ export function ConfigWorkspace() {
                   版本与比较
                 </button>
                 <TemplateActions desk={d} />
+                {d.linkedReview ? (
+                  <button onClick={() => d.openReview(d.linkedReview!.pr)}>查看 PR #{d.linkedReview.pr}</button>
+                ) : (
+                  d.mine && (
+                    <button
+                      className="primary"
+                      disabled={d.busy || d.dirty || d.stale}
+                      onClick={() => d.openReview('new')}
+                    >
+                      发起 PR
+                    </button>
+                  )
+                )}
               </>
             ) : (
               <button disabled={d.busy} onClick={() => d.changePage('source')}>

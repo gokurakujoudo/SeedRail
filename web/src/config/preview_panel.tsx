@@ -23,10 +23,12 @@ export function PreviewPanel({
         onSubmit={(e) => {
           e.preventDefault()
           const params = Object.fromEntries(
-            Object.entries(report.parameters).map(([name, arg]) => {
-              const text = values[name] ?? String(arg.default ?? '')
-              return [name, arg.type === 'str' ? text : arg.type === 'bool' ? text === 'true' : Number(text)]
-            }),
+            Object.entries(report.parameters)
+              .filter(([name]) => Object.hasOwn(values, name))
+              .map(([name, arg]) => {
+                const text = values[name] ?? String(arg.default ?? '')
+                return [name, arg.type === 'str' ? text : arg.type === 'bool' ? text === 'true' : Number(text)]
+              }),
           )
           simulateGroup(day, params)
         }}

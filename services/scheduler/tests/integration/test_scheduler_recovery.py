@@ -29,7 +29,6 @@ def test_reopen_each_market_frame(tmp_path):
     primary = TaskSpec(
         EXCHANGE,
         task_id="open",
-        business_calendar="ALL_WEEKDAYS",
         argv=("price", "交易所"),
         retries=1,
         retry_delay=2 * MINUTE,
@@ -39,7 +38,6 @@ def test_reopen_each_market_frame(tmp_path):
     held = TaskSpec(
         VENDOR,
         task_id="vendor",
-        business_calendar="ALL_WEEKDAYS",
         argv=("fallback",),
         initial_state=TaskState.PAUSED,
         deadline=OPEN_TIME + MINUTE,
@@ -48,7 +46,6 @@ def test_reopen_each_market_frame(tmp_path):
         SNAPSHOT,
         TaskDependency(EXCHANGE),
         task_id="publish",
-        business_calendar="ALL_WEEKDAYS",
         argv=("publish",),
     )
     batch = SeedBatch(

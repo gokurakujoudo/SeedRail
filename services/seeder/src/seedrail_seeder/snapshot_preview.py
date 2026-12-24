@@ -9,12 +9,14 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from lclang.config import ConfigDefinition, FileConfigResolver, load_config, parse_config
-from seedrail_contracts.seed_batches import encode_batch
+from lclang.lang import define_frame, to_source
+from seedrail_contracts.dependency_order import DependencyCycle, iterate_targets
+from seedrail_contracts.seed_batches import DuplicateInstanceKey, encode_batch
 
 from .group_switch import read_switch
 from .task_templates import preview_seed
 from .template_declarations import read_group
-from .template_inputs import SeedRequest
+from .template_inputs import PARAMETER_TYPES, SeedRequest
 
 
 async def simulate_group(
@@ -23,6 +25,7 @@ async def simulate_group(
     day: str = "",
     parameters: dict[str, Any] | None = None,
     header_only: bool = False,
+    expressions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Inspect a single file and optionally simulate a business day without publication.
 
@@ -30,6 +33,7 @@ async def simulate_group(
     :param source: Exact version or private draft text.
     :param day: ISO business date, empty to inspect parameters only.
     :param parameters: Non-sensitive scalar bindings for the selected day.
+    :param expressions: LCL overrides evaluated with the requested business date.
     :param header_only: Read the literal group ID and switch without evaluating tasks.
     :returns: Switch, parameter form and optional normalized task details.
     :raises ValueError: The identity changed, a file import or custom calendar was used,
@@ -51,7 +55,8 @@ async def simulate_group(
         if any(not isinstance(item, ConfigDefinition) for item in declarations):
             raise ValueError(f"Keep all expressions in the single file for {template!r}.")
         resolver = FileConfigResolver(root)
-        group = await read_group(await load_config(path, resolver=resolver))
+        config = await load_config(path, resolver=resolver)
+        group = await read_group(config)
         if group.calendars:
             raise ValueError(f"Choose a built-in calendar for {template!r}.")
         result: dict[str, Any] = dict(
@@ -60,6 +65,19 @@ async def simulate_group(
         if not day:
             return result
         inputs = dict(parameters or {})
+        async with define_frame(preset={"as_of_date": date.fromisoformat(day)}) as frame:
+            for key, expression in (expressions or {}).items():
+                try:
+                    value = await frame.evaluate(expression)
+                except Exception:
+                    return dict(error="invalid_expression", parameter=key)
+                if (
+                    key in inputs
+                    or key not in group.parameters
+                    or type(value) is not PARAMETER_TYPES[group.parameters[key].type]
+                ):
+                    return dict(error="invalid_expression", parameter=key)
+                inputs[key] = value
         # JSON.stringify drops the decimal point of integral floating-point inputs.
         for key, declaration in group.parameters.items():
             if declaration.type == "float" and type(inputs.get(key)) is int:
@@ -77,6 +95,16 @@ async def simulate_group(
                 json.dumps(str(root), ensure_ascii=False)[1:-1], "<snapshot>"
             )
         )
+        keys = {task.key for task in batch.tasks}
+        result["warnings"] = [
+            dict(task=task.task_id, target=key.task_instance_id, day=str(key.as_of_date))
+            for task in batch.tasks
+            for key in iterate_targets(task.depends)
+            if key not in keys
+        ]
+        result["seeder_calendar"] = to_source(
+            config.definitions["seeder.business_calendar"].expression
+        )
         result["preview"] = dict(
             group=batch.task_group_id,
             date=day,
@@ -93,5 +121,13 @@ def serve_preview() -> None:
     :raises Exception: Invalid input or unsuccessful simulation.
     """
     request = json.loads(sys.stdin.buffer.read())
-    result = asyncio.run(simulate_group(**request))
+    try:
+        result = asyncio.run(simulate_group(**request))
+    except ValueError as exc:
+        if isinstance(exc.__cause__, DependencyCycle):
+            result = dict(error="dependency_cycle")
+        elif isinstance(exc.__cause__, DuplicateInstanceKey):
+            result = dict(error="duplicate_instance_key")
+        else:
+            raise
     sys.stdout.buffer.write(json.dumps(result, allow_nan=False).encode())

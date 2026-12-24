@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { verifySeeding } from './browser_seeders.mjs'
 import { createHash } from 'node:crypto'
 import { chromium } from 'playwright-core'
 
@@ -28,7 +29,9 @@ async function verifyLogo() {
   const response = await context.request.get(source)
   assert.equal(response.headers()['content-type'], 'image/png')
   assert.equal(
-    createHash('sha256').update(await response.body()).digest('hex'),
+    createHash('sha256')
+      .update(await response.body())
+      .digest('hex'),
     '3b9e59d2af0c7cef591f758ec213b3c77a213a440b3df527f4a2d09a889aafdd',
   )
 }
@@ -148,6 +151,7 @@ async function repeatHoldings() {
     .first()
     .waitFor()
   assert.ok(!(await page.locator('body').innerText()).includes('组合核对'))
+  await verifySeeding(page)
   await page.locator('.profile').click()
   await button('退出登录').click()
   await heading('登录 SeedRail')

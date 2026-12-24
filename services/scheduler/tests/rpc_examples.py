@@ -53,7 +53,6 @@ def make_seed(root, day=6, code="print(42)"):
         key,
         TaskDependency(friday) if day != 6 else None,
         task_id=key.task_instance_id,
-        business_calendar="ALL_WEEKDAYS",
         argv=(sys.executable, "-IB", "-c", code),
         cwd=str(root),
         expected_exit_codes=[0],

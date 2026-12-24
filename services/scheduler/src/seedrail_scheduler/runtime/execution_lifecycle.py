@@ -23,6 +23,7 @@ from seedrail_scheduler.domain.status_events import (
     record_completion,
     record_execution,
     record_instance,
+    resolve_completion,
 )
 
 
@@ -134,15 +135,8 @@ class ExecutionLifecycle:
         earliest = task.retry_at or spec.not_before
         if earliest and earliest > self.current_frame.at:
             reason = "retry_at" if task.retry_at else "not_before"
-            self.queue_event(
-                earliest,
-                TaskWakeup(
-                    spec.key,
-                    reason,
-                    execution_id=task.active_id,
-                    task_instance_version=task.task_instance_version,
-                ),
-            )
+            wake = TaskWakeup(spec.key, reason, task.active_id, task.task_instance_version)
+            self.queue_event(earliest, wake)
         if (
             spec.deadline
             and spec.deadline >= self.current_frame.at
@@ -216,7 +210,7 @@ class ExecutionLifecycle:
             len(task.attempts) + 1,
             task_instance_version=task.task_instance_version,
             queued_at=self.current_frame.at,
-            state=TaskState.INITIALIZED if task.attempts else task.spec.initial_state,
+            state=TaskState.INITIALIZED if task.attempts else task.phase,
         )
         record_execution(
             self.current_frame.notifications, execution, None, f"Queued execution {eid}."
@@ -247,6 +241,7 @@ class ExecutionLifecycle:
         *,
         exit_code: int | None = None,
         error: str | None = None,
+        reason: str = "",
         superseded: bool = False,
         completed_at: datetime | None = None,
     ) -> None:
@@ -256,6 +251,7 @@ class ExecutionLifecycle:
         :param outcome: Final state for this attempt.
         :param exit_code: Process exit status, when available.
         :param error: Execution error, when available.
+        :param reason: Explanation of a policy decision such as a calendar skip.
         :param completed_at: Confirmed tree end, independent of report delivery.
         :param superseded: The scheduler stopped this attempt for a revision.
         :returns: None. Each closed execution contributes to the aggregate result.
@@ -263,6 +259,7 @@ class ExecutionLifecycle:
         eid = task.active_id
         assert eid is not None
         execution = self.executions[eid]
+        outcome, reason = resolve_completion(task, outcome, exit_code, superseded, reason)
         completed = self.executions[eid] = replace(
             execution,
             finished_at=completed_at or self.current_frame.at,
@@ -271,7 +268,9 @@ class ExecutionLifecycle:
             error=error,
         )
         self.current_frame.completed.append(completed)
-        record_completion(self.current_frame.notifications, execution, completed, superseded)
+        record_completion(
+            self.current_frame.notifications, execution, completed, superseded, reason
+        )
         if execution.worker is not None:
             self._slots[execution.worker].remove(eid)
         task.retry_at = None
@@ -288,12 +287,8 @@ class ExecutionLifecycle:
                 (completed_at or self.current_frame.at) + spec.retry_delay,
                 spec.not_before or self.current_frame.at,
             )
-            self.change_state(
-                task,
-                TaskState.WAIT_TIME,
-                f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}.",
-                completed,
-            )
+            message = f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}."
+            self.change_state(task, TaskState.WAIT_TIME, message, completed)
             self.activate_task(task)
             return
-        self.change_state(task, outcome, error or outcome.value, completed)
+        self.change_state(task, outcome, error or reason or outcome.value, completed)

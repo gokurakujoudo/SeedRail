@@ -13,6 +13,10 @@ from .task_definitions import InstanceKey, TaskSpec
 type ParameterValue = str | int | bool | float
 
 
+class DuplicateInstanceKey(ValueError):
+    """Identify two declarations for the same logical task and business date."""
+
+
 @dataclass(frozen=True)
 class SeedBatch:
     """Carry one complete request without scheduler-assigned identifiers.
@@ -42,6 +46,7 @@ class SeedBatch:
         """Check provenance, commands and every logical key before publication.
 
         :returns: None.
+        :raises DuplicateInstanceKey: Two tasks resolve to the same instance and business day.
         :raises ValueError: Metadata, task origins, dates or commands are invalid,
             or two declarations render the same key.
         """
@@ -66,20 +71,19 @@ class SeedBatch:
         origins: dict[InstanceKey, str] = {}
         for spec in self.tasks:
             if spec.key in origins:
-                raise ValueError(
+                raise DuplicateInstanceKey(
                     f"Tasks {origins[spec.key]!r} and {spec.task_id!r} in {self.template} both render {spec.key}."
                 )
             origins[spec.key] = spec.task_id
             if (
                 spec.key.as_of_date != self.as_of_date
                 or not spec.task_id.strip()
-                or not spec.business_calendar.strip()
                 or not spec.argv
                 or not spec.argv[0].strip()
                 or len(dict(spec.env)) != len(spec.env)
             ):
                 raise ValueError(
-                    f"Check the task ID, calendar, command, environment and business date for {spec.key} in {self.template}. Expected {self.as_of_date}."
+                    f"Check the task ID, command, environment and business date for {spec.key} in {self.template}. Expected {self.as_of_date}."
                 )
         object.__setattr__(self, "tasks", tuple(sorted(self.tasks, key=lambda task: task.key)))
         object.__setattr__(self, "parameters", tuple(sorted(self.parameters)))

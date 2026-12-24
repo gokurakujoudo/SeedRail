@@ -122,7 +122,6 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
             retries: '自动重试次数',
             retry_delay: '重试间隔（秒）',
             cwd: '工作目录',
-            business_calendar: '业务日历',
           }).map(([k, name], i) => (
             <label key={k}>
               {name}

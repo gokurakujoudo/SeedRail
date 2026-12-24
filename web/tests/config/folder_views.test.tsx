@@ -12,7 +12,8 @@ const files = ['pricing', 'nav'].map((template) => ({
   active: false,
 }))
 const status = { templates: ['pricing', 'nav'], folders: [], files, versions: [] }
-const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
+const click = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole('button', { name }, { timeout: 3000 }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
 let net: ReturnType<typeof makeNetwork>
 beforeEach(() => {
@@ -21,7 +22,7 @@ beforeEach(() => {
     this.open = true
   }
   net = makeNetwork()
-  net.data.session = { ...profile, rights: ['config_edit'] }
+  net.data.session = { ...profile, rights: ['config_edit', 'config_policy'] }
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),

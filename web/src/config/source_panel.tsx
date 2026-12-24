@@ -122,7 +122,18 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
               disabled={d.busy || d.stale}
               className="dangerAction"
               onClick={() => {
-                if (confirm('删除「' + row.branch + '」及未保存内容？其他支线不会受影响。'))
+                if (
+                  confirm(
+                    '删除「' +
+                      d.template +
+                      ' / ' +
+                      row.branch +
+                      '」及未保存内容？' +
+                      (d.linkedReview
+                        ? '同时关闭 PR #' + d.linkedReview.pr + ' 第 ' + d.linkedReview.revision + ' 轮，保留评审记录。'
+                        : '其他支线不会受影响。'),
+                  )
+                )
                   void d.runAction(d.deleteBranch)
               }}
             >

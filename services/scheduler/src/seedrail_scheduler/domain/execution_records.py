@@ -179,7 +179,7 @@ class TaskInstance:
 
         :returns: None.
         """
-        if self.state == TaskState.INITIALIZED:
+        if self.state == TaskState.INITIALIZED and not self.spec.skip_when:
             self.state = self.spec.initial_state
         self.phase = self.state
         if self.state in TERMINAL_STATES:

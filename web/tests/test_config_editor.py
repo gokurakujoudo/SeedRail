@@ -40,13 +40,19 @@ def test_research_portfolios(tmp_path):
             "research", "save_as", ConfigRequest(**make_change(branch="伦敦", source=ROLLOVER))
         )
         accounts = AccountRecords(store, config)
-        for name in ("research", "editor", "reader", "archivist"):
+        for name in ("research", "editor", "reader", "archivist", "auditor"):
             accounts.set_password(name, "ResearchOnly2026", reset=False)
             accounts.replace_grants(
                 DeskIdentity(
                     principal=name,
                     rights=[
-                        {"reader": "config_view", "archivist": "admin"}.get(name, "config_edit")
+                        {
+                            "reader": "config_view",
+                            "archivist": "admin",
+                            "auditor": "config_approve",
+                        }.get(name, "config_edit"),
+                        *(["config_policy"] if name in ("research", "editor") else []),
+                        *(["config_approve", "config_merge"] if name == "editor" else []),
                     ],
                 )
             )
@@ -65,15 +71,17 @@ def test_research_portfolios(tmp_path):
         rows = catalog["versions"]
         assert [(r["branch"], r["owner"]) for r in rows] == [
             (None, "archivist"),
-            ("伦敦", "research"),
+            (None, "editor"),
+            (None, "archivist"),
             (None, "archivist"),
             ("开市准备", "archivist"),
             (None, "archivist"),
         ]
-        assert [r["official"] for r in rows] == [1, None, 1, None, 1]
+        assert [r["official"] for r in rows] == [3, 2, 1, 1, None, 1]
+        assert catalog["reviews"][0]["merged"] == rows[0]["version"]
         pricing, quotes, settlement = catalog["files"]
         assert pricing["folder_id"] == quotes["folder_id"] == settlement["folder_id"] != ""
-        assert quotes["head"] == rows[2]["version"] and not quotes["active"]
+        assert quotes["head"] == rows[3]["version"] and not quotes["active"]
         assert settlement["template"] == "settlement" and not settlement["active"]
-        assert settlement["head"] == rows[4]["version"]
+        assert settlement["head"] == rows[5]["version"]
         assert store.db.execute("SELECT count(*) FROM requests").fetchone()[0] == 0

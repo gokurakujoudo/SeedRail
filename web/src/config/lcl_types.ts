@@ -43,6 +43,15 @@ export function inferExpression(tokens: SourceToken[], types: Map<string, string
     const kind = entry?.args !== undefined ? 'callable' : entry?.type
     return head.type ?? types.get(word) ?? kind ?? 'unknown'
   }
+  if (word === '(' && splitExpressions(tokens, ['->']).length > 1) return 'callable'
+  // A comparison in the condition does not determine the type of either result.
+  const conditional = splitExpressions(tokens, ['if', 'else'])
+  if (conditional.length > 1) {
+    if (conditional.length !== 3) return 'unknown'
+    const branches = new Set([inferChild(conditional[0]), inferChild(conditional[2])])
+    if (branches.has('unknown')) return 'unknown'
+    return [...branches].join(' | ')
+  }
   if (word === 'not' || splitExpressions(tokens, comparisons).length > 1) return 'bool'
   if (tokens.some((token) => ['if', 'for', 'and', 'or', '??'].includes(token.text))) return 'unknown'
   const operands = splitExpressions(tokens, arithmetic)

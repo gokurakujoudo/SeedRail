@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 export type TaskKey = { task_instance_id: string; as_of_date: string }
-export type DeskSession = { principal: string; csrf: string; rights: string[]; expires_at: number; must_change: boolean }
+export type DeskSession = {
+  principal: string
+  csrf: string
+  rights: string[]
+  expires_at: number
+  must_change: boolean
+}
 export type FeedNode = { target?: TaskKey; required?: string; rule?: string; n?: number; children?: FeedNode[] }
 export type InputFact = { key: TaskKey; state: string; execution_id: number }
 export type TaskRecord = {
@@ -86,6 +92,11 @@ export const actions: RouteState = {
   temporary: '新建临时任务',
 }
 export const meanings: RouteState = {
+  series_changed: '当前模板会改变已保存参数。如需新建编排，请使用手工 Seed。',
+  inactive_group: '任务组未激活或已禁用，不能执行 Seed',
+  seeder_changed: 'Seeder 已变化，请刷新后重新确认',
+  invalid_group_preview: '请核对模板、运行参数及业务日期',
+  main_changed: '主线版本已变化，请刷新后重新选择',
   session_expired: '会话已过期，请重新登录',
   invalid_csrf: '会话已变更，请重新登录',
   login_changed: '密码已更新，请重新登录',
@@ -135,7 +146,7 @@ export function showTime(value: string) {
 export function canAccess(s: DeskSession, right: string) {
   return (
     s.rights.includes(right) ||
-    (right === 'config_view' && s.rights.includes('config_edit')) ||
+    (right === 'config_view' && s.rights.some((grant) => grant.startsWith('config_'))) ||
     (right != 'logs' && s.rights.includes('admin'))
   )
 }
@@ -182,9 +193,10 @@ export async function sendRequest<T>(
   }
   return data
 }
-export function useSnapshot<T>(path: string, source?: string, interval = 4000) {
+export function useSnapshot<T>(path: string, source?: string, interval = 4000, enabled = true) {
   const session = useContext(SessionContext)
   return useQuery({
+    enabled,
     queryKey: [path, source],
     queryFn: async ({ signal }) => {
       const data = await sendRequest<T>(path, session, undefined, signal)

@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Scheduler 使用组、任务、日期、维度四元组 | 不同组在同一天渲染出相同 ID，仍会被登记两次 | 将唯一键整体迁移为 `(task_instance_id, as_of_date)` |
 | 运行参数都自动加入标识 | 只换行情来源也会产生第二条业务任务 | 由每个任务自己的 `tasks.<name>.task_instance_id_template` 决定使用哪些参数 |
-| 全组共用默认日历 | 同组股票和债券在不同市场假期选错上游 | 每个 Task 自己配置 `business_calendar`，组层不提供默认值 |
+| 全组共用默认日历 | 同组股票和债券在不同市场假期选错上游 | 普通任务在表达式里指定日历，只有 Seeder 配置 `business_calendar` |
 | 永远为下一自然日 Seed | 休市时可能生成不需要的批次 | 组内的 Seeder Task 用当日实例求出目标日期和命令 |
 | 提交事件后立即返回成功 | 后续调度帧可能因冲突或环路拒绝整批 | 真实登记要等 Scheduler 给出批次结果，预览不登记 |
 | 同一键不同定义一律拒绝 | 同一业务日修正行情命令无法生效 | 保留旧实例，新定义创建版本，按同一逻辑任务统一汇总 |
@@ -21,13 +21,13 @@
 
 一个 `.lclcfg` 文件定义一个组。组用 `task_group_template_id` 标识模板，用 `task_group_id_template` 生成本次的 `task_group_id`。两个字段都必填。每个任务必须单独声明 `tasks.<name>.task_instance_id_template`。禁止在组层设置共用的 `task_instance_id_template`，各任务之间也不继承该字段。每个参数在 `parameters.<name>` 下声明自己的 `type`，可以补充 `display_title` 和 `default`。省略显示名时采用参数名，省略默认值时要求调用者提供。禁止使用 `parameters.default.*` 设置公共类型或默认值。
 
-每个 `tasks.<name>.<field>` 属于名为 `<name>` 的任务。Seeder 先按字段路径建立任务索引，再逐任务绑定日历、计算 ID 和求值。显示名用于展示与诊断，Seed 文件只保留有效键值。完整示例见[配置一个行情组](seed-handoff.md)。
+每个 `tasks.<name>.<field>` 属于名为 `<name>` 的任务。Seeder 先按字段路径建立任务索引，再逐任务计算 ID 和求值。显示名用于展示与诊断，Seed 文件只保留有效键值。完整示例见[配置一个行情组](seed-handoff.md)。
 
 ## 一次 Seed 如何展开
 
 1. 调用者提供组模板引用、业务日期和键值参数。组模板声明参数名、类型和缺省值。先校验必需参数、未知键、类型与保留名冲突。运行参数是值，不作为待执行的表达式拼接进模板。
 2. 读取同一份配置及其来源信息。每次请求和每个任务的求值上下文独立，避免组合 A 的值、日历或缓存泄漏到组合 B。输入 `as_of_date` 为业务日期，不从系统时钟推断。
-3. 校验参数后，按业务日期和参数求值一次组 ID，供组内任务引用。组 ID 须为非空且非纯空白字符串。再逐项解析任务。每个任务提供自己的 ID 表达式、日历、时间规则、依赖、命令和执行策略。将所有表达式求成具体值，再校验整个批次。
+3. 校验参数后，按模板标识和参数求值一次组 ID，供组内任务引用。组 ID 须为非空且非纯空白字符串。再逐项解析任务。每个任务提供自己的 ID 表达式、时间规则、依赖、命令和执行策略。将所有表达式求成具体值，再校验整个批次。
 4. 预览返回按唯一键排序的定义、来源和诊断，不分配执行 ID，不改变调度时钟，不启动业务命令。导出复用同一解析路径，生成完整的 Seed 文件。导出成功只表示文件可用。
 5. Scheduler 显式读取文件，在当前依赖图上检查键、版本和环路。导入回执区分新增、无变化、换版、等待旧执行停止与拒绝，返回受影响的实例、版本和诊断。
 
@@ -36,7 +36,7 @@
 | 归属 | 字段及约束 |
 | --- | --- |
 | Task Group | 组模板 ID、组 ID 表达式、参数声明、任务集合。 |
-| Task | 由字段路径确定的 `task_id`、必填的 `task_instance_id_template`、`business_calendar`、`initial_state`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
+| Task | 由字段路径确定的 `task_id`、必填的 `task_instance_id_template`、`initial_state`、结构化 `argv`、依赖树、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`expected_exit_codes`、Worker 标签和优先级。工作目录和环境变量在快照中预留给 Worker。 |
 | Seed 请求 | `as_of_date`、组模板引用、运行参数键值。人工触发与自动触发走同一入口。 |
 | 规范化定义 | ID、日期、来源组和任务、已求值的执行参数、依赖目标、日历与配置来源。冻结输入，重跑沿用原定义。 |
 
@@ -46,7 +46,9 @@
 
 ### 时间和依赖
 
-所有日期时间类参数都使用 lclang 表达式，求值上下文包含本次 `as_of_date` 和本任务的 `business_calendar`。绝对时刻必须带时区，传给调度器时统一为 UTC。运行超时与重试间隔求值为时长。区分交易日、休市日和日历未定义。如规则需要确定业务日而日历无法给出答案，返回任务、日历、日期和表达式位置，禁止悄悄改用自然日。
+组级声明不能直接使用 `as_of_date` 或 `business_calendar`，包括组 ID 和辅助表达式。复用计算时以 `(cal, d) -> cal.next_bd(d)` 定义函数，在任务字段调用。任务的 `skip_when` 为严格布尔表达式，默认 `False`。命中时首次执行优先于 `Paused` 记为 `Skipped`，详见[日历示例](seed-handoff.md#三个日历如何配合)。
+
+所有日期时间类参数都使用 lclang 表达式，求值上下文包含本次 `as_of_date` ，普通任务直接引用日历。绝对时刻必须带时区，传给调度器时统一为 UTC。运行超时与重试间隔求值为时长。区分交易日、休市日和日历未定义。如规则需要确定业务日而日历无法给出答案，返回任务、日历、日期和表达式位置，禁止悄悄改用自然日。
 
 每条原子依赖最终给出上游 ID、上游业务日期和可选要求状态。跨组、跨日与同日使用相同的二元键。目标未登记时允许延迟绑定，不读取上游版本和返回码。ALL、ANY、AT_LEAST_N、EXACTLY_N 继续由 Scheduler 求值。配置不传递上游数据，执行仅上报退出码、运行状态和输出流日志。
 
@@ -60,7 +62,7 @@ Task 模板的 `initial_state` 只允许 Initialized（缺省）或 Paused。预
 
 ### 下一次 Seed
 
-组内可声明 `tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS`，并用 `tasks.next_day_seeder.argv: seed_next(business_calendar.next_bd(as_of_date), "next.json")` 构造命令。它保留模板引用与本次有效参数。星期五 2026-12-18 计算出星期一 2026-12-21。当前请求不递归生成未来实例。同一组自举时校验目标日期向前推进，人工补 Seed 可指定历史日期。
+启用的组必须声明唯一的 `seeder.business_calendar`、`seeder.not_before` 和 `seeder.argv: seed_next(next_seeder_date)`。接续使用当前激活版本和原有效参数。覆盖确认、历史补跑和权限见[现行规则](seed-handoff.md#seeder-任务管理)。
 
 维护期间允许 Seeder Task 延后到 Scheduler 恢复后运行。需要补执行的 Seeder Task 应避免设置会在维护期间过期的最晚启动时间。管理服务日后可以直接提交指定日期的请求。当前阶段没有维护窗口内独立执行的要求。
 
