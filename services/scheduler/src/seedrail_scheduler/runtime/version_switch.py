@@ -71,6 +71,20 @@ class VersionScheduler(ExecutionLifecycle):
         self._waiting: list[VersionRequest] = []
         self._pending: list[VersionRequest] = []
 
+    def list_reserved_seeders(self) -> set[InstanceKey]:
+        """Find continuations accepted for delivery but not yet in the live graph.
+
+        A batch can queue behind an ordinary task before reserving any graph nodes.
+
+        :returns: Business dates claimed by queued or draining Seeder definitions.
+        """
+        return {
+            task.key
+            for request in (*self._waiting, *self._pending)
+            for task in request.specs
+            if task.task_id == "seeder"
+        }
+
     def import_seed(self, path: Path, at: datetime) -> ImportReceipt | None:
         """Read a file once and submit it for processing at the specified instant.
 

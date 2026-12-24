@@ -44,7 +44,9 @@ class ManagementRoutes(RuntimeViews):
 
         :returns: Historical phases and current continuation ownership.
         """
+        reserved = self.engine.list_reserved_seeders()
         return self.stamp_view(
+            reserved=[(key.task_instance_id, key.as_of_date) for key in sorted(reserved)],
             items=[
                 dict(
                     group=t.source.task_group_id,
@@ -53,7 +55,7 @@ class ManagementRoutes(RuntimeViews):
                     version=t.task_instance_version,
                     submission=t.source.submission_id,
                     current=t is self.engine.tasks[key],
-                    busy=key in self.engine.switching,
+                    busy=key in reserved,
                     active=t.active_id,
                     execution=t.attempts[-1],
                     dispatched=self.engine.executions[t.attempts[-1]].dispatched_at is not None,
@@ -61,7 +63,7 @@ class ManagementRoutes(RuntimeViews):
                 for key, versions in self.engine.versions.items()
                 for t in versions
                 if t.spec.task_id == "seeder" and t.source
-            ]
+            ],
         )
 
     async def register_seed(
@@ -84,7 +86,7 @@ class ManagementRoutes(RuntimeViews):
             if spec.task_id == "seeder":
                 old = self.engine.tasks.get(spec.key)
                 if (
-                    spec.key in self.engine.switching
+                    spec.key in self.engine.list_reserved_seeders()
                     or (old.task_instance_version if old else -1) != expected
                 ):
                     raise ProtocolError("seeder_changed")

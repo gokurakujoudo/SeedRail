@@ -81,7 +81,7 @@ tasks.prices.priority: limit
             "vendor.*business_calendar",
         ),
         (
-            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.business_calendar: calendars.ALL_WEEKDAYS',
+            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.priority: 2',
             "vendor.*argv",
         ),
         ('task_group_id: "backup"', "task_group_id"),

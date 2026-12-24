@@ -69,6 +69,7 @@ tasks.prices.skip_when: settlement.this_or_next_bd(as_of_date) != as_of_date
 
 - 保存后点击“检查并预览”。对 `pricing` 选择 2026-02-06，输入组合 A，核对行情命令及推导出的下周一 2026-02-09 的 Seeder 命令。每次模拟只覆盖所选日期和参数。模拟不生成 Seed 文件，不调用 Scheduler 或 Worker。
 - 每份启用的模板应自包含，不引用其他配置文件。普通任务直接在时间、依赖或命令字段里引用日历。仅接续任务配置 `seeder.business_calendar`。选择 LCL 原生的 `calendars.ALL_WEEKDAYS`、`calendars.ALL_DAYS`、周一至周日、月首月末、年首年末日历或衍生表达式。`"weekday"` 和 `"weekdays"` 都不能代替日历对象。旧文件导入成功只说明组标识通过检查，完整模拟仍可能失败。
+- 如果编辑器在 `tasks.prices.business_calendar` 下标红，删除这条普通任务声明。需要按周一至周五接续时，设置一次 `seeder.business_calendar: calendars.ALL_WEEKDAYS`。如果普通任务本身需要跳过休市日，请在 `tasks.prices.skip_when` 里显式判断。
 - 组级 `enabled: False` 表示停用。模拟检查组头后跳过，正式 Seeder 读到该设置时正常结束，不创建新文件，不覆盖已有文件。更改草稿不会影响已登记的任务。
 - 文件大小上限为 256 KiB。模板、说明和模拟输入都禁止传密。只填非敏感连接名，由业务程序在 Worker 本机取密。系统能识别部分常见敏感字段和凭据，可能误报或漏报。
 

@@ -66,12 +66,13 @@ function readString(value: SourceToken[]) {
   if (value.length === 1) return /^(['"])([^'"\\]*)\1$/.exec(value[0].text)?.[2]
 }
 
-function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue, inTask: boolean) {
+function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue, section: string) {
   // Only simple replacement fields have unambiguous names without evaluating LCL.
   for (const match of token.text.matchAll(/\{\{|\}\}|\{\s*([_\p{ID_Start}][\p{ID_Continue}]*)\s*\}/gu)) {
     const name = match[1]
-    if (!inTask && ['as_of_date', 'business_calendar', 'next_seeder_date'].includes(name)) report(token, scopeMessage)
-    if (name && !types.has(name) && !nativeCatalog.has(name)) {
+    if (!name) continue
+    checkScope(section, name, token, report)
+    if (!types.has(name) && !nativeCatalog.has(name)) {
       const start = token.start + match.index + match[0].indexOf(name)
       report({ ...token, start, text: name }, 'Unknown name in this f-string. Check the parameter or helper name.')
     }
@@ -79,6 +80,12 @@ function checkPlaceholders(token: SourceToken, types: Map<string, string>, repor
 }
 
 const scopeMessage = 'Use as_of_date in a task field or seeder field. Pass dates to helpers as arguments.'
+
+function checkScope(section: string, name: string, token: SourceToken, report: ReportIssue) {
+  if (section !== 'seeder' && ['business_calendar', 'next_seeder_date', 'seed_next'].includes(name))
+    report(token, 'Only seeder fields can use ' + name + '. Pass a calendar and date to helpers from a task field.')
+  else if (section !== 'tasks' && section !== 'seeder' && name === 'as_of_date') report(token, scopeMessage)
+}
 
 function validateField({ key, value }: FieldDeclaration, types: Map<string, string>, report: ReportIssue) {
   const path = key.text
@@ -88,8 +95,15 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
   if (section === 'seeder' && (!name || !getField(path))) report(key, 'Use seeder.<field> once per group.')
   if (section === 'tasks' && ['next_day_seeder', 'seeder'].includes(name))
     report(key, 'Move the continuation to seeder.argv.')
-  if (path === 'seeder.argv' && value.map((t) => t.text).join('') !== 'seed_next(next_seeder_date)')
+  const literal = value.map((t) => t.text).join('')
+  if (path === 'seeder.argv' && literal !== 'seed_next(next_seeder_date)')
     report(key, 'Use seed_next(next_seeder_date) for seeder.argv.')
+  if (
+    path === 'seeder.expected_exit_codes' &&
+    /^(?:None|none|\[(?:-?\d+,)*-?\d*,?\])$/.test(literal) &&
+    !/^\[0,?\]$/.test(literal)
+  )
+    report(key, 'Omit seeder.expected_exit_codes or set it to [0].')
   const metadata = getField(path)
   const choice = readString(value)
   const first = value[0]
@@ -99,7 +113,14 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     (['default', 'parameters', 'tasks', 'calendars', 'calendar_tables'].includes(name) || hostNames.has(name))
   )
     report(key, 'Choose a distinct parameter name. Shared defaults and reserved bindings are unavailable.')
-  if (['tasks', 'parameters'].includes(section) && (!field || !metadata))
+  if (section === 'tasks' && field === 'business_calendar')
+    report(
+      key,
+      'Remove ' +
+        path +
+        '. Use seeder.business_calendar for the next Seed date. In ordinary tasks, use the calendar directly in not_before or skip_when.',
+    )
+  else if (['tasks', 'parameters'].includes(section) && (!field || !metadata))
     report(key, 'Unknown field. Use ' + section + '.<name>.<field>.')
   if (path === 'task_instance_id_template') report(key, 'Use tasks.<name>.task_instance_id_template for each task.')
   if (section === 'calendars' || section === 'calendar_tables')
@@ -112,24 +133,16 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(first, 'Choose "str", "int", "bool" or "float" for ' + path + '.')
   if (inTask && choice !== undefined && field === 'initial_state' && !initialStates.includes(choice))
     report(first, 'Set ' + path + ' to "Initialized" or "Paused".')
-  if (inTask && field === 'retries' && /^-\d+$/.test(value.map((t) => t.text).join('')))
+  if (inTask && field === 'retries' && /^-\d+$/.test(literal))
     report(first, 'Set ' + path + ' to zero or a positive integer.')
   if (inTask && field === 'argv' && first.text === '[' && value.length === 2)
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
   for (const [index, token] of value.entries()) {
-    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, inTask)
+    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section)
     const [parent, member] = token.text.split('.')
-    if (
-      !scoped &&
-      !inTask &&
-      ['as_of_date', 'business_calendar', 'next_seeder_date'].includes(parent) &&
-      value[index - 1]?.text !== '.'
-    )
-      report(token, scopeMessage)
+    if (!scoped && value[index - 1]?.text !== '.') checkScope(section, parent, token, report)
     const receiver = types.get(parent) ?? nativeCatalog.get(parent)?.type
-    if (section === 'tasks' && ['business_calendar', 'next_seeder_date', 'seed_next'].includes(parent))
-      report(token, 'Only seeder fields can use ' + parent + '. Use calendars.ALL_WEEKDAYS in ordinary tasks.')
     if (member && (parent === 'calendars' || receiver === 'BDCalendar') && !findSymbol(token.text, types))
       report(token, 'Unknown calendar member. Try calendars.ALL_WEEKDAYS or choose a calendar from completion.')
     else if (
@@ -152,7 +165,7 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
   const expected = field === 'default' && section === 'parameters' ? types.get(name) : metadata?.type
   if (!expected || !actual || actual === 'unknown' || expected === 'unknown') return
   if (actual === 'list' && expected.startsWith('list[')) return
-  if (!expected.split(' | ').includes(actual))
+  if (!actual.split(' | ').every((type) => expected.split(' | ').includes(type)))
     report(
       first,
       `${path} expects ${expected}. Found ${actual}.` +

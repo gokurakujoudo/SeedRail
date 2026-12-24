@@ -5,6 +5,21 @@ import asyncio
 import pytest
 from scenarios.template_scenario import PRICING, make_request
 from seedrail_seeder.task_templates import preview_seed
+from seedrail_seeder.template_inputs import bind_template
+
+
+def test_explain_obsolete_price_calendar(tmp_path):
+    """Reject the retired task field while loading the parameter form.
+
+    :param tmp_path: Private market configuration directory.
+    :returns: None.
+    :raises AssertionError: A trader gets a valid form for an unusable template.
+    """
+    old = PRICING + "tasks.prices.business_calendar: calendars.ALL_WEEKDAYS\n"
+    with pytest.raises(
+        ValueError, match=r"tasks\.prices\.business_calendar.*seeder\.business_calendar"
+    ):
+        asyncio.run(bind_template(make_request(tmp_path, old, portfolio="UK")))
 
 
 @pytest.mark.parametrize(
@@ -55,7 +70,6 @@ def test_reject_stalled_date(tmp_path):
     :raises AssertionError: A continuation can request its own date.
     """
     from seedrail_seeder.task_templates import build_command
-    from seedrail_seeder.template_inputs import bind_template
 
     bound = asyncio.run(bind_template(make_request(tmp_path, portfolio="HK")))
     with pytest.raises(ValueError, match="after 2026-12-18"):

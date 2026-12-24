@@ -189,25 +189,23 @@ class SeedService(SeedViews):
         include = item.include
         expected = -1
         reason = ""
-        if same and include:
-            if user:
-                expected = same["version"]
-                confirmation = sha256(
-                    json.dumps(
-                        [runtime["source"], group, day, expected, series, item.version]
-                    ).encode()
-                ).hexdigest()
-                if item.confirmation != confirmation:
-                    return dict(
-                        status="confirm",
-                        confirmation=confirmation,
-                        group=group,
-                        day=day,
-                        existing=same,
-                    )
-            else:
-                include = False
-                reason = "existing_seeder"
+        reserved = ["seeder." + group, day] in runtime["reserved"]
+        if include and not user and (same or reserved):
+            include = False
+            reason = "existing_seeder"
+        elif same and include:
+            expected = same["version"]
+            confirmation = sha256(
+                json.dumps([runtime["source"], group, day, expected, series, item.version]).encode()
+            ).hexdigest()
+            if item.confirmation != confirmation:
+                return dict(
+                    status="confirm",
+                    confirmation=confirmation,
+                    group=group,
+                    day=day,
+                    existing=same,
+                )
         elif item.confirmation:
             raise ProtocolError("seeder_changed")
         tasks = preview["tasks"]

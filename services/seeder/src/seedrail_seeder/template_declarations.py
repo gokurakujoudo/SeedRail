@@ -91,6 +91,12 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
             )
         if root == "tasks" and name in {"seeder", "next_day_seeder"}:
             raise ValueError(f"Move {path} to seeder.<field> in {config.root_origin.name}.")
+        if root == "tasks" and field == "business_calendar":
+            raise ValueError(
+                f"Remove {path} from {config.root_origin.name}. Use seeder.business_calendar "
+                "for the next Seed date. Use the calendar directly in not_before or skip_when "
+                "to schedule an ordinary task."
+            )
         sections[root].setdefault(name, []).append(field)
     for task, fields in sections["tasks"].items():
         if "task_instance_id_template" not in fields:

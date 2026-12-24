@@ -87,7 +87,9 @@ def collect_series(db: sqlite3.Connection, items: list[dict[str, Any]]) -> list[
         instance = instances.get("desk." + row["id"])
         run = dict(info, status=row["status"], instance=instance)
         group["history"].append(run)
-        if info["include"] and (group["link"] is None or group["link"]["day"] < info["day"]):
+        if not info["include"] or row["status"] == "rejected":
+            continue
+        if group["link"] is None or group["link"]["day"] < info["day"]:
             group.update(link=run, status="broken")
             if instance and instance["current"] and instance["active"]:
                 group.update(

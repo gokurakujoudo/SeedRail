@@ -53,6 +53,8 @@ def test_share_missing_portfolio(tmp_path):
             await send_action(desk, "request_changes", make_change(**key), voter)
             assert (await send_action(desk, "review", ref))["requests"] == ["rates"]
             await send_action(desk, "approve", make_change(**ref), voter)
+            await reject_action(desk, "withdraw", make_change(**key), "unexpected_trial", voter)
+            assert (await send_action(desk, "review", ref))["approvals"] == ["rates"]
             await reject_action(
                 desk, "merge_review", make_change(**ref), "failure_reason_required", desk.admin
             )

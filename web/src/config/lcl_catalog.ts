@@ -69,6 +69,11 @@ for (const [path, item] of fieldCatalog) {
 describeField('seeder.business_calendar', 'BDCalendar', '必填。仅用于 Seeder，按此日历推算下一业务日。')
 describeField('seeder.not_before', 'datetime', '必填。启动时刻最多比业务日期提前 30 天。')
 describeField('seeder.argv', 'list[str]', '必填。使用 seed_next(next_seeder_date) 引用接续日期，直接提交任务。')
+describeField(
+  'seeder.expected_exit_codes',
+  'list[int]',
+  '省略时使用 [0]，仅允许 [0]。退出码 3 表示组未激活，跳过接续。',
+)
 
 export function getField(path: string) {
   return fieldCatalog.get(path.replace(/^(tasks|parameters)\.[^.]+\./u, '$1.'))

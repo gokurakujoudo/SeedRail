@@ -56,16 +56,43 @@ it('infers date, calendar, command and runtime input types across forward refere
   })
 })
 
+it('treats the first-day comparison as a condition, not the type of the dependency', () => {
+  const field = 'tasks.close.depends'
+  const previous = '{"task_instance_id":"nav","as_of_date":prior}'
+  const source = pricing + '\n' + field + ': ' + previous + ' if as_of_date > prior else None'
+  const report = analyzeTemplate(source)
+  expect(report.issues).toEqual([])
+  expect(report.types.get(field)).toBe('dict | None')
+  expect(readErrors(source.replace('else None', 'else False'))).toContain('dict | bool')
+  expect(readErrors(source.replace('else None', 'else ' + previous))).toBe('')
+  expect(readErrors(source.replace('else None', 'else None if count else None'))).toBe('')
+})
+
+it('explains the obsolete prices field without flagging the weekday calendar', () => {
+  const source =
+    pricing.replaceAll('tasks.close.', 'tasks.prices.') + '\ntasks.prices.business_calendar: calendars.ALL_WEEKDAYS'
+  expect(analyzeTemplate(source).issues).toEqual([
+    expect.objectContaining({
+      startColumn: 1,
+      endColumn: 'tasks.prices.business_calendar'.length + 1,
+      message: expect.stringContaining('seeder.business_calendar'),
+    }),
+  ])
+  expect(readErrors(pricing.replace('to_ymd(prior)', 'f"{next_seeder_date}"'))).toContain('Only seeder')
+  expect(readErrors(pricing + '\nseeder.expected_exit_codes: [3]')).toContain('[0]')
+  expect(readErrors(pricing + '\nseeder.expected_exit_codes: [0]')).toBe('')
+})
+
 it.each(['"weekday"', '"weekdays"', 'calendars.WEEKDAY', 'weekday'])(
   'points the user to the native calendar when given %s',
   (value) => {
     const result = analyzeTemplate(
-      pricing.replace('seeder.argv: seed_next(next_seeder_date)', 'tasks.close.business_calendar: ' + value),
+      pricing.replace('seeder.business_calendar: desk_calendar', 'seeder.business_calendar: ' + value),
     )
     expect(result.issues).toContainEqual(
       expect.objectContaining({
-        startLineNumber: 5,
-        message: expect.stringContaining('Unknown field'),
+        startLineNumber: 16,
+        message: expect.stringContaining('calendars.ALL_WEEKDAYS'),
       }),
     )
   },
@@ -146,7 +173,7 @@ parameters.region_code.default: "UK"
     holidays: 'BDCalendar',
     choices: 'set',
     args: 'unknown',
-    label: 'unknown',
+    label: 'str',
     open_day: 'unknown',
     readable: 'str',
     flags: 'int',

@@ -105,6 +105,8 @@ def record_action(
         else:
             if actor == review["owner"]:
                 raise ProtocolError("author_vote", 403)
+            if action == "withdraw" and item.trial:
+                raise ProtocolError("unexpected_trial", 422)
             if action == "approve" and review["checks"] not in ("passed", "partial"):
                 raise ProtocolError("checks_required")
             if (
