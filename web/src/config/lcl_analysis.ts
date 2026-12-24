@@ -66,16 +66,19 @@ function readString(value: SourceToken[]) {
   if (value.length === 1) return /^(['"])([^'"\\]*)\1$/.exec(value[0].text)?.[2]
 }
 
-function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue) {
+function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue, inTask: boolean) {
   // Only simple replacement fields have unambiguous names without evaluating LCL.
   for (const match of token.text.matchAll(/\{\{|\}\}|\{\s*([_\p{ID_Start}][\p{ID_Continue}]*)\s*\}/gu)) {
     const name = match[1]
+    if (!inTask && ['as_of_date', 'business_calendar'].includes(name)) report(token, scopeMessage)
     if (name && !types.has(name) && !nativeCatalog.has(name)) {
       const start = token.start + match.index + match[0].indexOf(name)
       report({ ...token, start, text: name }, 'Unknown name in this f-string. Check the parameter or helper name.')
     }
   }
 }
+
+const scopeMessage = 'Use as_of_date and business_calendar inside a task field. Pass them to helpers as arguments.'
 
 function validateField({ key, value }: FieldDeclaration, types: Map<string, string>, report: ReportIssue) {
   const path = key.text
@@ -111,8 +114,15 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
   for (const [index, token] of value.entries()) {
-    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report)
+    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section === 'tasks')
     const [parent, member] = token.text.split('.')
+    if (
+      !scoped &&
+      section !== 'tasks' &&
+      ['as_of_date', 'business_calendar'].includes(parent) &&
+      value[index - 1]?.text !== '.'
+    )
+      report(token, scopeMessage)
     const receiver = types.get(parent) ?? nativeCatalog.get(parent)?.type
     if (member && (parent === 'calendars' || receiver === 'BDCalendar') && !findSymbol(token.text, types))
       report(token, 'Unknown calendar member. Try calendars.ALL_WEEKDAYS or choose a calendar from completion.')

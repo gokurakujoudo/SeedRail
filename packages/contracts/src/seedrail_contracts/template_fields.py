@@ -60,7 +60,7 @@ class DependencyTree(TemplateFields):
         )
 
 
-class TaskTemplate(TemplateFields):
+class CommandFields(TemplateFields):
     """Validate evaluated task fields before publishing a scheduler definition."""
 
     argv: list[str] = Field(min_length=1)
@@ -90,6 +90,7 @@ class TaskTemplate(TemplateFields):
             key=key,
             task_id=task_id,
             business_calendar=calendar,
+            skip_when=isinstance(self, TaskTemplate) and self.skip_when,
             argv=tuple(self.argv),
             expected_exit_codes=self.expected_exit_codes,
             initial_state=TaskState(self.initial_state),
@@ -104,3 +105,9 @@ class TaskTemplate(TemplateFields):
             env=tuple(self.env.items()),
             cwd=self.cwd,
         )
+
+
+class TaskTemplate(CommandFields):
+    """Validate the boolean skip decision for a formal task after LCL evaluation."""
+
+    skip_when: bool = False

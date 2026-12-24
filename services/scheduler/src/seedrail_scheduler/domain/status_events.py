@@ -120,7 +120,11 @@ def record_instance(
 
 
 def record_completion(
-    events: list[StatusEvent], previous: TaskExecution, completed: TaskExecution, superseded: bool
+    events: list[StatusEvent],
+    previous: TaskExecution,
+    completed: TaskExecution,
+    superseded: bool,
+    reason: str,
 ) -> None:
     """Emit the final attempt result before a new attempt can be allocated.
 
@@ -130,11 +134,12 @@ def record_completion(
     :param events: Notifications for the current frame.
     :param previous: Execution just before closure.
     :param completed: Immutable terminal attempt.
+    :param reason: Optional scheduling policy behind the completion.
     :param superseded: Whether replacement caused the stop.
     :returns: None.
     """
     eid = completed.execution_id
-    reason = completed.error or f"Execution {eid} ended in {completed.outcome}."
+    reason = completed.error or reason or f"Execution {eid} ended in {completed.outcome}."
     record_execution(events, completed, previous.state, reason)
     if completed.outcome in (TaskState.FAILURE, TaskState.ERROR) and not superseded:
         events.append(

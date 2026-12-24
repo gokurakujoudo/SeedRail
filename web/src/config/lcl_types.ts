@@ -43,6 +43,7 @@ export function inferExpression(tokens: SourceToken[], types: Map<string, string
     const kind = entry?.args !== undefined ? 'callable' : entry?.type
     return head.type ?? types.get(word) ?? kind ?? 'unknown'
   }
+  if (word === '(' && splitExpressions(tokens, ['->']).length > 1) return 'callable'
   if (word === 'not' || splitExpressions(tokens, comparisons).length > 1) return 'bool'
   if (tokens.some((token) => ['if', 'for', 'and', 'or', '??'].includes(token.text))) return 'unknown'
   const operands = splitExpressions(tokens, arithmetic)

@@ -42,16 +42,16 @@ tasks.prices.expected_exit_codes: [0, 2]
 
 tasks.next_day_seeder.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS
-next_date: business_calendar.next_bd(as_of_date)
-tasks.next_day_seeder.argv: seed_next(next_date, f"prices-{next_date}.json")
+next_date: (cal, d) -> cal.next_bd(d)
+tasks.next_day_seeder.argv: seed_next(next_date(business_calendar, as_of_date), f"{task_group_id}-{next_date(business_calendar, as_of_date)}.json")
 tasks.next_day_seeder.expected_exit_codes: [0]
 ```
 
 顶层 `enabled` 默认为 `True`。将它设为布尔常量 `False` 后，Seeder 的 `seed` 命令检查组头，报告该组已禁用并以 0 退出。文件须能解析，但无需解析引用、提供组参数或求值任务。此时不会写出 Seed，原有同名文件保持不变。不要把旧文件当成本次产物。已有任务和下游记录不会改变。只暂停某一天的接续时，取消该日的 Seeder 任务实例即可。
 
-组模板必须声明固定的 `task_group_template_id` 和表达式 `task_group_id_template`。Seeder 校验参数后，按业务日和参数求值一次，得到 `task_group_id`。本例传入组合 A 后，组模板 ID 为 `pricing`，组 ID 为 `pricing.A`。Seed 文件会保存这两个值。
+组模板必须声明固定的 `task_group_template_id` 和表达式 `task_group_id_template`。Seeder 校验参数后，按组模板标识和参数求值一次，得到 `task_group_id`。本例传入组合 A 后，组模板 ID 为 `pricing`，组 ID 为 `pricing.A`。Seed 文件会保存这两个值。
 
-Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` 分别为 `prices` 和 `next_day_seeder`。每个任务都必须声明自己的 `task_instance_id_template`、`business_calendar` 和 `argv`。文件顶层不能设置共用的 `task_instance_id_template`。组级辅助表达式（如 `next_date`）仍可供任务使用。不要另写 `tasks` 数组或 `parameters` 字典。
+Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` 分别为 `prices` 和 `next_day_seeder`。每个任务都必须声明自己的 `task_instance_id_template`、`business_calendar` 和 `argv`。文件顶层不能设置共用的 `task_instance_id_template`。组级表达式（含 `task_group_id_template`）不能直接读取 `business_calendar` 或 `as_of_date`。组内可以定义函数，在任务字段里传入日历和日期。不要另写 `tasks` 数组或 `parameters` 字典。
 
 | 参数声明 | 含义 |
 | --- | --- |
@@ -72,6 +72,18 @@ Seeder 从 `tasks.<name>.<field>` 自动发现任务，示例中的 `task_id` �
 ```text
 tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_of_date":business_calendar.prev_bd(as_of_date), "required":"Success"}
 ```
+
+## 三个日历如何配合
+
+[完整的 group_1 示例](../services/seeder/tests/scenarios/group_1.lclcfg)中，X 为周一至周五，Y 为周二至周五，Z 为周五。三个日历都由具体任务引用。Seeder 为每个任务绑定本次业务日期和该任务的日历，在导出时算出时间和跳过条件。Scheduler 读取已经算好的值。
+
+- `next_day_seeder` 用 X 的 `next_bd` 选择下一批业务日期。12 月 18 日周五的命令导出 12 月 21 日周一的 Seed。手工指定日期仍可补 Seed 休市日。
+- A 用 Y 的 `next_bd` 计算启动窗口。周五和周一两批 A 都在 12 月 22 日周二 09:00（UTC+8）开放，命令各自收到原业务日期。
+- B 用 `tasks.B.skip_when: business_calendar.this_or_next_bd(as_of_date) != as_of_date` 跳过 Z 休市日。周五正常执行，周一在登记时跳过。若只允许当日启动，还要像示例一样配置 `deadline`。
+
+`skip_when` 默认为 `False`，必须求值为布尔值。为 `True` 时，仍完整校验任务、命令和依赖图。Scheduler 激活该版本时创建首次执行并当帧记为 `Skipped`，优先于 `Paused`，不占 Worker 槽位。省略 `required` 的下游接受此结果，显式要求 `Success` 的下游仍等待。人工 Force Rerun 和后续重试都不会再检查该条件。重新导入同一定义不会重复跳过。
+
+`seed_next(day, output)` 的第二个参数是下一批 Seed 文件的路径。路径相对于执行该命令的工作目录。文件包含目标业务日期、组标识、参数和每个任务已求值的定义。生成命令、执行命令导出文件、显式提交文件是三步。仅完成导出时 Scheduler 还没有登记新任务。
 
 ## 预览与导出
 

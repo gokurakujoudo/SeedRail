@@ -71,7 +71,12 @@ def test_isolate_portfolios(tmp_path):
         (PRICING.replace('f"{task_group_id}.{task_id}"', "42"), "string ID"),
         (PRICING.replace('f"{task_group_id}.{task_id}"', '"  "'), "nonblank"),
         (ROLLOVER.replace(".{task_id}", ""), "prices.*next_day_seeder.*both render"),
-        (ROLLOVER.replace("seed_next(next_date", "seed_next(as_of_date"), "after 2026-12-18"),
+        (
+            ROLLOVER.replace(
+                "seed_next(next_date(business_calendar, as_of_date)", "seed_next(as_of_date"
+            ),
+            "after 2026-12-18",
+        ),
         (
             PRICING.replace(
                 '["import", source, portfolio, f"{as_of_date}"]', '["seedrail-seeder"]'

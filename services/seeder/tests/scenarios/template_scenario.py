@@ -22,8 +22,8 @@ ROLLOVER = (
     PRICING
     + """tasks.next_day_seeder.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS
-next_date: business_calendar.next_bd(as_of_date)
-tasks.next_day_seeder.argv: seed_next(next_date, f"prices-{next_date}.json")
+next_date: (cal, d) -> cal.next_bd(d)
+tasks.next_day_seeder.argv: seed_next(next_date(business_calendar, as_of_date), f"prices-{next_date(business_calendar, as_of_date)}.json")
 tasks.next_day_seeder.expected_exit_codes: [0]
 """
 )
@@ -37,9 +37,9 @@ tasks.stock.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.stock.business_calendar: calendars.ALL_WEEKDAYS
 tasks.bond.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.bond.business_calendar: "bonds"
-previous: business_calendar.prev_bd(as_of_date)
-tasks.stock.argv: ["stock", portfolio, f"{previous}"]
-tasks.bond.argv: ["bond", portfolio, f"{previous}"]
+previous: (cal, d) -> cal.prev_bd(d)
+tasks.stock.argv: ["stock", portfolio, f"{previous(business_calendar, as_of_date)}"]
+tasks.bond.argv: ["bond", portfolio, f"{previous(business_calendar, as_of_date)}"]
 tasks.stock.not_before: at_time(as_of_date, "09:00+08:00")
 tasks.stock.deadline: at_time(as_of_date, "10:00+08:00")
 tasks.stock.timeout: duration(minutes=10)
@@ -50,7 +50,7 @@ tasks.stock.priority: 5
 tasks.stock.tags: ["equities","nav"]
 tasks.stock.cwd: "fund operations"
 tasks.stock.env: {"FUND":portfolio}
-tasks.stock.depends: {"rule":"ALL","children":[{"task_instance_id":f"pricing.{portfolio}.prices","as_of_date":previous,"required":"Success"},{"rule":"ANY","children":[{"task_instance_id":"fx.primary","as_of_date":as_of_date},{"task_instance_id":"fx.backup","as_of_date":as_of_date}]}]}
+tasks.stock.depends: {"rule":"ALL","children":[{"task_instance_id":f"pricing.{portfolio}.prices","as_of_date":previous(business_calendar, as_of_date),"required":"Success"},{"rule":"ANY","children":[{"task_instance_id":"fx.primary","as_of_date":as_of_date},{"task_instance_id":"fx.backup","as_of_date":as_of_date}]}]}
 tasks.bond.initial_state: "Paused"
 tasks.bond.expected_exit_codes: []
 """

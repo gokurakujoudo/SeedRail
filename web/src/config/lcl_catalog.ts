@@ -18,7 +18,7 @@ function describeField(path: string, type: string, description: string) {
 
 describeField('__LCL_VERSION__', 'int', '可选。只支持 1，须写在第一条声明。')
 describeField('task_group_template_id', 'str', '必填。固定的模板标识，与文件夹位置无关。')
-describeField('task_group_id_template', 'str', '必填。每次 Seed 根据业务日期和参数生成任务组 ID。')
+describeField('task_group_id_template', 'str', '必填。按组模板标识和参数生成任务组 ID。业务日期仅在任务字段中使用。')
 describeField('enabled', 'bool', '默认 True。False 只校验组头，跳过整个组，已登记的任务不受影响。')
 describeField('parameters', 'section', '按 parameters.参数名.字段 声明。表达式直接引用参数名。')
 describeField('parameters.type', 'str', '必填。每个参数单独声明 "str"、"int"、"bool" 或 "float"。')
@@ -33,7 +33,7 @@ describeField(
 describeField(
   'tasks.business_calendar',
   'BDCalendar',
-  '必填。此任务的业务日历。使用 calendars.ALL_WEEKDAYS 等原生日历或衍生表达式。',
+  '必填。此任务的业务日历，供表达式计算日期。休市日不会自动跳过任务。',
 )
 describeField(
   'tasks.argv',
@@ -44,6 +44,11 @@ describeField(
   'tasks.expected_exit_codes',
   'list[int] | None',
   '匹配则成功。省略、None 或 [] 允许任何按时正常结束的退出码。',
+)
+describeField(
+  'tasks.skip_when',
+  'bool',
+  '默认 False。为 True 时首次执行直接记为 Skipped，优先于 Paused。仍可强制重跑。',
 )
 describeField('tasks.initial_state', 'str', '默认 "Initialized"。设为 "Paused" 可在 Seed 后等待人工恢复。')
 describeField('tasks.tags', 'list[str]', '筛选能满足全部标签的 Worker。')
@@ -69,7 +74,7 @@ function addValues(names: string, type: string, description: string, args?: stri
   for (const name of names.split(' ')) nativeCatalog.set(name, { type, description, args })
 }
 
-addValues('as_of_date', 'date', '当前 Seed 请求的业务日期。')
+addValues('as_of_date', 'date', '当前 Seed 请求的业务日期，仅用于任务字段。')
 addValues('task_id', 'str', '当前 tasks 下的任务名。')
 addValues('task_group_id', 'str', '本次 Seed 已渲染的任务组 ID。')
 addValues('business_calendar', 'BDCalendar', '当前任务的业务日历。')

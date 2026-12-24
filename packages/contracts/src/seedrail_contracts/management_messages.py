@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from .control_actions import ControlAction
 from .rpc_messages import WireRecord
 from .task_definitions import InstanceKey, TaskSpec
-from .template_fields import TaskTemplate
+from .template_fields import CommandFields
 from .worker_dispatch import DispatchRequest
 
 type RequestKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$")]
@@ -30,7 +30,7 @@ type AccessRight = Literal[
 ]
 
 
-class TemporaryTask(TaskTemplate):
+class TemporaryTask(CommandFields):
     """Accept resolved fields only, without a caller-selected identity.
 
     :param as_of_date: Business date selected at the desk.

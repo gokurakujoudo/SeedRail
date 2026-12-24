@@ -12,10 +12,22 @@ tasks.close.retries: count
 tasks.close.not_before: at_time(as_of_date, "18:30+08:00")
 tasks.close.retry_delay: duration(seconds=10)
 desk_calendar: calendars.ALL_WEEKDAYS - calendars.FRIDAYS
-prior: business_calendar.prev_bd(as_of_date)
+prior: parse_ymd("20261218")
 parameters.fund.type: "str"
 parameters.count.type: "int"
 parameters.count.default: 0`
+
+it('restricts market dates to task fields and checks the weekly skip predicate', () => {
+  expect(readErrors(pricing + '\nnext_date: business_calendar.next_bd(as_of_date)')).toContain('task field')
+  expect(readErrors(pricing + '\nlabel: f"{as_of_date}"')).toContain('task field')
+  const helper = analyzeTemplate(pricing + '\nnext_date: (cal, d) -> cal.next_bd(d)')
+  expect(helper.issues).toEqual([])
+  expect(helper.types.get('next_date')).toBe('callable')
+  expect(
+    readErrors(pricing + '\ntasks.close.skip_when: business_calendar.this_or_next_bd(as_of_date) != as_of_date'),
+  ).toBe('')
+  expect(readErrors(pricing + '\ntasks.close.skip_when: "False"')).toContain('expects bool')
+})
 
 function readErrors(source: string) {
   return analyzeTemplate(source)
@@ -95,8 +107,8 @@ parameters.重试.type: 'float'
 parameters.重试.default: .75
 wire: b"abc"
 marker!: 'label'
-expiry: calendars.nth_business_day_of_month(desk_calendar, -1).this_or_prev_bd(as_of_date)
-day: calendars.ALL_DAYS.next_bd(as_of_date)
+expiry: calendars.nth_business_day_of_month(desk_calendar, -1).this_or_prev_bd(prior)
+day: calendars.ALL_DAYS.next_bd(prior)
 window: (count + 1)
 ratio: count / 2
 valid: count > 0
@@ -105,7 +117,7 @@ holidays: ~desk_calendar
 choices: {'a', 'b'}
 args: [str(n) for n in range(count)]
 label: fund if count else "empty"
-open_day: as_of_date + duration(days=1)
+open_day: prior + duration(days=1)
 readable: text.join(",", [fund])
 flags: 0x1e
 escaped: f"{{strategy}} {fund}"

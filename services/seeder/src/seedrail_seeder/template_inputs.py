@@ -123,7 +123,7 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
     group = await read_group(config)
     values = resolve_parameters(group, names, request.parameters)
-    async with config.to_frame(preset={**values, "as_of_date": request.as_of_date}) as frame:
+    async with config.to_frame(preset={**values}) as frame:
         group_id = await frame.get("task_group_id_template")
     if not isinstance(group_id, str) or not group_id.strip():
         raise ValueError(

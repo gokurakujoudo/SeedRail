@@ -67,6 +67,10 @@ function getSuggestions(prefix: string, types: Map<string, string>) {
     for (const name of languageKeywords)
       if (!entries.has(name)) entries.set(name, { type: 'keyword', description: 'LCL 关键字。' })
   }
+  if (!key.startsWith('tasks.')) {
+    entries.delete('as_of_date')
+    entries.delete('business_calendar')
+  }
   return entries
 }
 

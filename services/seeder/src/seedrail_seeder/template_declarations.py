@@ -3,6 +3,7 @@
 from typing import Literal
 
 from lclang.config import Config
+from lclang.lang.runtime import analyze_dependencies
 from pydantic import BaseModel, ConfigDict, Field
 from seedrail_contracts.seed_batches import ParameterValue
 
@@ -46,8 +47,15 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
         repeats a group identity or field.
     """
     sections: dict[str, dict[str, list[str]]] = {"parameters": {}, "tasks": {}}
-    for path in config.definitions:
+    for path, declaration in config.definitions.items():
         root, _, suffix = path.partition(".")
+        if root != "tasks":
+            for reference in analyze_dependencies(declaration.expression):
+                if reference.name in {"business_calendar", "as_of_date"}:
+                    raise ValueError(
+                        f"{path} in {config.root_origin.name} cannot read {reference.name} outside a task field. "
+                        "Pass dates and calendars as function arguments, for example (cal, d) -> cal.next_bd(d)."
+                    )
         if path == "task_instance_id_template":
             raise ValueError(
                 f"Move the task ID expression to tasks.<name>.task_instance_id_template for each task in {config.root_origin.name}."

@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
-from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
+from seedrail_contracts.task_definitions import InstanceKey, TaskSpec, TaskState
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
 from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
 from seedrail_scheduler.domain.frame_events import StateChange
@@ -233,7 +233,12 @@ class VersionScheduler(ExecutionLifecycle):
                 f"Activated version {version}.",
             )
             self.queue_execution(task)
-            self.activate_task(task)
+            if task.spec.skip_when:
+                self.finish_execution(
+                    task, TaskState.SKIPPED, reason="Seed condition skip_when was true."
+                )
+            else:
+                self.activate_task(task)
             self._dirty.update(self.graph.downstream.get(key, ()))
             status = ImportStatus.REPLACED if version else ImportStatus.ADDED
             self.current_frame.receipts.append(request.make_receipt(key, status, version))

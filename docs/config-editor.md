@@ -49,13 +49,17 @@
 
 ## 在编辑器使用 LCL
 
-在 `tasks.prices.` 后查看任务字段，输入 `calendars.` 或按 `Ctrl+Space` 查看补全。悬停在字段或变量上可查看含义和推断类型。比如下列三行中，`settlement` 是日历，`prior` 是日期。
+在 `tasks.prices.` 后查看任务字段，输入 `calendars.` 或按 `Ctrl+Space` 查看补全。悬停在字段或变量上可查看含义和推断类型。下例在组内声明日历和函数，任务将自己的日历与日期作为参数传给函数。
 
 ```lcl
 settlement: calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)
 tasks.prices.business_calendar: settlement
-prior: business_calendar.prev_bd(as_of_date)
+prior: (cal, d) -> cal.prev_bd(d)
+tasks.prices.argv: ["prices", f"{prior(business_calendar, as_of_date)}"]
+tasks.prices.skip_when: business_calendar.this_or_next_bd(as_of_date) != as_of_date
 ```
+
+组级表达式不能直接读取 `business_calendar` 或 `as_of_date`。`skip_when` 在 [Seed 时求值](seed-handoff.md#三个日历如何配合)，可在正式检查或个人试跑中比较不同业务日期的结果。
 
 编辑器在浏览器内检查字段、常见语法错误、引用和可推断的类型。动态表达式可能无法静态确定，最终以保存后的 Seeder 模拟为准。标红不阻止保存半成品。未保存源码不会因补全或悬停发送给服务器。
 

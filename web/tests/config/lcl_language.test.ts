@@ -8,7 +8,7 @@ tasks.prices.business_calendar: calendars.ALL_WEEKDAYS
 tasks.prices.task_instance_id_template: f"pricing.{组合}"
 tasks.prices.argv: ["prices", 组合]
 parameters.组合.type: "str"
-prior: business_calendar.prev_bd(as_of_date)
+prior: parse_ymd("20261218")
 # closing prices
 `
 
@@ -96,7 +96,7 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   const labels = (line: string) => desk.getSuggestions(line).map((item) => item.label)
   expect(desk.inspectWord(3, 18)).toContain('业务日历')
   expect(desk.inspectWord(7, 1)).toContain('prior · date')
-  expect(desk.inspectWord(7, 15)).toContain('前一个业务日')
+  expect(desk.inspectWord(7, 15)).toContain('解析 YYYYMMDD')
   expect(desk.inspectWord(2, 28)).toContain('str')
   expect(desk.inspectWord(8, 4)).toBeUndefined()
   expect(desk.inspectWord(9, 4)).toBeUndefined()
@@ -107,6 +107,9 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   expect(labels('tasks.prices.')).toContain('expected_exit_codes')
   expect(labels('parameters.组合.')).toContain('display_title')
   expect(labels('parameters.组合.type: ')).toEqual(['"str"', '"int"', '"bool"', '"float"'])
+  expect(labels('tasks.prices.')).toContain('skip_when')
+  expect(labels('helper: ')).not.toContain('as_of_date')
+  expect(labels('tasks.prices.skip_when: ')).toContain('business_calendar')
   expect(labels('market.type: ')).toContain('prior')
   expect(labels('tasks.prices.initial_state: "P')).toEqual(['Initialized', 'Paused'])
   expect(labels('tasks.prices.business_calendar: ')).toContain('calendars.ALL_WEEKDAYS')

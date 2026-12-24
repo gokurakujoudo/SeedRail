@@ -14,75 +14,74 @@ parameters.currency.type: "str"
 parameters.currency.default: "GBP"
 
 # Calendar expressions resolve in each task's own frame.
-previous_day: business_calendar.prev_bd(as_of_date)
-next_date: business_calendar.next_bd(as_of_date)
-identity: f"{task_group_id}.{task_id}"
+previous_day: (cal, d) -> cal.prev_bd(d)
+next_date: (cal, d) -> cal.next_bd(d)
 # Print the intended operation without sending orders or changing business data.
-demo: ["python", "-c", "import sys; print(*sys.argv[1:])", task_id, portfolio, f"{as_of_date}"]
+demo: (name, book, day) -> ["python", "-c", "import sys; print(*sys.argv[1:])", name, book, f"{day}"]
 
-tasks.carry_nav.task_instance_id_template: identity
+tasks.carry_nav.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.carry_nav.business_calendar: calendars.ALL_WEEKDAYS
 tasks.carry_nav.not_before: at_time(as_of_date, "07:00+00:00")
-tasks.carry_nav.argv: demo + [f"{previous_day}"]
+tasks.carry_nav.argv: demo(task_id, portfolio, as_of_date) + [f"{previous_day(business_calendar, as_of_date)}"]
 tasks.carry_nav.expected_exit_codes: [0]
-tasks.carry_nav.depends: {"task_instance_id":f"{task_group_id}.publish_nav","as_of_date":previous_day,"required":"Success"} if as_of_date > parse_ymd(first_day) else None
+tasks.carry_nav.depends: {"task_instance_id":f"{task_group_id}.publish_nav","as_of_date":previous_day(business_calendar, as_of_date),"required":"Success"} if as_of_date > parse_ymd(first_day) else None
 
-tasks.custody_positions.task_instance_id_template: identity
+tasks.custody_positions.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.custody_positions.business_calendar: calendars.ALL_WEEKDAYS
 tasks.custody_positions.not_before: at_time(as_of_date, "07:20+00:00")
-tasks.custody_positions.argv: demo + ["custodian"]
+tasks.custody_positions.argv: demo(task_id, portfolio, as_of_date) + ["custodian"]
 tasks.custody_positions.expected_exit_codes: [0]
 
-tasks.shadow_positions.task_instance_id_template: identity
+tasks.shadow_positions.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.shadow_positions.business_calendar: calendars.ALL_DAYS
 tasks.shadow_positions.not_before: at_time(as_of_date, "07:25+00:00")
-tasks.shadow_positions.argv: demo + ["internal"]
+tasks.shadow_positions.argv: demo(task_id, portfolio, as_of_date) + ["internal"]
 tasks.shadow_positions.expected_exit_codes: [0]
 
-tasks.universe.task_instance_id_template: identity
+tasks.universe.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.universe.business_calendar: calendars.ALL_WEEKDAYS
 tasks.universe.not_before: at_time(as_of_date, "08:00+00:00")
-tasks.universe.argv: demo + ["holdings"]
+tasks.universe.argv: demo(task_id, portfolio, as_of_date) + ["holdings"]
 tasks.universe.expected_exit_codes: [0]
 tasks.universe.depends: {"rule":"ALL","children":[{"task_instance_id":f"{task_group_id}.carry_nav","as_of_date":as_of_date,"required":"Success"}, {"rule":"ANY","children":[{"task_instance_id":f"{task_group_id}.custody_positions","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"{task_group_id}.shadow_positions","as_of_date":as_of_date,"required":"Success"}]}]}
 
-tasks.cash_ledger.task_instance_id_template: identity
+tasks.cash_ledger.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.cash_ledger.business_calendar: calendars.ALL_DAYS
 tasks.cash_ledger.not_before: at_time(as_of_date, "15:00+00:00")
-tasks.cash_ledger.argv: demo + [currency, f"{previous_day}"]
+tasks.cash_ledger.argv: demo(task_id, portfolio, as_of_date) + [currency, f"{previous_day(business_calendar, as_of_date)}"]
 tasks.cash_ledger.expected_exit_codes: [0]
 
-tasks.mark_positions.task_instance_id_template: identity
+tasks.mark_positions.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.mark_positions.business_calendar: calendars.ALL_WEEKDAYS
 tasks.mark_positions.not_before: at_time(as_of_date, "16:45+00:00")
-tasks.mark_positions.argv: demo + [currency]
+tasks.mark_positions.argv: demo(task_id, portfolio, as_of_date) + [currency]
 tasks.mark_positions.expected_exit_codes: [0]
 tasks.mark_positions.depends: {"rule":"ALL","children":[{"task_instance_id":f"{task_group_id}.universe","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"market_close.{portfolio}.publish_prices","as_of_date":as_of_date,"required":"Success"}]}
 
-tasks.calculate_nav.task_instance_id_template: identity
+tasks.calculate_nav.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.calculate_nav.business_calendar: calendars.ALL_WEEKDAYS
 tasks.calculate_nav.not_before: at_time(as_of_date, "16:50+00:00")
-tasks.calculate_nav.argv: demo + [currency]
+tasks.calculate_nav.argv: demo(task_id, portfolio, as_of_date) + [currency]
 tasks.calculate_nav.expected_exit_codes: [0]
 tasks.calculate_nav.depends: {"rule":"ALL","children":[{"task_instance_id":f"{task_group_id}.mark_positions","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"{task_group_id}.cash_ledger","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"market_close.{portfolio}.fx_fix","as_of_date":as_of_date,"required":"Success"}]}
 
-tasks.check_limits.task_instance_id_template: identity
+tasks.check_limits.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.check_limits.business_calendar: calendars.nth_business_day_of_month(calendars.ALL_WEEKDAYS, -1)
 tasks.check_limits.not_before: at_time(as_of_date, "16:55+00:00")
-tasks.check_limits.argv: demo + ["month-end-reference", f"{previous_day}"]
+tasks.check_limits.argv: demo(task_id, portfolio, as_of_date) + ["month-end-reference", f"{previous_day(business_calendar, as_of_date)}"]
 tasks.check_limits.expected_exit_codes: [0]
 tasks.check_limits.depends: {"rule":"ALL","children":[{"task_instance_id":f"{task_group_id}.calculate_nav","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"{task_group_id}.carry_nav","as_of_date":as_of_date,"required":"Success"}]}
 
-tasks.publish_nav.task_instance_id_template: identity
+tasks.publish_nav.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.publish_nav.business_calendar: calendars.ALL_WEEKDAYS
 tasks.publish_nav.not_before: at_time(as_of_date, "17:00+00:00")
-tasks.publish_nav.argv: demo + [currency]
+tasks.publish_nav.argv: demo(task_id, portfolio, as_of_date) + [currency]
 tasks.publish_nav.expected_exit_codes: [0]
 tasks.publish_nav.depends: {"rule":"ALL","children":[{"task_instance_id":f"{task_group_id}.check_limits","as_of_date":as_of_date,"required":"Success"}, {"task_instance_id":f"market_close.{portfolio}.validate_prices","as_of_date":as_of_date,"required":"Success"}]}
 
-tasks.next_day_seeder.task_instance_id_template: identity
+tasks.next_day_seeder.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS
 tasks.next_day_seeder.not_before: at_time(as_of_date, "18:00+00:00")
-tasks.next_day_seeder.argv: seed_next(next_date, f"{task_group_id}-{next_date}.json")
+tasks.next_day_seeder.argv: seed_next(next_date(business_calendar, as_of_date), f"{task_group_id}-{next_date(business_calendar, as_of_date)}.json")
 tasks.next_day_seeder.expected_exit_codes: [0]
 tasks.next_day_seeder.depends: {"task_instance_id":f"{task_group_id}.publish_nav","as_of_date":as_of_date,"required":"Success"}

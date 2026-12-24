@@ -210,7 +210,7 @@ def test_require_group_identity(tmp_path, field):
 
 
 def test_render_group_once_per_request(tmp_path):
-    """Use typed defaults and the business date without prefixing independent IDs.
+    """Use typed defaults and the portfolio without prefixing independent IDs.
 
     :param tmp_path: Isolated group file.
     :returns: None.
@@ -218,7 +218,7 @@ def test_render_group_once_per_request(tmp_path):
     """
     text = ROLLOVER.replace(
         'f"{task_group_template_id}.{portfolio}"',
-        'f"{task_group_template_id}.{as_of_date}.{source}"',
+        'f"{task_group_template_id}.{portfolio}.{source}"',
     )
     text = text.replace(
         'tasks.prices.task_instance_id_template: f"{task_group_id}.{task_id}"',
@@ -226,8 +226,8 @@ def test_render_group_once_per_request(tmp_path):
     )
     batch = asyncio.run(preview_seed(make_request(tmp_path, text, portfolio="A")))
     assert batch.task_group_template_id == "pricing"
-    assert batch.task_group_id == "pricing.2026-12-18.exchange"
+    assert batch.task_group_id == "pricing.A.exchange"
     assert {spec.key.task_instance_id for spec in batch.tasks} == {
         "market.A",
-        "pricing.2026-12-18.exchange.next_day_seeder",
+        "pricing.A.exchange.next_day_seeder",
     }

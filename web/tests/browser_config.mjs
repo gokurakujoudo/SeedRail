@@ -69,7 +69,7 @@ async function inspectLanguage(page) {
   })
   await page
     .locator('.monaco-hover')
-    .getByText(/next_date · date/)
+    .getByText(/next_date · callable/)
     .first()
     .waitFor()
   await page.keyboard.press('Escape')

@@ -1,13 +1,18 @@
 """Check resolved schedule inputs at the seeder boundary."""
 
+import asyncio
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from scenarios.settlement_scenario import DAY, LOCAL_WORKER
 from seedrail_contracts.task_definitions import (
     InstanceKey,
     TaskSpec,
+    TaskState,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+from seedrail_seeder.task_templates import preview_seed
+from seedrail_seeder.template_inputs import SeedRequest
 
 
 def test_calendar_resolved_times_and_seeder_command_are_opaque():
@@ -57,3 +62,38 @@ def test_calendar_resolved_times_and_seeder_command_are_opaque():
     ]
     assert scheduler.tasks[seed].spec.argv == argv
     assert len(scheduler.tasks) == 3  # Only the seeder creates the next business date.
+
+
+def test_settle_two_dates_on_tuesday():
+    """Dispatch two settlements on Tuesday while only Friday needs the weekly report.
+
+    :returns: None.
+    :raises AssertionError: A holiday causes a lost settlement or a duplicate report.
+    """
+    scheduler = StepScheduler()
+    zone = timezone(timedelta(hours=8))
+    friday, monday = date(2026, 12, 18), date(2026, 12, 21)
+    for day, target in [(friday, monday), (monday, date(2026, 12, 22))]:
+        batch = asyncio.run(
+            preview_seed(
+                SeedRequest(
+                    template=Path("tests/scenarios/group_1.lclcfg"), as_of_date=day, parameters={}
+                )
+            )
+        )
+        settlement, report, rollover = batch.tasks
+        assert settlement.argv[-1] == str(day)
+        assert report.skip_when is (day == monday)
+        assert rollover.argv[3] == target.strftime("%Y%m%d")
+        assert rollover.argv[-1] == f"group_1-{target}.json"
+        scheduler.post_events(datetime.combine(day, datetime.min.time(), zone), LOCAL_WORKER, batch)
+    dispatches = {}
+    for frame in scheduler.run_timeline():
+        assert not frame.rejected
+        for job in frame.dispatches:
+            dispatches[job.key] = frame.at
+    assert scheduler.tasks[InstanceKey("group_1.B", monday)].state == TaskState.SKIPPED
+    assert InstanceKey("group_1.B", monday) not in dispatches
+    assert dispatches[InstanceKey("group_1.B", friday)] == datetime(2026, 12, 18, 10, tzinfo=zone)
+    for day in (friday, monday):
+        assert dispatches[InstanceKey("group_1.A", day)] == datetime(2026, 12, 22, 9, tzinfo=zone)
