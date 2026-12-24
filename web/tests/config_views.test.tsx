@@ -27,7 +27,6 @@ const main = { ...other, version: 'v1', branch: null, official: 1 }
 const files = ['pricing', 'nav'].map((template) => ({
   template,
   folder_id: '',
-  stamp: 'file-' + template,
   head: 'v1',
   active: false,
 }))

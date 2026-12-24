@@ -62,7 +62,7 @@ def test_freeze_publication_choice(tmp_path):
 
 
 def test_enforce_root_boundaries(tmp_path):
-    """Allow only two-sided authorization for a market data transfer.
+    """Keep a market editor within the authorized desk after a rename.
 
     :param tmp_path: Isolated template database.
     :returns: None.
@@ -74,8 +74,8 @@ def test_enforce_root_boundaries(tmp_path):
     with pytest.raises(ValueError):
         DeskIdentity(principal="broker", rights=[], folders={"uk": ["audit"]})
 
-    async def move_quotes():
-        """Deny access to both direct references and receipts after a transfer.
+    async def rename_desk():
+        """Deny access to direct references and receipts after grant reassignment.
 
         :returns: None.
         """
@@ -88,17 +88,8 @@ def test_enforce_root_boundaries(tmp_path):
                 "create_folder",
                 ConfigRequest(request_id="bootstrap", parent_id="", name="Test desk"),
             )
-            from seedrail_management.reviews.folder_policy import guard_move
-
             req = make_change(name="Operations", parent_id="")
             folder = await send_action(desk, "create_folder", req)
-            with pytest.raises(ProtocolError):
-                guard_move(
-                    desk.store,
-                    "reader",
-                    "update_folder",
-                    ConfigRequest(folder_id=folder["folder_id"], parent_id="alternate"),
-                )
             assert await send_action(desk, "receipt", dict(request_id=req["request_id"])) == folder
             with pytest.raises(ProtocolError):
                 resolve_policy(desk.store.db, "deleted")
@@ -126,23 +117,22 @@ def test_enforce_root_boundaries(tmp_path):
             catalog = await send_action(desk, "status", headers=editor)
             assert len(catalog["folders"]) == len(catalog["files"]) == 1
             row = catalog["files"][0]
-            move = make_change(folder_id=b, stamp=row["stamp"])
-            for key in [a, b]:
-                await reject_action(
-                    desk,
-                    "move_file",
-                    move,
-                    "permission_denied",
-                    issue_market("single", "task_group_config_approval@" + key),
-                )
-            await send_action(
+            rename = make_change("", folder_id=a, stamp=catalog["folders"][0]["stamp"], name="UK")
+            await reject_action(
                 desk,
-                "move_file",
-                move,
+                "rename_folder",
+                rename,
+                "permission_denied",
                 issue_market(
                     "risk", f"task_group_config_approval@{a},task_group_config_approval@{b}"
                 ),
             )
+            await send_action(desk, "rename_folder", rename, editor)
+            assert (await send_action(desk, "status", headers=editor))["files"] == [row]
+            assert (
+                await send_action(desk, "receipt", dict(request_id=body["request_id"]), editor)
+            )["version"] == row["head"]
+            editor = issue_market("uk", "task_group_config_edit@" + b)
             assert not (await send_action(desk, "status", headers=editor))["files"]
             await reject_action(
                 desk,
@@ -155,7 +145,7 @@ def test_enforce_root_boundaries(tmp_path):
                 desk, "receipt", dict(request_id=body["request_id"]), "permission_denied", editor
             )
 
-    asyncio.run(move_quotes())
+    asyncio.run(rename_desk())
 
 
 def test_revise_activation(tmp_path):

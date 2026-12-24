@@ -13,7 +13,6 @@ export type FolderItem = { folder_id: string; parent_id: string; name: string; s
 export type TemplateFile = {
   template: string
   folder_id: string
-  stamp: string
   head: string
   active: boolean
   disabled?: boolean
@@ -64,9 +63,7 @@ const messages: Record<string, string> = {
   unknown_template: '模板不存在，请刷新列表。',
   folder_exists: '该目录下已有同名文件夹，请换一个名称。',
   folder_changed: '文件夹已变更，请刷新列表后重试。',
-  file_changed: '模板位置已变更，请刷新列表后重试。',
-  folder_not_empty: '只能删除空文件夹。请先移出其中的文件和子文件夹。',
-  folder_cycle: '不能将文件夹移入自身或其子文件夹。',
+  folder_not_empty: '只能删除空文件夹。',
   template_exists: '模板已存在，请从该模板新建支线。',
   invalid_config_name: '名称需以文字、数字、下划线或短横线开头，不能包含路径或首尾空格。',
   reserved_main: 'main 是保留名称，请为支线另取名字。',

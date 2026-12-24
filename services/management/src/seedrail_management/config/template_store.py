@@ -12,7 +12,6 @@ from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..identity.access_store import AccessStore, DeskIdentity
 from ..identity.folder_access import folder_path, template_path
-from ..reviews.folder_policy import capture_scope, guard_move
 from ..reviews.review_schema import confirm_deletion, install_reviews
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
@@ -45,7 +44,7 @@ class TemplateStore(MutationReceipts):
             CHECK ((official IS NULL AND branch IS NOT NULL AND name_key IS NOT NULL)
                 OR (official>0 AND branch IS NULL AND name_key IS NULL)),
             UNIQUE(template,name_key), UNIQUE(template,official));
-        CREATE TABLE IF NOT EXISTS receipt_targets(owner TEXT,request TEXT,template TEXT,scope TEXT,PRIMARY KEY(owner,request));
+        CREATE TABLE IF NOT EXISTS receipt_targets(owner TEXT,request TEXT,scope TEXT,PRIMARY KEY(owner,request));
         CREATE TABLE IF NOT EXISTS template_receipts(
             owner TEXT, request TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(owner,request));
         """)
@@ -61,7 +60,7 @@ class TemplateStore(MutationReceipts):
         with self.db:
             self.db.execute("BEGIN")
             files: list[dict[str, Any]] = []
-            for row in self.db.execute("""SELECT g.template,g.folder_id,g.stamp,g.head,g.active,p.version AS published,
+            for row in self.db.execute("""SELECT g.template,g.folder_id,g.head,g.active,p.version AS published,
                 v.source,COALESCE(x.sequence,0) AS sequence FROM template_groups g LEFT JOIN seed_publications p USING(template)
                 LEFT JOIN template_versions v ON v.version=p.version LEFT JOIN publication_revision x USING(template) ORDER BY g.template"""):
                 metadata = dict(row, active=bool(row["active"]))
@@ -136,12 +135,7 @@ class TemplateStore(MutationReceipts):
             if receipt:
                 return receipt
             old = folder_path(self.db, item.folder_id or "") if action == "delete_folder" else ()
-            before = None
-            if action in ("move_file", "update_folder"):
-                before = guard_move(self.store, owner, action, item)
-            if action == "move_file":
-                result = self.folders.move_file(item)
-            elif action in FOLDER_ACTIONS:
+            if action in FOLDER_ACTIONS:
                 result = self.folders.change_folder(action, item)
             else:
                 check_name(item.template)
@@ -153,29 +147,15 @@ class TemplateStore(MutationReceipts):
                 "INSERT INTO template_receipts VALUES(?,?,?,?)",
                 (owner, item.request_id, fingerprint, json.dumps(result)),
             )
-            if action in ("create_folder", "update_folder", "delete_folder"):
-                self.bind_receipt(
-                    owner, item.request_id, "", old or folder_path(self.db, result["folder_id"])
-                )
-            else:
-                self.bind_receipt(
-                    owner, item.request_id, item.template, template_path(self.db, item.template)
-                )
-            if before:
-                self.store.write_event(
-                    owner,
-                    "config_move",
-                    "changed",
-                    item.request_id,
-                    context=json.dumps(
-                        dict(before=before, after=capture_scope(self.db, action, item))
-                    ),
-                )
             context = result.copy()
-            if action in {"create_folder", "update_folder"}:
-                context.update(name=item.name, parent_id=item.parent_id or "")
-            elif action != "delete_folder":
+            if action in FOLDER_ACTIONS:
+                scope = old or folder_path(self.db, result["folder_id"])
+                if action != "delete_folder":
+                    context.update(name=item.name, parent_id=scope[-2])
+            else:
+                scope = template_path(self.db, item.template)
                 context["template"] = item.template
+            self.bind_receipt(owner, item.request_id, scope)
             self.store.write_event(
                 owner,
                 "config_" + action,
@@ -188,7 +168,7 @@ class TemplateStore(MutationReceipts):
     def create_version(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:
         """Create a named draft or initialize a new group with an inactive main.
 
-        :param owner: Editor or importing administrator.
+        :param owner: Editor of the target directory.
         :param action: Save a branch or import the first main version.
         :param item: Draft name and source copy, or the uploaded group text.
         :returns: Opaque identity and current write token.

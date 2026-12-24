@@ -4,7 +4,6 @@ import {
   ChevronRight,
   FileCode2,
   Folder,
-  FolderInput,
   FolderOpen,
   FolderPlus,
   FolderTree,
@@ -120,25 +119,15 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
             <small>
               {children.length} 个文件夹 · {files.length} 份模板
             </small>
-            {(d.editor || d.policy) && folder && (
+            {d.editor && folder && (
               <>
-                <button
-                  disabled={!d.editor}
-                  className="textButton"
-                  onClick={() => setAction({ title: '重命名文件夹', folder })}
-                >
+                <button className="textButton" onClick={() => setAction({ title: '重命名文件夹', folder })}>
                   <PencilLine size={15} />
                   重命名文件夹
                 </button>
-                {d.permits(folder.parent_id, 'approval') && (
-                  <button className="textButton" onClick={() => setAction({ title: '移动文件夹', folder })}>
-                    <FolderInput size={15} />
-                    移动文件夹
-                  </button>
-                )}
                 <button
                   className="textButton dangerAction"
-                  disabled={!empty || !d.editor}
+                  disabled={!empty}
                   title={empty ? '' : '只能删除空文件夹'}
                   onClick={() => {
                     if (confirm('删除空文件夹「' + folder.name + '」？')) {
@@ -195,16 +184,6 @@ export function FileBrowser({ desk: d }: { desk: ConfigDesk }) {
                     : '暂无主线版本'}
                 </span>
                 <small>{branches.length} 条支线</small>
-                {d.policy && (
-                  <button
-                    className="textButton"
-                    aria-label={'移动 ' + template + '.lclcfg'}
-                    onClick={() => setAction({ title: '移动文件', file })}
-                  >
-                    <FolderInput size={16} />
-                    移动
-                  </button>
-                )}
               </div>
             )
           })}

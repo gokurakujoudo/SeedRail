@@ -39,7 +39,7 @@ export function ConfigWorkspace() {
             </button>
             <h2>{d.template}.lclcfg</h2>
             {d.file && d.graph && (
-              <PublicationControl key={[d.template, d.file.sequence, d.file.stamp, d.file.head].join('/')} desk={d} />
+              <PublicationControl key={[d.template, d.file.sequence, d.file.head].join('/')} desk={d} />
             )}
             {d.page === 'source' ? (
               <>

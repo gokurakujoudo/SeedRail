@@ -165,11 +165,9 @@ class DeskActions:
             user.require_access(TEMPORARY if one_off else EXECUTE, scope)
         else:
             assert task
-            scope = folder_path(self.db, task.folder_id)
             one_off = True
             snapshot = await self.call_scheduler("identity")
-            if scope != folder_path(self.db, task.folder_id):
-                raise ProtocolError("scope_changed")
+            scope = folder_path(self.db, task.folder_id)
         source = str(snapshot["source"])
         cmd = OperatorCommand(
             source=source,

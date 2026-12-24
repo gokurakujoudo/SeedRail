@@ -87,7 +87,7 @@ def test_share_london_commands(tmp_path):
     from seedrail_management.management_command import parse_grants
 
     async def share_command(wire, engine, host):
-        """Move a desk while confirmation is in flight and check old permissions.
+        """Rename a desk between preview and confirmation and verify inherited access.
 
         :param wire: Private service network.
         :param engine: Local runtime.
@@ -103,14 +103,10 @@ def test_share_london_commands(tmp_path):
                 )["folder_id"]
                 for n in ("UK", "US")
             ]
-            child = (
-                await send_action(
-                    desk,
-                    "config/create_folder",
-                    make_change(name="London", parent_id=a),
-                    desk.admin,
-                )
-            )["folder_id"]
+            folder = await send_action(
+                desk, "config/create_folder", make_change(name="London", parent_id=a), desk.admin
+            )
+            child = folder["folder_id"]
             body = dict(
                 folder_id=child,
                 as_of_date="2026-02-09",
@@ -119,15 +115,9 @@ def test_share_london_commands(tmp_path):
             )
             preview = (await desk.post("temporary-tasks/preview", json=body)).json()["preview_id"]
             request = dict(preview_id=preview, request_id="confirm")
-            db = desk.service.db
-            wire.after = lambda: db.execute(
-                "UPDATE template_folders SET parent_id=? WHERE folder_id=?", (b, child)
+            await send_action(
+                desk, "config/rename_folder", make_change(**folder, name="London FX"), desk.admin
             )
-            assert (await desk.post("temporary-tasks", json=request)).json()[
-                "code"
-            ] == "scope_changed"
-            db.execute("UPDATE template_folders SET parent_id=? WHERE folder_id=?", (a, child))
-            db.commit()
             result = await send_action(desk, "temporary-tasks", request)
             assert engine.tasks
             header = {
@@ -135,17 +125,17 @@ def test_share_london_commands(tmp_path):
                 + desk.service.store.set_access(parse_grants("relief", "one_off_task_execute@" + a))
             }
             assert (
-                (await desk.get("one-off-folders", headers=header)).json()[child].endswith("London")
+                (await desk.get("one-off-folders", headers=header))
+                .json()[child]
+                .endswith("London FX")
             )
             assert not (await desk.get("instances", headers=desk.other)).json()["total"]
             assert "private" not in (await desk.get("executions/1", headers=header)).text
-            db.execute("UPDATE template_folders SET parent_id=? WHERE folder_id=?", (b, child))
-            db.commit()
-            assert (await desk.post("temporary-tasks", json=request)).json()[
-                "code"
-            ] == "scope_changed"
+            assert await send_action(desk, "temporary-tasks", request) == result
             assert (
-                await desk.post("temporary-tasks/preview", json=body, headers=header)
+                await desk.post(
+                    "temporary-tasks/preview", json=dict(body, folder_id=b), headers=header
+                )
             ).status_code == 403
             assert (await desk.get("instances", headers=header)).json()["total"] == 1
             command = dict(

@@ -23,25 +23,22 @@ def test_review_independent_feeds(tmp_path):
                 desk, "save_as", make_change("nav", branch="伦敦", source="unfinished"), desk.bob
             )
             assert (await desk.post("check", json=dict(template="nav", **nav))).status_code == 422
-            first = await send_action(desk, "save_as", make_change(branch="伦敦", source=ROLLOVER))
-            price = dict(template="pricing", **first)
-            form = await send_action(desk, "check", price)
-            assert form["parameters"]["portfolio"]["type"] == "str"
             markets = await send_action(
                 desk, "create_folder", make_change("", name="Markets", parent_id=""), desk.bob
             )
             regional = await send_action(
                 desk, "create_folder", make_change("", name="UK", parent_id=markets["folder_id"])
             )
-            catalog = await send_action(desk, "status")
-            prices = next(file for file in catalog["files"] if file["template"] == "pricing")
-            await send_action(
+            first = await send_action(
                 desk,
-                "move_file",
-                make_change(folder_id=regional["folder_id"], stamp=prices["stamp"]),
+                "save_as",
+                make_change(branch="伦敦", source=ROLLOVER, folder_id=regional["folder_id"]),
             )
+            price = dict(template="pricing", **first)
+            form = await send_action(desk, "check", price)
+            assert form["parameters"]["portfolio"]["type"] == "str"
             await send_action(
-                desk, "update_folder", make_change("", **markets, parent_id="", name="Live markets")
+                desk, "rename_folder", make_change("", **markets, name="Live markets")
             )
             sample = dict(day="2026-02-06", parameters=dict(portfolio="A"))
             assert (

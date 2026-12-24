@@ -29,13 +29,13 @@ $cfg = 'C:/SeedRail/management.json'
 | --- | --- |
 | `task_group_config_view` | 阅读本目录和子目录中的配置、版本、PR 与模拟结果，按需试算 |
 | `task_group_config_edit` | 含配置查看。新建或导入组、创建支线、改删自己的支线、提交和更新自己的 PR，达标后可合并自己的 PR |
-| `task_group_config_approval` | 含配置查看。审批他人 PR、合并已达标的 PR、管理策略、选择任一 main 或停用。跨目录移动需要来源和目标两边的审批权 |
+| `task_group_config_approval` | 含配置查看。审批他人 PR、合并已达标的 PR、管理策略、选择任一 main 或停用 |
 | `task_view` | 正式实例、状态和 Grid。根目录授权还可查看全局 Worker |
 | `task_execute` | 含正式任务查看。查询执行定义、业务 argv、日志和 Seed 记录，执行人工操作和手工 Seed |
 | `one_off_task_execute` | 创建临时任务、查看和操作同一授权范围的临时任务、查看其日志 |
 | `audit` | 全局只读，含账号授权、审计记录、配置、正式命令、临时任务和原始日志 |
 
-前六项按文件夹 ID 授予，父目录授权覆盖自身和子目录，多条授权取并集。CLI 使用 `task_view@目录ID`，不带 `@目录ID` 即授权 Task Group Root。可在“账号授权”中按目录选择。只授予 `audit` 不允许写入或运行。内建账号 `admin` 只能管理其他账号及授权，不能修改自己的凭据或获得业务权限。由本机管理员通过 `account -o principal admin -o action password -o config $cfg` 初始化或恢复密码。
+前六项按文件夹 ID 授予，父目录授权覆盖自身和子目录，多条授权取并集。文件夹与模板在创建时确定归属，之后仅允许原地重命名文件夹。CLI 使用 `task_view@目录ID`，不带 `@目录ID` 即授权 Task Group Root。可在“账号授权”中按目录选择。只授予 `audit` 不允许写入或运行。内建账号 `admin` 只能管理其他账号及授权，不能修改自己的凭据或获得业务权限。由本机管理员通过 `account -o principal admin -o action password -o config $cfg` 初始化或恢复密码。
 
 临时任务预览带 `folder_id`，根目录用空字符串。可选目录由 `GET /v1/one-off-folders` 返回。未提交的预览只限本人，登记后由同范围的执行人员共同操作，任何人都不能从历史取回完整临时命令。正式与临时任务的日志分别随对应执行权授权。环境变量值、平台凭据和内部启动命令不会进入任务详情。
 

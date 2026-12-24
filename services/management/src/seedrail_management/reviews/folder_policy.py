@@ -7,7 +7,6 @@ from uuid import uuid4
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
-from ..config.config_models import ConfigRequest
 from ..identity.access_store import AccessStore, DeskIdentity
 from .review_inputs import ReviewInput
 
@@ -66,7 +65,7 @@ def resolve_policy(db: sqlite3.Connection, folder: str) -> dict[str, Any]:
 
 
 def list_impact(db: sqlite3.Connection, folder: str) -> list[dict[str, Any]]:
-    """List templates and open reviews within a policy or move scope.
+    """List templates and open reviews under the selected policy.
 
     :param db: Management database.
     :param folder: Selected subtree.
@@ -91,55 +90,6 @@ def list_impact(db: sqlite3.Connection, folder: str) -> list[dict[str, Any]]:
         )
         for name, location in rows
     ]
-
-
-def guard_move(
-    store: AccessStore, owner: str, action: str, item: ConfigRequest
-) -> dict[str, Any] | None:
-    """Require policy authority for every actual move, even between identical policies.
-
-    :param store: Locked template library.
-    :param owner: Authenticated editor.
-    :param action: File move or directory update.
-    :param item: Current identity and proposed destination.
-    :returns: Prior rules on a move. The folder store handles missing identities.
-    :raises ProtocolError: Missing policy permission or unknown destination.
-    """
-    db = store.db
-    if action == "move_file":
-        row = db.execute(
-            "SELECT folder_id FROM template_groups WHERE template=?", (item.template,)
-        ).fetchone()
-        destination = item.folder_id
-    else:
-        row = db.execute(
-            "SELECT parent_id FROM template_folders WHERE folder_id=?", (item.folder_id,)
-        ).fetchone()
-        destination = item.parent_id
-    if row and destination is not None and row[0] != destination:
-        principal = read_principal(db, owner)
-        if not principal or not principal.allows_access("task_group_config_approval"):
-            raise ProtocolError("permission_denied", 403)
-        return capture_scope(db, action, item)
-    return None
-
-
-def capture_scope(db: sqlite3.Connection, action: str, item: ConfigRequest) -> dict[str, Any]:
-    """Record effective rules at the actual file or each affected subtree location.
-
-    :param db: Locked library before or after the move.
-    :param action: File or folder relocation.
-    :param item: Stable file or folder identifier.
-    :returns: Rule paths and open proposal numbers for the audit trail.
-    :raises ProtocolError: A referenced folder has disappeared.
-    """
-    if action == "move_file":
-        folder = db.execute(
-            "SELECT folder_id FROM template_groups WHERE template=?", (item.template,)
-        ).fetchone()[0]
-        return dict(template=item.template, policy=resolve_policy(db, folder))
-    folder = item.folder_id or ""
-    return dict(folder=folder, policy=resolve_policy(db, folder), impact=list_impact(db, folder))
 
 
 def save_policy(store: AccessStore, owner: str, item: ReviewInput) -> dict[str, Any]:

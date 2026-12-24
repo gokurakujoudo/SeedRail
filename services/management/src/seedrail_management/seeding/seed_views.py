@@ -154,7 +154,6 @@ class SeedViews:
                 self.config.library.bind_receipt(
                     user.principal,
                     item.request_id,
-                    item.template,
                     template_path(self.db, item.template),
                 )
                 self.store.write_event(

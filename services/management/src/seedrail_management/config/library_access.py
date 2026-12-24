@@ -37,7 +37,7 @@ def filter_catalog(
 def check_target(
     db: sqlite3.Connection, user: DeskIdentity, action: str, item: ConfigRequest
 ) -> None:
-    """Bind a change to its real source and destination under the write lock.
+    """Check access at the registered folder or the requested creation site.
 
     :param db: Management database.
     :param user: Verified author.
@@ -48,24 +48,8 @@ def check_target(
     """
     if action == "create_folder":
         user.require_access(EDIT, folder_path(db, item.parent_id or ""))
-    elif action in ("update_folder", "delete_folder"):
-        origin = folder_path(db, item.folder_id or "")
-        if (
-            action == "update_folder"
-            and item.parent_id is not None
-            and len(origin) > 1
-            and item.parent_id != origin[-2]
-        ):
-            user.require_access(APPROVE, origin[:-1])
-            user.require_access(APPROVE, folder_path(db, item.parent_id))
-        else:
-            user.require_access(EDIT, origin)
+    elif action in ("rename_folder", "delete_folder"):
+        user.require_access(EDIT, folder_path(db, item.folder_id or ""))
     else:
         path = template_path(db, item.template, item.folder_id or "")
-        if action == "move_file":
-            user.require_access(APPROVE, path)
-            user.require_access(APPROVE, folder_path(db, item.folder_id or ""))
-        elif action in ("read", "preview", "check"):
-            user.require_access(VIEW, path)
-        else:
-            user.require_access(EDIT, path)
+        user.require_access(VIEW if action in ("read", "preview", "check") else EDIT, path)

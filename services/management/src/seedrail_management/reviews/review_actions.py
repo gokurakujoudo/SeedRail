@@ -186,9 +186,7 @@ def apply_review(
             "INSERT INTO template_receipts VALUES(?,?,?,?)",
             (owner, item.request_id, fingerprint, json.dumps(result)),
         )
-        library.bind_receipt(
-            owner, item.request_id, "" if action == "set_policy" else item.template, path
-        )
+        library.bind_receipt(owner, item.request_id, path)
         library.store.write_event(
             owner,
             "config_" + action,

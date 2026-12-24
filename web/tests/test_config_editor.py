@@ -83,7 +83,10 @@ def test_research_portfolios(tmp_path):
         assert [r["official"] for r in rows] == [3, 2, 1, 1, None, 1]
         assert catalog["reviews"][0]["merged"] == rows[0]["version"]
         pricing, quotes, settlement = catalog["files"]
-        assert pricing["folder_id"] == quotes["folder_id"] == settlement["folder_id"] != ""
+        assert pricing["folder_id"] == ""
+        (exchange,) = catalog["folders"]
+        assert exchange["name"] == "交易所" and exchange["parent_id"] == ""
+        assert quotes["folder_id"] == settlement["folder_id"] == exchange["folder_id"] != ""
         assert quotes["head"] == rows[3]["version"] and not quotes["active"]
         assert settlement["template"] == "settlement" and not settlement["active"]
         assert settlement["head"] == rows[5]["version"]

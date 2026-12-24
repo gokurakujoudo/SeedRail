@@ -93,7 +93,10 @@ async def trace_market(wire, engine, host):
         assert history["items"][0]["restricted"] and "quotes" not in str(history)
         late = datetime.now(UTC) + timedelta(days=1)
         changed = replace(fri, scope=("", "nav"), tasks=(replace(fri.tasks[0], not_before=late),))
-        engine.submit_batch("moved", changed)
+        changed = replace(
+            changed, task_group_template_id="nav_prices", task_group_id="nav_prices.A"
+        )
+        engine.submit_batch("alternate-feed", changed)
         assert "quotes" not in (await desk.get("executions/1", headers=auth)).text
         assert (await desk.get("instances/detail", params=params, headers=auth)).json()[
             "best_result"
@@ -142,6 +145,46 @@ async def protect_queue(wire, engine, host):
                 SeedDocument(make_seed(wire.root)),
             )
         assert err.value.response.status_code == 409
+
+
+def test_protect_quote_receipt(tmp_path):
+    """Reject replay when two fixed folders submit the same logical quote key.
+
+    :param tmp_path: Isolated Scheduler and Management state.
+    :returns: None.
+    """
+
+    async def replace_quote(wire, engine, host):
+        """Keep an earlier cancel receipt separate from the replacement desk.
+
+        :param wire: Private HTTP channels.
+        :param engine: Scheduler with the original quote.
+        :param host: Registered Worker.
+        :returns: None.
+        """
+        async with open_monitor(wire) as desk:
+            original = make_seed(wire.root)
+            quote = replace(original.tasks[0], initial_state=TaskState.PAUSED)
+            engine.submit_batch("feed", replace(original, tasks=(quote,), scope=("", "market")))
+            request = dict(
+                request_id="cancel-quote",
+                action="cancel",
+                expected_version=0,
+                key=dict(task_instance_id="quotes", as_of_date="2026-02-06"),
+            )
+            assert (await desk.post("operations", json=request)).json()["state"] == "Cancelled"
+            alternate = replace(
+                original,
+                task_group_template_id="nav_prices",
+                task_group_id="nav_prices.A",
+                tasks=(replace(quote, priority=2),),
+                scope=("", "nav"),
+            )
+            engine.submit_batch("alternative", alternate)
+            assert (await desk.post("operations", json=request)).json()["code"] == "scope_changed"
+            assert engine.tasks[quote.key].state == TaskState.PAUSED
+
+    asyncio.run(run_scenario(tmp_path, replace_quote))
 
 
 def test_trace_market(tmp_path):

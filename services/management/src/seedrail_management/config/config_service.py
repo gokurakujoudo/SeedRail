@@ -23,7 +23,7 @@ from .library_access import check_target, filter_catalog
 from .preview_runner import run_preview
 from .template_store import TemplateStore
 
-EDIT_ACTIONS = ("create_template", "save", "save_as", "delete", *FOLDER_ACTIONS)
+EDIT_ACTIONS = ("import", "create_template", "save", "save_as", "delete", *FOLDER_ACTIONS)
 
 
 class ConfigService:
@@ -47,7 +47,6 @@ class ConfigService:
             "check",
             "preview",
             *EDIT_ACTIONS,
-            "import",
             "receipt",
         ):
             app.post("/v1/config/" + action)(self.handle_request)
@@ -66,7 +65,7 @@ class ConfigService:
             user = self.sessions.check_request(request)
             actor = user.principal
             user.require_access(VIEW)
-            if action in (*EDIT_ACTIONS, "import") and action not in ("move_file", "update_folder"):
+            if action in EDIT_ACTIONS:
                 user.require_access(EDIT)
             body = await request.body()
             if len(body) > 2 * 1024 * 1024:
@@ -169,7 +168,7 @@ class ConfigService:
             item = ConfigRequest.model_validate(
                 item.model_dump(exclude_unset=True) | {"template": check_name(header["template"])}
             )
-        if action in EDIT_ACTIONS or action == "import":
+        if action in EDIT_ACTIONS:
             return library.apply_change(owner, action, item, user)
         check_target(library.db, user, action, item)
         row = library.read_version(item)

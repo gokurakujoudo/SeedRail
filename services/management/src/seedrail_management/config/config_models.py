@@ -39,7 +39,7 @@ class ConfigRequest(WireRecord):
     :param parameters: Literal, non-sensitive business inputs.
     :param request_id: Idempotency key for mutations.
     :param folder_id: Selected folder or file destination. An empty string selects the root.
-    :param parent_id: Destination parent when creating, moving or renaming a folder.
+    :param parent_id: Parent for a new folder. Existing folders keep their original parent.
     :param pr: Expected open review when deleting a draft.
     :param revision: Confirmed review round to close with the draft.
     :param name: Display name for a shared folder.

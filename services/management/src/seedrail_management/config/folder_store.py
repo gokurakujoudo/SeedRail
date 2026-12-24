@@ -8,7 +8,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from .config_models import ConfigRequest
 from .config_rules import check_name
 
-FOLDER_ACTIONS = ("create_folder", "update_folder", "delete_folder", "move_file")
+FOLDER_ACTIONS = ("create_folder", "rename_folder", "delete_folder")
 
 
 class FolderStore:
@@ -28,7 +28,7 @@ class FolderStore:
                 folder_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL, name TEXT NOT NULL,
                 name_key TEXT NOT NULL, stamp TEXT NOT NULL, UNIQUE(parent_id, name_key))""")
             db.execute("""CREATE TABLE IF NOT EXISTS template_groups(
-                template TEXT PRIMARY KEY, folder_id TEXT NOT NULL, stamp TEXT NOT NULL,
+                template TEXT PRIMARY KEY, folder_id TEXT NOT NULL,
                 head TEXT, active INTEGER NOT NULL DEFAULT 0)""")
             if "folder_id" not in {
                 r["name"] for r in db.execute("PRAGMA table_info(template_groups)")
@@ -36,12 +36,10 @@ class FolderStore:
                 db.execute(
                     "ALTER TABLE template_groups ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
                 )
-                db.execute("ALTER TABLE template_groups ADD COLUMN stamp TEXT NOT NULL DEFAULT ''")
                 db.execute("ALTER TABLE template_groups ADD COLUMN head TEXT")
                 db.execute(
                     "ALTER TABLE template_groups ADD COLUMN active INTEGER NOT NULL DEFAULT 0"
                 )
-                db.execute("UPDATE template_groups SET stamp=lower(hex(randomblob(16)))")
             db.execute("CREATE INDEX IF NOT EXISTS files_by_folder ON template_groups(folder_id)")
 
     def check_destination(self, folder_id: str | None) -> str:
@@ -75,36 +73,13 @@ class FolderStore:
             return False
         destination = self.check_destination(item.folder_id or "")
         self.db.execute(
-            "INSERT INTO template_groups(template,folder_id,stamp) VALUES(?,?,?)",
-            (item.template, destination, uuid4().hex),
+            "INSERT INTO template_groups(template,folder_id) VALUES(?,?)",
+            (item.template, destination),
         )
         return True
 
-    def move_file(self, item: ConfigRequest) -> dict[str, str]:
-        """Move a group and all its versions by changing only the file location.
-
-        :param item: Group ID, expected location stamp and destination folder.
-        :returns: Destination and replacement location stamp.
-        :raises ProtocolError: The group or folder is missing or the location changed.
-        """
-        check_name(item.template)
-        destination = self.check_destination(item.folder_id)
-        row = self.db.execute(
-            "SELECT stamp FROM template_groups WHERE template=?", (item.template,)
-        ).fetchone()
-        if row is None:
-            raise ProtocolError("unknown_template", 404)
-        if row["stamp"] != item.stamp:
-            raise ProtocolError("file_changed")
-        stamp = uuid4().hex
-        self.db.execute(
-            "UPDATE template_groups SET folder_id=?,stamp=? WHERE template=?",
-            (destination, stamp, item.template),
-        )
-        return dict(folder_id=destination, stamp=stamp)
-
     def change_folder(self, action: str, item: ConfigRequest) -> dict[str, str]:
-        """Check the selected folder's identity before moving, renaming or deleting it.
+        """Check the selected folder's identity before renaming or deleting it.
 
         :param action: Authorized folder mutation.
         :param item: Current folder stamp and requested change.
@@ -112,7 +87,9 @@ class FolderStore:
         :raises ProtocolError: A stale, missing or nonempty folder prevents the operation.
         """
         if action == "create_folder":
-            return self.save_folder(item, uuid4().hex, create=True)
+            return self.save_folder(item, self.check_destination(item.parent_id))
+        if item.parent_id is not None:
+            raise ProtocolError("unexpected_parent", 422)
         row = self.db.execute(
             "SELECT stamp FROM template_folders WHERE folder_id=?", (item.folder_id,)
         ).fetchone()
@@ -120,8 +97,8 @@ class FolderStore:
             raise ProtocolError("unknown_folder", 404)
         if row["stamp"] != item.stamp:
             raise ProtocolError("folder_changed")
-        if action == "update_folder":
-            return self.save_folder(item, item.folder_id, create=False)
+        if action == "rename_folder":
+            return self.save_folder(item)
         if self.db.execute(
             """SELECT 1 FROM template_folders WHERE parent_id=?
                UNION ALL SELECT 1 FROM template_groups WHERE folder_id=? LIMIT 1""",
@@ -131,39 +108,29 @@ class FolderStore:
         self.db.execute("DELETE FROM template_folders WHERE folder_id=?", (item.folder_id,))
         return dict(deleted=item.folder_id)
 
-    def save_folder(self, item: ConfigRequest, folder_id: str, *, create: bool) -> dict[str, str]:
-        """Keep sibling names unique and prevent a folder becoming its own ancestor.
+    def save_folder(self, item: ConfigRequest, parent: str | None = None) -> dict[str, str]:
+        """Create a folder or rename it in place while keeping sibling names unique.
 
-        :param item: Desired parent and display name.
-        :param folder_id: Existing or freshly assigned identity.
-        :param create: Insert a new folder when true, otherwise change only this folder.
-        :returns: Folder identity and current change stamp.
-        :raises ProtocolError: Invalid parent, cycle or duplicate sibling name.
+        :param item: Display name and the existing folder ID for a rename.
+        :param parent: Validated parent for creation, including the empty root ID.
+            A rename never writes the parent column.
+        :returns: Folder ID and the new change stamp.
+        :raises ProtocolError: The name is invalid or already taken by a sibling.
         """
         name = check_name(item.name)
-        parent = self.check_destination(item.parent_id)
-        if (
-            not create
-            and self.db.execute(
-                """WITH RECURSIVE ancestors(id) AS (
-                SELECT ? UNION ALL
-                SELECT parent_id FROM template_folders JOIN ancestors ON folder_id=id
-            ) SELECT 1 FROM ancestors WHERE id=?""",
-                (parent, folder_id),
-            ).fetchone()
-        ):
-            raise ProtocolError("folder_cycle")
         stamp = uuid4().hex
-        values = (parent, name, name.casefold(), stamp, folder_id)
+        folder_id = uuid4().hex if parent is not None else item.folder_id
+        assert folder_id
+        values = (name, name.casefold(), stamp, folder_id)
         try:
-            if create:
+            if parent is not None:
                 self.db.execute(
                     "INSERT INTO template_folders(parent_id,name,name_key,stamp,folder_id) VALUES(?,?,?,?,?)",
-                    values,
+                    (parent, *values),
                 )
             else:
                 self.db.execute(
-                    "UPDATE template_folders SET parent_id=?,name=?,name_key=?,stamp=? WHERE folder_id=?",
+                    "UPDATE template_folders SET name=?,name_key=?,stamp=? WHERE folder_id=?",
                     values,
                 )
         except sqlite3.IntegrityError as exc:
