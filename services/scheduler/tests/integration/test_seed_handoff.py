@@ -39,7 +39,7 @@ def test_import_friday_after_monday(tmp_path):
             "output",
             str(target),
         ]
-        assert run_command(args) == 0 and len(market.tasks) == index * 2
+        assert run_command(args) == 0 and len(market.tasks) == index * 3
         assert market.import_seed(target, OPEN_TIME.replace(hour=1)) is None
         frame = market.step_frame()
         assert not frame.rejected and not frame.dispatches

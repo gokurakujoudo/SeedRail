@@ -48,6 +48,7 @@ def test_merge_parallel_feeds(tmp_path):
             request = make_change(**refs[0])
             receipt = await send_action(desk, "merge_review", request, merger)
             assert receipt["official"] == 2
+            assert (await send_action(desk, "status"))["files"][0]["active"]
             assert (await desk.post("merge_review", json=old, headers=merger)).status_code == 409
         async with open_market(tmp_path) as desk:
             assert await send_action(desk, "merge_review", request, merger) == receipt
@@ -61,10 +62,16 @@ def test_merge_parallel_feeds(tmp_path):
             assert not check["after"]["preview"]["tasks"][0]["not_before"]
             ref = report["reference"]
             await send_action(desk, "approve", make_change(**ref), voter)
-            merged = await send_action(desk, "merge_review", make_change(**ref), merger)
+            merged = await send_action(
+                desk, "merge_review", make_change(**ref, activate=False), merger
+            )
             assert merged["official"] == 3
             catalog = await send_action(desk, "status")
             assert not catalog["files"][0]["active"]
+            assert (
+                desk.store.db.execute("SELECT version FROM seed_publications").fetchone()[0]
+                == receipt["version"]
+            )
             assert [v["official"] for v in catalog["versions"]] == [3, 2, 1]
             assert not desk.store.db.execute("SELECT 1 FROM requests").fetchone()
 

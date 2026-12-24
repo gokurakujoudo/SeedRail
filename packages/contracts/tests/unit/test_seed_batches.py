@@ -13,7 +13,6 @@ CASH = TaskSpec(
     InstanceKey("settlement.cash", DAY),
     argv=("pay", "CNY"),
     task_id="cash",
-    business_calendar="ALL_WEEKDAYS",
     tags=frozenset({"bank", "apac"}),
 )
 BATCH = SeedBatch(1, "bank-cutoff", DAY, "settlement", "settlement.CNY", "bank.lclcfg", (), (CASH,))

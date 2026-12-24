@@ -20,12 +20,11 @@ serve_preview()
 """
 
 
-def run_preview(**request: Any) -> dict[str, Any]:
-    """Start a fresh interpreter with only application module paths and local temp settings.
+def find_packages() -> list[str]:
+    """Locate installed packages for isolated preview and Worker interpreters.
 
-    :param request: One template text, its permanent ID and optional business inputs.
-    :returns: Sanitized metadata with no executable Seed document.
-    :raises ProtocolError: Missing package, invalid template or resource limit.
+    :returns: Validated local import directories.
+    :raises ProtocolError: The local Seeder installation is missing.
     """
     packages: list[str] = []
     for name in ("seedrail_seeder", "seedrail_contracts"):
@@ -33,6 +32,17 @@ def run_preview(**request: Any) -> dict[str, Any]:
         if not spec or not spec.submodule_search_locations:
             raise ProtocolError("seeder_unavailable", 503)
         packages.append(str(Path(next(iter(spec.submodule_search_locations))).parent))
+    return packages
+
+
+def run_preview(**request: Any) -> dict[str, Any]:
+    """Start a fresh interpreter with only application module paths and local temp settings.
+
+    :param request: One template text, its permanent ID and optional business inputs.
+    :returns: Sanitized metadata with no executable Seed document.
+    :raises ProtocolError: Missing package, invalid template or resource limit.
+    """
+    packages = find_packages()
     with TemporaryDirectory(prefix="seedrail-evaluate-") as folder:
         try:
             response = subprocess.run(

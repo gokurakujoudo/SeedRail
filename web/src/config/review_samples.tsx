@@ -7,25 +7,29 @@ export function ScenarioFields({
   row,
   change,
   names = [],
+  seed = false,
 }: {
   row: CaseInput
   change: (item: CaseInput) => void
   names?: string[]
+  seed?: boolean
 }) {
   const list = React.useId()
   const edit = (fields: Partial<CaseInput>) => change({ ...row, ...fields })
   return (
     <div className="scenarioForm">
       <div className="prBar">
-        <label>
-          情景标题
-          <input
-            maxLength={160}
-            placeholder="例如 月末收盘"
-            value={row.title}
-            onChange={(e) => edit({ title: e.target.value })}
-          />
-        </label>
+        {!seed && (
+          <label>
+            情景标题
+            <input
+              maxLength={160}
+              placeholder="例如 月末收盘"
+              value={row.title}
+              onChange={(e) => edit({ title: e.target.value })}
+            />
+          </label>
+        )}
         <label>
           运行日期
           <input type="date" value={row.day} onChange={(e) => edit({ day: e.target.value })} />

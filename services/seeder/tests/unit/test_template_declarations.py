@@ -17,23 +17,23 @@ def test_discover_market_tasks(tmp_path):
     """
     request = make_request(tmp_path, ROLLOVER, portfolio="A")
     bound = asyncio.run(bind_template(request))
-    assert tuple(bound.group.tasks) == ("prices", "next_day_seeder")
+    assert tuple(bound.group.tasks) == ("prices",)
     assert bound.group.parameters["source"].display_title == "Price feed"
     assert bound.values == {"source": "exchange", "portfolio": "A"}
     first = asyncio.run(preview_seed(request))
     tasks = {task.task_id: task for task in first.tasks}
     assert tasks["prices"].key.task_instance_id == "pricing.A.prices"
-    assert tasks["next_day_seeder"].key.task_instance_id == "pricing.A.next_day_seeder"
-    assert tasks["prices"].expected_exit_codes is None and tasks[
-        "next_day_seeder"
-    ].expected_exit_codes == (0,)
+    assert tasks["seeder"].key.task_instance_id == "seeder.pricing.A"
+    assert tasks["prices"].expected_exit_codes is None and tasks["seeder"].expected_exit_codes == (
+        0,
+    )
     relabelled = make_request(tmp_path, ROLLOVER.replace("Price feed", "行情源"), portfolio="A")
     assert asyncio.run(preview_seed(relabelled)) == first
     custom = make_request(tmp_path, ROLLOVER, portfolio="A", source="backup")
     batch = asyncio.run(preview_seed(custom))
     commands = {task.task_id: task.argv for task in batch.tasks}
     assert commands["prices"][1] == "backup"
-    assert commands["next_day_seeder"][-3:] == ("-o", "parameters.source", '"backup"')
+    assert commands["seeder"] == ("seedrail-seeder", "advance", "--as-of", "20261221")
 
 
 def test_keep_falsy_local_defaults(tmp_path):
@@ -77,8 +77,8 @@ tasks.prices.priority: limit
         ("prices.expected_exit_codes: [0]", "tasks.prices.expected_exit_codes"),
         ('tasks.vendor: "load"', "tasks.vendor"),
         (
-            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.argv: ["load"]',
-            "tasks.vendor.business_calendar",
+            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.argv: ["load"]\ntasks.vendor.business_calendar: calendars.ALL_DAYS',
+            "vendor.*business_calendar",
         ),
         (
             'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.business_calendar: calendars.ALL_WEEKDAYS',
@@ -136,7 +136,9 @@ task_group_template_id: "close"
 task_group_id_template: f"{task_group_template_id}"
 tasks.balance.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.balance.argv: ["reconcile"]
-tasks.balance.business_calendar: calendars.ALL_WEEKDAYS
+seeder.business_calendar: calendars.ALL_WEEKDAYS
+seeder.argv: seed_next(next_seeder_date)
+seeder.not_before: at_time(as_of_date, "18:00+00:00")
 """
     batch = asyncio.run(preview_seed(make_request(tmp_path, text)))
     assert batch.parameters == () and batch.tasks[0].key.task_instance_id == "close.balance"
@@ -149,15 +151,12 @@ def test_select_different_identity_parameters(tmp_path):
     :returns: None.
     :raises AssertionError: Either identity comes from an implicit group expression.
     """
-    text = ROLLOVER.replace(
-        'tasks.next_day_seeder.task_instance_id_template: f"{task_group_id}.{task_id}"',
-        'tasks.next_day_seeder.task_instance_id_template: f"seed.{portfolio}.{source}"',
-    )
+    text = ROLLOVER.replace("{task_group_id}.{task_id}", "{task_group_id}.{source}")
     request = make_request(tmp_path, text, portfolio="A", source="vendor")
     batch = asyncio.run(preview_seed(request))
     assert {t.task_id: t.key.task_instance_id for t in batch.tasks} == {
-        "prices": "pricing.A.prices",
-        "next_day_seeder": "seed.A.vendor",
+        "prices": "pricing.A.vendor",
+        "seeder": "seeder.pricing.A",
     }
 
 
@@ -170,7 +169,7 @@ def test_require_every_id_template(tmp_path, group_fallback):
     :returns: None.
     :raises AssertionError: A task borrows the group or another task's expression.
     """
-    path = "tasks.next_day_seeder.task_instance_id_template"
+    path = "tasks.prices.task_instance_id_template"
     text = "\n".join(line for line in ROLLOVER.splitlines() if not line.startswith(path)) + "\n"
     if group_fallback:
         text += 'task_instance_id_template: f"{task_group_id}.{task_id}"\n'
@@ -229,5 +228,5 @@ def test_render_group_once_per_request(tmp_path):
     assert batch.task_group_id == "pricing.A.exchange"
     assert {spec.key.task_instance_id for spec in batch.tasks} == {
         "market.A",
-        "pricing.A.exchange.next_day_seeder",
+        "seeder.pricing.A.exchange",
     }

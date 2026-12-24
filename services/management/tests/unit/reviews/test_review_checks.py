@@ -87,7 +87,12 @@ def test_block_bad_graph(tmp_path, monkeypatch):
         """
         async with open_market(tmp_path) as desk:
             _, ref = await propose_prices(
-                desk, source=ROLLOVER.replace("{task_id}", "quote"), samples=[FRIDAY_CLOSE]
+                desk,
+                source=(
+                    ROLLOVER
+                    + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
+                ),
+                samples=[FRIDAY_CLOSE],
             )
             result = (await send_action(desk, "review", ref))["rounds"][0]["checks"][0]["results"][
                 0

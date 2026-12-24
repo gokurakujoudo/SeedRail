@@ -20,7 +20,7 @@ def test_render_market_calendars(tmp_path):
     request = make_request(tmp_path, VALUATION, MONDAY)
     batch = asyncio.run(preview_seed(request))
     assert batch.parameters == (("portfolio", "A"),)
-    bond, stock = batch.tasks
+    bond, stock = (t for t in batch.tasks if t.task_id != "seeder")
     assert bond.argv == ("bond", "A", "2026-12-17") and bond.initial_state == TaskState.PAUSED
     assert bond.expected_exit_codes is None and bond.not_before is None
     assert stock.argv == ("stock", "A", "2026-12-18") and stock.expected_exit_codes == (0, 2)
@@ -67,15 +67,19 @@ def test_isolate_portfolios(tmp_path):
 @pytest.mark.parametrize(
     "text,reason",
     [
-        (PRICING.replace("calendars.ALL_WEEKDAYS", '"tokyo"'), "prices.*2026-12-18.*tokyo"),
+        (PRICING.replace("calendars.ALL_WEEKDAYS", '"tokyo"'), "seeder.*2026-12-18.*tokyo"),
         (PRICING.replace('f"{task_group_id}.{task_id}"', "42"), "string ID"),
         (PRICING.replace('f"{task_group_id}.{task_id}"', '"  "'), "nonblank"),
-        (ROLLOVER.replace(".{task_id}", ""), "prices.*next_day_seeder.*both render"),
         (
-            ROLLOVER.replace(
-                "seed_next(next_date(business_calendar, as_of_date)", "seed_next(as_of_date"
+            (
+                ROLLOVER
+                + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
             ),
-            "after 2026-12-18",
+            "prices.*other.*both render",
+        ),
+        (
+            ROLLOVER.replace("seed_next(next_seeder_date)", "seed_next(as_of_date)"),
+            "seed_next",
         ),
         (
             PRICING.replace(
@@ -95,7 +99,7 @@ def test_isolate_portfolios(tmp_path):
                 '["import", source, portfolio, f"{as_of_date}"]',
                 '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261218","-o","output","x"]',
             ),
-            "advance",
+            "seed_next",
         ),
         (
             PRICING.replace(
@@ -109,7 +113,7 @@ def test_isolate_portfolios(tmp_path):
                 '["import", source, portfolio, f"{as_of_date}"]',
                 '["seedrail-seeder","seed","-o","template","fund group.lclcfg","--as-of","20261221","-o","output","x"]',
             ),
-            "portfolio",
+            "seed_next",
         ),
         (PRICING + "tasks.prices.expected_exit_codes: [True]\n", "expected_exit_codes"),
         (PRICING + "tasks.prices.typo: 12\n", "typo"),
@@ -121,7 +125,7 @@ def test_isolate_portfolios(tmp_path):
         ),
         (
             VALUATION.replace('"2026-12-17":"BusinessDay","2026-12-18":"Holiday",', ""),
-            "bonds.*does not define",
+            "bond",
         ),
     ],
 )

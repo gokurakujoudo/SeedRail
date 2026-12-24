@@ -70,7 +70,7 @@ function checkPlaceholders(token: SourceToken, types: Map<string, string>, repor
   // Only simple replacement fields have unambiguous names without evaluating LCL.
   for (const match of token.text.matchAll(/\{\{|\}\}|\{\s*([_\p{ID_Start}][\p{ID_Continue}]*)\s*\}/gu)) {
     const name = match[1]
-    if (!inTask && ['as_of_date', 'business_calendar'].includes(name)) report(token, scopeMessage)
+    if (!inTask && ['as_of_date', 'business_calendar', 'next_seeder_date'].includes(name)) report(token, scopeMessage)
     if (name && !types.has(name) && !nativeCatalog.has(name)) {
       const start = token.start + match.index + match[0].indexOf(name)
       report({ ...token, start, text: name }, 'Unknown name in this f-string. Check the parameter or helper name.')
@@ -78,11 +78,18 @@ function checkPlaceholders(token: SourceToken, types: Map<string, string>, repor
   }
 }
 
-const scopeMessage = 'Use as_of_date and business_calendar inside a task field. Pass them to helpers as arguments.'
+const scopeMessage = 'Use as_of_date in a task field or seeder field. Pass dates to helpers as arguments.'
 
 function validateField({ key, value }: FieldDeclaration, types: Map<string, string>, report: ReportIssue) {
   const path = key.text
-  const [section, name, field] = path.split('.')
+  const [section, name, local] = path.split('.')
+  const field = section === 'seeder' ? name : local
+  const inTask = section === 'tasks' || section === 'seeder'
+  if (section === 'seeder' && (!name || !getField(path))) report(key, 'Use seeder.<field> once per group.')
+  if (section === 'tasks' && ['next_day_seeder', 'seeder'].includes(name))
+    report(key, 'Move the continuation to seeder.argv.')
+  if (path === 'seeder.argv' && value.map((t) => t.text).join('') !== 'seed_next(next_seeder_date)')
+    report(key, 'Use seed_next(next_seeder_date) for seeder.argv.')
   const metadata = getField(path)
   const choice = readString(value)
   const first = value[0]
@@ -96,34 +103,33 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(key, 'Unknown field. Use ' + section + '.<name>.<field>.')
   if (path === 'task_instance_id_template') report(key, 'Use tasks.<name>.task_instance_id_template for each task.')
   if (section === 'calendars' || section === 'calendar_tables')
-    report(
-      key,
-      'Set business_calendar on each task. Use calendars.ALL_WEEKDAYS or derive a calendar from the built-ins.',
-    )
+    report(key, 'Use calendars.ALL_WEEKDAYS or a derived calendar directly in task expressions.')
   if (path === 'enabled' && (value.length !== 1 || !['true', 'false'].includes(first.text.toLowerCase())))
     report(first, 'Set enabled to the literal True or False.')
   if (path === 'task_group_template_id' && (choice?.trim() === '' || /^[rf]*f[r]?["']/i.test(first.text)))
     report(first, 'Use a fixed, non-empty string for task_group_template_id.')
   if (section === 'parameters' && choice !== undefined && field === 'type' && !scalarTypes.includes(choice))
     report(first, 'Choose "str", "int", "bool" or "float" for ' + path + '.')
-  if (section === 'tasks' && choice !== undefined && field === 'initial_state' && !initialStates.includes(choice))
+  if (inTask && choice !== undefined && field === 'initial_state' && !initialStates.includes(choice))
     report(first, 'Set ' + path + ' to "Initialized" or "Paused".')
-  if (section === 'tasks' && field === 'retries' && /^-\d+$/.test(value.map((t) => t.text).join('')))
+  if (inTask && field === 'retries' && /^-\d+$/.test(value.map((t) => t.text).join('')))
     report(first, 'Set ' + path + ' to zero or a positive integer.')
-  if (section === 'tasks' && field === 'argv' && first.text === '[' && value.length === 2)
+  if (inTask && field === 'argv' && first.text === '[' && value.length === 2)
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
   for (const [index, token] of value.entries()) {
-    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section === 'tasks')
+    if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, inTask)
     const [parent, member] = token.text.split('.')
     if (
       !scoped &&
-      section !== 'tasks' &&
-      ['as_of_date', 'business_calendar'].includes(parent) &&
+      !inTask &&
+      ['as_of_date', 'business_calendar', 'next_seeder_date'].includes(parent) &&
       value[index - 1]?.text !== '.'
     )
       report(token, scopeMessage)
     const receiver = types.get(parent) ?? nativeCatalog.get(parent)?.type
+    if (section === 'tasks' && ['business_calendar', 'next_seeder_date', 'seed_next'].includes(parent))
+      report(token, 'Only seeder fields can use ' + parent + '. Use calendars.ALL_WEEKDAYS in ordinary tasks.')
     if (member && (parent === 'calendars' || receiver === 'BDCalendar') && !findSymbol(token.text, types))
       report(token, 'Unknown calendar member. Try calendars.ALL_WEEKDAYS or choose a calendar from completion.')
     else if (
@@ -204,10 +210,10 @@ export function analyzeTemplate(source: string) {
     for (const token of imports) report(token, 'Keep the template in one file. Remove external imports.')
     if (!definitions.has('task_group_id_template')) report(origin, 'Define task_group_id_template for the group.')
     if (![...sections.keys()].some((key) => key.startsWith('tasks.'))) report(origin, 'Define at least one task.')
+    for (const field of ['seeder.argv', 'seeder.not_before', 'seeder.business_calendar'])
+      if (!definitions.has(field)) report(origin, 'Define ' + field + '.')
     for (const [prefix, token] of sections) {
-      const required = prefix.startsWith('tasks.')
-        ? ['task_instance_id_template', 'business_calendar', 'argv']
-        : ['type']
+      const required = prefix.startsWith('tasks.') ? ['task_instance_id_template', 'argv'] : ['type']
       for (const field of required) {
         const path = prefix + '.' + field
         if (!definitions.has(path)) report(token, 'Define ' + path + '.')

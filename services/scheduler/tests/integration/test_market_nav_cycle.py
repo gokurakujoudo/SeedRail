@@ -29,10 +29,10 @@ def test_complete_market_cycle():
                 preview_seed(SeedRequest(template=path, as_of_date=day, parameters={}))
             )
             assert len(batch.tasks) == 10
-            rollover = next(t for t in batch.tasks if t.task_id == "next_day_seeder")
+            rollover = next(t for t in batch.tasks if t.task_id == "seeder")
             assert rollover.argv[:4] == (
                 "seedrail-seeder",
-                "seed",
+                "advance",
                 "--as-of",
                 "20261221" if day == FRIDAY else "20261222",
             )

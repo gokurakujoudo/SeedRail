@@ -32,6 +32,7 @@ class TemplateStore:
         self.db = store.db
         self.folders = FolderStore(self.db)
         self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS seed_publications(template TEXT PRIMARY KEY, version TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS template_versions(
             version TEXT PRIMARY KEY, template TEXT NOT NULL, branch TEXT, name_key TEXT,
             official INTEGER, owner TEXT NOT NULL, source TEXT NOT NULL, stamp TEXT NOT NULL,

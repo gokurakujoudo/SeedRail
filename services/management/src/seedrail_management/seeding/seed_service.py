@@ -1,0 +1,257 @@
+"""Expose manual and Worker-initiated seeding through one protected submission path."""
+
+import asyncio
+import json
+import secrets
+from datetime import UTC, date, datetime
+from hashlib import sha256
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Request
+from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.seed_batches import collect_fields
+from seedrail_contracts.seed_series import identify_series
+
+from ..config.config_models import ManagementSettings
+from ..config.config_rules import check_content, check_source
+from ..config.config_service import ConfigService
+from ..config.preview_runner import run_preview
+from ..identity.access_store import DeskIdentity
+from .seed_delivery import build_document
+from .seed_inputs import SeedSelection
+from .seed_registry import read_publication
+from .seed_views import SeedViews
+
+
+class SeedService(SeedViews):
+    """Serialize confirmation and submission without holding SQLite across network calls."""
+
+    def __init__(
+        self,
+        app: FastAPI,
+        config: ConfigService,
+        settings: ManagementSettings,
+        client: httpx.AsyncClient,
+    ) -> None:
+        """Register authenticated local routes.
+
+        :param app: Management server.
+        :param config: Template library and live session checks.
+        :param settings: Local service ports.
+        :param client: Authenticated Scheduler transport.
+        :returns: None.
+        :raises sqlite3.Error: The request journal could not be installed.
+        """
+        super().__init__(app, config, settings, client)
+        self.port = settings.port
+        app.post("/v1/seeders/run")(self.run_manual)
+        app.post("/v1/seeders/advance")(self.advance_series)
+
+    async def run_manual(self, request: Request) -> dict[str, Any]:
+        """Resolve a manual date against exactly the selected production snapshot.
+
+        :param request: Template, date, parameters and optional overwrite confirmation.
+        :returns: Receipt or the exact existing version requiring confirmation.
+        :raises ProtocolError: Access, template activation or runtime check failed.
+        :raises ValueError: Invalid date, parameters or ambiguous fields.
+        """
+        user = self.config.sessions.check_request(request)
+        user.require_access("seed")
+        body = check_source((await request.body()).decode())
+        item = SeedSelection.model_validate(json.loads(body, object_pairs_hook=collect_fields))
+        async with self.lock:
+            return await self.submit_date(item, request, user)
+
+    async def advance_series(self, request: Request) -> dict[str, Any]:
+        """Accept only the fixed successor of a currently dispatched Seeder.
+
+        :param request: Worker capability and frozen successor date.
+        :returns: Registration or explicit inactive-group skip.
+        :raises ProtocolError: Invalid capability, changed parent or unexpected date.
+        :raises ValueError: Invalid request encoding.
+        """
+        body = await request.json()
+        grant = request.headers.get("authorization", "").removeprefix("Bearer ")
+        async with self.lock:
+            row = self.db.execute("SELECT * FROM seed_runs WHERE grant=?", (grant,)).fetchone()
+            if not row:
+                raise ProtocolError("unknown_continuation", 403)
+            info = json.loads(row["info"])
+            if body != {"day": info["target"]}:
+                raise ProtocolError("unexpected_seed_date", 403)
+            runtime = await self.delivery.read_runtime()
+            parent = next(
+                (i for i in runtime["items"] if i["submission"] == "desk." + row["id"]), None
+            )
+            if (
+                not parent
+                or not parent["current"]
+                or parent["busy"]
+                or not parent["active"]
+                or not parent["dispatched"]
+            ):
+                raise ProtocolError("seeder_changed")
+            active = read_publication(self.db, info["template"])
+            item = SeedSelection(
+                template=info["template"],
+                version=active["version"] if active else "",
+                day=date.fromisoformat(info["target"]),
+                request_id=str(parent["execution"]),
+                parameters=info["parameters"],
+            )
+            return await self.submit_date(item, request, None, row["id"])
+
+    async def submit_date(
+        self, item: SeedSelection, request: Request, user: DeskIdentity | None, parent: str = ""
+    ) -> dict[str, Any]:
+        """Freeze effective inputs, protect same-day links and journal before delivery.
+
+        :param item: Validated manual selection or derived Worker request.
+        :param request: Original session for final revocation checks.
+        :param user: Operator, absent for an authenticated Worker.
+        :param parent: Originating submission for an automatic continuation.
+        :returns: Confirmation, skip or delivery receipt.
+        :raises ProtocolError: Policy or version changed, or invalid preview.
+        :raises sqlite3.Error: Cannot persist the submission intent.
+        :raises ValueError: Invalid evaluated task definitions.
+        """
+        actor = user.principal if user else None
+        key = sha256(json.dumps([actor, parent, item.request_id]).encode()).hexdigest()
+        fingerprint = sha256(item.model_dump_json().encode()).hexdigest()
+        previous = self.db.execute("SELECT * FROM seed_runs WHERE id=?", (key,)).fetchone()
+        if previous:
+            if user and previous["fingerprint"] != fingerprint:
+                raise ProtocolError("request_changed")
+            return dict(status=previous["status"], series=previous["series"])
+        version = read_publication(self.db, item.template)
+        if version and version["version"] != item.version:
+            raise ProtocolError("main_changed")
+        result = (
+            await asyncio.to_thread(
+                run_preview,
+                template=item.template,
+                source=check_source(version["source"]),
+                day=str(item.day),
+                parameters=item.parameters,
+                expressions=item.expressions,
+            )
+            if version
+            else None
+        )
+        if not version or not result or not result.get("enabled", True):
+            if user:
+                raise ProtocolError("inactive_group")
+            with self.db:
+                self.db.execute(
+                    "UPDATE seed_runs SET info=json_set(info,'$.reason','inactive_group') WHERE id=?",
+                    (parent,),
+                )
+                self.store.write_event(
+                    None,
+                    "seed_advance",
+                    "skipped",
+                    parent,
+                    as_of_date=str(item.day),
+                    context="inactive_group",
+                )
+            return dict(status="disabled")
+        if "error" in result:
+            raise ProtocolError("invalid_expression", 422)
+        preview = result["preview"]
+        params = preview["parameters"]
+        series = identify_series(item.template, params)
+        if item.series and item.series != series:
+            raise ProtocolError("series_changed")
+        group = preview["group"]
+        day = str(item.day)
+        runtime = await self.delivery.read_runtime()
+        if user:
+            self.config.verify_user(request, user)
+        elif not any(
+            i["submission"] == "desk." + parent
+            and i["current"]
+            and i["active"] == int(item.request_id)
+            and not i["busy"]
+            for i in runtime["items"]
+        ):
+            raise ProtocolError("seeder_changed")
+        if version != read_publication(self.db, item.template):
+            raise ProtocolError("main_changed")
+        same = next(
+            (
+                i
+                for i in runtime["items"]
+                if i["current"] and i["group"] == group and i["day"] == day
+            ),
+            None,
+        )
+        include = item.include
+        expected = -1
+        reason = ""
+        if same and include:
+            if user:
+                expected = same["version"]
+                confirmation = sha256(
+                    json.dumps(
+                        [runtime["source"], group, day, expected, series, item.version]
+                    ).encode()
+                ).hexdigest()
+                if item.confirmation != confirmation:
+                    return dict(
+                        status="confirm",
+                        confirmation=confirmation,
+                        group=group,
+                        day=day,
+                        existing=same,
+                    )
+            else:
+                include = False
+                reason = "existing_seeder"
+        elif item.confirmation:
+            raise ProtocolError("seeder_changed")
+        tasks = preview["tasks"]
+        spec = next(t for t in tasks if t["task_id"] == "seeder")
+        info = dict(
+            template=item.template,
+            version=item.version,
+            official=version["official"],
+            parameters=params,
+            group=group,
+            day=day,
+            actor=actor,
+            created=datetime.now(UTC).isoformat(),
+            include=include,
+            target=date.fromisoformat(spec["argv"][-1]).isoformat(),
+            seeder=dict(spec, business_calendar=result["seeder_calendar"]),
+            reason=reason,
+            count=len(tasks) - 1,
+        )
+        check_content(json.dumps(info))
+        grant = secrets.token_urlsafe(32)
+        document = build_document(info, tasks, key, self.port, grant)
+        with self.db:
+            self.db.execute(
+                "INSERT INTO seed_runs VALUES(?,?,?,?,?,?,?)",
+                (
+                    key,
+                    series,
+                    grant if include else None,
+                    json.dumps(info),
+                    "pending",
+                    fingerprint,
+                    parent,
+                ),
+            )
+            self.store.write_event(
+                actor,
+                "seed_run",
+                "pending",
+                key,
+                as_of_date=day,
+                context=json.dumps([group, include, reason]),
+            )
+        status = await self.delivery.send_batch(
+            key, document, expected=expected, source=runtime["source"]
+        )
+        return dict(status=status, series=series, reason=reason)

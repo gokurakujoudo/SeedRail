@@ -33,8 +33,8 @@ def test_freeze_weekly_decision(tmp_path):
         PRICING.replace("ALL_WEEKDAYS", "FRIDAYS")
         + """
 next_date: (cal, d) -> cal.next_bd(d)
-tasks.prices.skip_when: business_calendar.this_or_next_bd(as_of_date) != as_of_date
-tasks.prices.not_before: at_time(next_date(business_calendar, as_of_date), "08:00+00:00")
+tasks.prices.skip_when: calendars.FRIDAYS.this_or_next_bd(as_of_date) != as_of_date
+tasks.prices.not_before: at_time(next_date(calendars.FRIDAYS, as_of_date), "08:00+00:00")
 """
     )
     for day in (FRIDAY, MONDAY):

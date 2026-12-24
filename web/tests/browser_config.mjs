@@ -31,7 +31,7 @@ async function inspectLanguage(page) {
   const original = await page.evaluate(() => {
     const model = window.monaco.editor.getModels().find((item) => item.getLanguageId() === 'lcl')
     const source = model.getValue()
-    model.setValue(source.replace('calendars.ALL_WEEKDAYS', '"weekday"'))
+    model.setValue(source.replace('calendars.ALL_WEEKDAYS', 'calendars.WEEKDAY'))
     return source
   })
   await page.waitForFunction(() =>
@@ -51,12 +51,12 @@ async function inspectLanguage(page) {
   await page.evaluate((source) => {
     const editor = window.monaco.editor.getEditors()[0]
     editor.getModel().setValue(source)
-    editor.setPosition(editor.getModel().getPositionAt(source.indexOf('business_calendar') + 3))
+    editor.setPosition(editor.getModel().getPositionAt(source.indexOf('seeder.argv') + 3))
     editor.trigger('keyboard', 'editor.action.showHover', {})
   }, original)
   await page
     .locator('.monaco-hover')
-    .getByText(/业务日历/)
+    .getByText(/接续日期/)
     .first()
     .waitFor()
   await page.keyboard.press('Escape')
@@ -64,12 +64,12 @@ async function inspectLanguage(page) {
   await page.evaluate(() => {
     const editor = window.monaco.editor.getEditors()[0]
     const model = editor.getModel()
-    editor.setPosition(model.getPositionAt(model.getValue().indexOf('next_date:') + 3))
+    editor.setPosition(model.getPositionAt(model.getValue().indexOf('next_seeder_date') + 3))
     editor.trigger('keyboard', 'editor.action.showHover', {})
   })
   await page
     .locator('.monaco-hover')
-    .getByText(/next_date · callable/)
+    .getByText(/next_seeder_date · date/)
     .first()
     .waitFor()
   await page.keyboard.press('Escape')
@@ -276,7 +276,7 @@ try {
   await button(admin, '讨论').click()
   admin.once('dialog', (dialog) => dialog.accept())
   await button(admin, '合并 PR').click()
-  await admin.getByText(/main v3 · 未激活/).waitFor()
+  await admin.getByText(/main v3 · 已激活/).waitFor()
   await button(admin, '返回模板').click()
   await button(admin, '打开 pricing.lclcfg').click()
   await button(admin, '版本与比较').click()

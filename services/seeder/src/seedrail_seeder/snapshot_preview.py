@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from lclang.config import ConfigDefinition, FileConfigResolver, load_config, parse_config
-from lclang.lang import define_frame
+from lclang.lang import define_frame, to_source
 from seedrail_contracts.dependency_order import DependencyCycle, iterate_targets
 from seedrail_contracts.seed_batches import DuplicateInstanceKey, encode_batch
 
@@ -55,7 +55,8 @@ async def simulate_group(
         if any(not isinstance(item, ConfigDefinition) for item in declarations):
             raise ValueError(f"Keep all expressions in the single file for {template!r}.")
         resolver = FileConfigResolver(root)
-        group = await read_group(await load_config(path, resolver=resolver))
+        config = await load_config(path, resolver=resolver)
+        group = await read_group(config)
         if group.calendars:
             raise ValueError(f"Choose a built-in calendar for {template!r}.")
         result: dict[str, Any] = dict(
@@ -101,6 +102,9 @@ async def simulate_group(
             for key in iterate_targets(task.depends)
             if key not in keys
         ]
+        result["seeder_calendar"] = to_source(
+            config.definitions["seeder.business_calendar"].expression
+        )
         result["preview"] = dict(
             group=batch.task_group_id,
             date=day,

@@ -9,7 +9,10 @@ from pathlib import Path
 
 import httpx
 from rpc_examples import make_configs, make_seed
+from scenarios.template_scenario import PRICING
 from seedrail_contracts.seed_batches import encode_batch
+from seedrail_management.config.config_models import ConfigRequest
+from seedrail_management.config.template_store import TemplateStore
 from seedrail_management.identity.access_store import AccessStore, DeskIdentity, ManagementSettings
 from seedrail_management.identity.account_records import AccountRecords
 from service_hosts import await_condition, start_host
@@ -36,6 +39,13 @@ def test_reconcile_holdings(tmp_path):
     for module, settings in [(sm, scheduler), (wm, worker), (mm, config)]:
         (tmp_path / (module + ".json")).write_text(settings.model_dump_json(), encoding="utf8")
     with AccessStore(config.database) as store:
+        source = PRICING.replace("seeder.initial_state", "tasks.prices.initial_state")
+        source += 'seeder.initial_state: "Initialized" if as_of_date == parse_ymd("20260206") else "Paused"\n'
+        TemplateStore(store).apply_change(
+            "alice",
+            "import",
+            ConfigRequest(template="pricing", source=source, request_id="seed-market"),
+        )
         accounts = AccountRecords(store, config)
         accounts.set_password("alice", "FirstHoldings27")
         accounts.replace_grants(

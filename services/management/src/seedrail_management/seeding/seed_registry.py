@@ -1,0 +1,98 @@
+"""Persist template activation and the public history of business-day submissions."""
+
+import json
+import sqlite3
+from typing import Any
+
+from seedrail_contracts.rpc_transport import ProtocolError
+
+
+def select_main(db: sqlite3.Connection, template: str, version: str, activate: bool) -> None:
+    """Publish a current main or stop future continuations atomically.
+
+    :param db: Template write transaction.
+    :param template: Permanent group identifier.
+    :param version: Main seen by the administrator.
+    :param activate: Publish this version if true.
+    :returns: None.
+    :raises ProtocolError: A newer main requires another review.
+    :raises sqlite3.Error: Activation could not be saved.
+    """
+    if not db.execute(
+        "UPDATE template_groups SET active=? WHERE template=? AND head=?",
+        (activate, template, version),
+    ).rowcount:
+        raise ProtocolError("main_changed")
+    db.execute("DELETE FROM seed_publications WHERE template=?", (template,))
+    if activate:
+        db.execute("INSERT INTO seed_publications VALUES(?,?)", (template, version))
+
+
+def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """List the latest and published main side by side.
+
+    :param db: Private Management database.
+    :returns: Template selectors without source text.
+    :raises sqlite3.Error: Version metadata could not be read.
+    """
+    return [
+        dict(r)
+        for r in db.execute("""SELECT g.template,g.head,h.official,p.version,v.official AS published
+      FROM template_groups g JOIN template_versions h ON g.head=h.version
+      LEFT JOIN seed_publications p ON g.template=p.template
+      LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template""")
+    ]
+
+
+def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | None:
+    """Resolve an immutable file through the active pointer only.
+
+    :param db: Local template library.
+    :param template: Group template identifier.
+    :returns: Published version or no row for an inactive group.
+    :raises sqlite3.Error: The library is unavailable.
+    """
+    row: sqlite3.Row | None = db.execute(
+        """SELECT v.* FROM template_versions v JOIN seed_publications p
+      ON v.version=p.version WHERE p.template=?""",
+        (template,),
+    ).fetchone()
+    return row
+
+
+def collect_series(db: sqlite3.Connection, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Join exact Scheduler versions to parameter combinations, including backfills.
+
+    :param db: Management journal.
+    :param items: Scheduler history for managed continuations.
+    :returns: Newest requests first, with a separate live link per series.
+    :raises sqlite3.Error: Cannot read the seed journal.
+    """
+    instances = {i["submission"]: i for i in items}
+    groups: dict[str, dict[str, Any]] = {}
+    for row in db.execute("SELECT id,series,info,status FROM seed_runs ORDER BY rowid DESC"):
+        info = json.loads(row["info"])
+        series = row["series"]
+        group = groups.setdefault(
+            series,
+            dict(
+                series=series,
+                template=info["template"],
+                parameters=info["parameters"],
+                history=[],
+                link=None,
+                status="broken",
+            ),
+        )
+        instance = instances.get("desk." + row["id"])
+        run = dict(info, status=row["status"], instance=instance)
+        group["history"].append(run)
+        if info["include"] and (group["link"] is None or group["link"]["day"] < info["day"]):
+            group.update(link=run, status="broken")
+            if instance and instance["current"] and instance["active"]:
+                group.update(
+                    link=run, status="paused" if instance["state"] == "Paused" else "active"
+                )
+            elif row["status"] in {"waiting", "pending"}:
+                group.update(link=run, status="waiting")
+    return list(groups.values())

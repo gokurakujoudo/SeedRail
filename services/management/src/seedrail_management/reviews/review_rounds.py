@@ -104,10 +104,12 @@ def merge_review(
     :param actor: Current holder of merge permission.
     :param item: Reviewed round and optional acceptance rationale.
     :param review: Open proposal reloaded under the write lock.
-    :returns: Inactive main snapshot and its official number.
+    :returns: New main snapshot and its official number.
     :raises ProtocolError: A gate failed or the source is no longer current.
     :raises sqlite3.Error: No partial result will be committed.
     """
+    from ..seeding.seed_registry import select_main
+
     gate = count_votes(db, review)
     if gate["blockers"]:
         raise ProtocolError("merge_blocked")
@@ -132,6 +134,8 @@ def merge_review(
     db.execute(
         "UPDATE template_groups SET head=?,active=0 WHERE template=?", (version, item.template)
     )
+    if item.activate:
+        select_main(db, item.template, version, True)
     if (
         db.execute(
             "DELETE FROM template_versions WHERE version=? AND stamp=? AND template=? AND official IS NULL",
@@ -148,6 +152,7 @@ def merge_review(
         actor,
         "merge_review",
         **gate,
+        activate=item.activate,
         message=item.message,
         base=review["base"],
         version=version,

@@ -36,8 +36,9 @@ $cfg = 'C:/SeedRail/management.json'
 | `config_view` | 查看已保存的配置、版本和评审记录，按日期及参数模拟 |
 | `config_edit` | 包含配置查看，可复制可见内容、创建支线，只有作者可改删自己的支线 |
 | `config_approve` | 查看、评论、分享模拟、批准他人的配置 PR、要求修改或撤回决定 |
-| `config_merge` | 查看、评论、分享模拟、合并满足条件的配置 PR |
+| `config_merge` | 查看、评论、分享模拟、合并满足条件的配置 PR，激活最新主线或停用模板 |
 | `config_policy` | 查看和维护审批策略，与 `config_edit` 一起授权跨目录移动 |
+| `seed` | 查看编排记录，手工 Seed，确认同组同日覆盖。详见 [Seeder 任务](seed-handoff.md#seeder-任务管理) |
 | `admin` | 除原始日志外的全部权限，可操作他人的临时任务，可导入首个未激活主线版本，仍需满足[配置 PR](config-reviews.md)合并条件，不能改删他人支线 |
 
 所有临时任务的七种人工操作都要求调用者是创建者或管理员，并具备相应权限。脚本使用个人令牌，浏览器使用服务器会话，两者共用同一身份和权限。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
@@ -60,7 +61,7 @@ $preview = Invoke-RestMethod @post -Uri "$api/temporary-tasks/preview" -Body ($t
 $preview.definition
 ```
 
-预览只保存快照，不创建执行或占用槽位。检查命令、时间、依赖、重试、标签和退出码。临时输入使用已求值的 JSON 字段，支持 `depends`、`tags`、`priority`、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`cwd` 和 `env`。任务级 `business_calendar` 默认记为 `manual`。需要表达式求值的正式模板走 [Seeder](seed-handoff.md)。环境值在预览中隐藏。省略、设为 null 或留空列表的 `expected_exit_codes` 都允许时限内正常退出时返回任意退出码。
+预览只保存快照，不创建执行或占用槽位。检查命令、时间、依赖、重试、标签和退出码。临时输入使用已求值的 JSON 字段，支持 `depends`、`tags`、`priority`、`not_before`、`deadline`、`timeout`、`retries`、`retry_delay`、`cwd` 和 `env`。需要表达式求值的正式模板走 [Seeder](seed-handoff.md)。环境值在预览中隐藏。省略、设为 null 或留空列表的 `expected_exit_codes` 都允许时限内正常退出时返回任意退出码。
 
 检查通过后，用原预览 ID 确认。服务分配独立逻辑键，版本从 0 开始，创建首次执行。默认初态是 Initialized，默认不重试。临时任务与正式任务共用队列和容量，不生成次日任务，也不写入配置仓库。
 

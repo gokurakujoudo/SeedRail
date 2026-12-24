@@ -8,6 +8,26 @@ from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from .execution_records import TaskExecution, TaskInstance
 
 
+def resolve_completion(
+    task: TaskInstance, outcome: TaskState, code: int | None, superseded: bool, reason: str
+) -> tuple[TaskState, str]:
+    """Translate the reserved continuation outcomes before retry evaluation.
+
+    :param task: Definition owning this execution.
+    :param outcome: Worker or scheduler outcome.
+    :param code: Main process exit code.
+    :param superseded: Whether a replacement actually stopped the execution.
+    :param reason: Existing explanation for this result.
+    :returns: Final execution state and reason for audit events.
+    """
+    if task.spec.task_id == "seeder":
+        if superseded:
+            return TaskState.CANCELLED, "Cancelled to replace this Seeder."
+        if code == 3 and outcome in (TaskState.SUCCESS, TaskState.FAILURE):
+            return TaskState.SKIPPED, "The task group is inactive. No tasks were seeded."
+    return outcome, reason
+
+
 class HookTopic(StrEnum):
     """Select a stream without treating a failed attempt as an instance downgrade."""
 

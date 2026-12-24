@@ -187,7 +187,9 @@ def test_recheck_competing_proposals(tmp_path):
                 "save",
                 make_change(version=dirty["version"], stamp=dirty["stamp"], source="unfinished"),
             )
-            await send_action(desk, "merge_review", make_change(**first), desk.admin)
+            await send_action(
+                desk, "merge_review", make_change(**first, activate=False), desk.admin
+            )
             report = await send_action(desk, "review", peer)
             assert report["revision"] == 2 and not report["approvals"]
             assert report["checks"] == "passed" and report["official"] == 2

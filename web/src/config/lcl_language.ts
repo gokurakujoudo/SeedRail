@@ -49,7 +49,7 @@ function getSuggestions(prefix: string, types: Map<string, string>) {
     addMembers(nativeCatalog, types.get(parent) ?? nativeCatalog.get(parent)?.type ?? '')
     addMembers(fieldCatalog, parent.split('.')[0])
   } else {
-    if (key.endsWith('.business_calendar')) {
+    if (key === 'seeder.business_calendar' || key.endsWith('.argv') || key.endsWith('.not_before')) {
       for (const [name, item] of nativeCatalog)
         if (name.startsWith('calendars.') && item.type === 'BDCalendar') entries.set(name, item)
     }
@@ -67,9 +67,13 @@ function getSuggestions(prefix: string, types: Map<string, string>) {
     for (const name of languageKeywords)
       if (!entries.has(name)) entries.set(name, { type: 'keyword', description: 'LCL 关键字。' })
   }
-  if (!key.startsWith('tasks.')) {
+  if (!key.startsWith('tasks.') && !key.startsWith('seeder.')) {
     entries.delete('as_of_date')
+  }
+  if (!key.startsWith('seeder.')) {
     entries.delete('business_calendar')
+    entries.delete('next_seeder_date')
+    entries.delete('seed_next')
   }
   return entries
 }

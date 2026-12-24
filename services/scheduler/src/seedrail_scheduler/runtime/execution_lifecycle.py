@@ -23,6 +23,7 @@ from seedrail_scheduler.domain.status_events import (
     record_completion,
     record_execution,
     record_instance,
+    resolve_completion,
 )
 
 
@@ -134,15 +135,8 @@ class ExecutionLifecycle:
         earliest = task.retry_at or spec.not_before
         if earliest and earliest > self.current_frame.at:
             reason = "retry_at" if task.retry_at else "not_before"
-            self.queue_event(
-                earliest,
-                TaskWakeup(
-                    spec.key,
-                    reason,
-                    execution_id=task.active_id,
-                    task_instance_version=task.task_instance_version,
-                ),
-            )
+            wake = TaskWakeup(spec.key, reason, task.active_id, task.task_instance_version)
+            self.queue_event(earliest, wake)
         if (
             spec.deadline
             and spec.deadline >= self.current_frame.at
@@ -265,6 +259,7 @@ class ExecutionLifecycle:
         eid = task.active_id
         assert eid is not None
         execution = self.executions[eid]
+        outcome, reason = resolve_completion(task, outcome, exit_code, superseded, reason)
         completed = self.executions[eid] = replace(
             execution,
             finished_at=completed_at or self.current_frame.at,

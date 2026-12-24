@@ -5,7 +5,7 @@ const pricing = `__LCL_VERSION__: 1
 task_group_template_id: "pricing"
 task_group_id_template: f"{task_group_template_id}.{fund}"
 tasks.close.task_instance_id_template: f"{task_group_id}.{task_id}"
-tasks.close.business_calendar: desk_calendar
+seeder.argv: seed_next(next_seeder_date)
 tasks.close.argv: ["import", fund, to_ymd(prior)]
 tasks.close.expected_exit_codes: [0, 2]
 tasks.close.retries: count
@@ -15,17 +15,21 @@ desk_calendar: calendars.ALL_WEEKDAYS - calendars.FRIDAYS
 prior: parse_ymd("20261218")
 parameters.fund.type: "str"
 parameters.count.type: "int"
-parameters.count.default: 0`
+parameters.count.default: 0
+seeder.business_calendar: desk_calendar
+seeder.not_before: at_time(as_of_date,"17:00+00:00")`
 
 it('restricts market dates to task fields and checks the weekly skip predicate', () => {
   expect(readErrors(pricing + '\nnext_date: business_calendar.next_bd(as_of_date)')).toContain('task field')
   expect(readErrors(pricing + '\nlabel: f"{as_of_date}"')).toContain('task field')
   const helper = analyzeTemplate(pricing + '\nnext_date: (cal, d) -> cal.next_bd(d)')
   expect(helper.issues).toEqual([])
+  expect(readErrors(pricing.replace('next_seeder_date', 'as_of_date'))).toContain('seed_next')
+  expect(readErrors(pricing + '\ntasks.close.skip_when: business_calendar.is_bd(as_of_date)')).toContain('Only seeder')
   expect(helper.types.get('next_date')).toBe('callable')
-  expect(
-    readErrors(pricing + '\ntasks.close.skip_when: business_calendar.this_or_next_bd(as_of_date) != as_of_date'),
-  ).toBe('')
+  expect(readErrors(pricing + '\ntasks.close.skip_when: desk_calendar.this_or_next_bd(as_of_date) != as_of_date')).toBe(
+    '',
+  )
   expect(readErrors(pricing + '\ntasks.close.skip_when: "False"')).toContain('expects bool')
 })
 
@@ -55,11 +59,13 @@ it('infers date, calendar, command and runtime input types across forward refere
 it.each(['"weekday"', '"weekdays"', 'calendars.WEEKDAY', 'weekday'])(
   'points the user to the native calendar when given %s',
   (value) => {
-    const result = analyzeTemplate(pricing.replace('business_calendar: desk_calendar', 'business_calendar: ' + value))
+    const result = analyzeTemplate(
+      pricing.replace('seeder.argv: seed_next(next_seeder_date)', 'tasks.close.business_calendar: ' + value),
+    )
     expect(result.issues).toContainEqual(
       expect.objectContaining({
         startLineNumber: 5,
-        message: expect.stringContaining('calendars.ALL_WEEKDAYS'),
+        message: expect.stringContaining('Unknown field'),
       }),
     )
   },
@@ -152,13 +158,15 @@ parameters.region_code.default: "UK"
 
 it.each([
   ['using "other.lclcfg"', 'one file'],
-  ['calendar_tables: {}', 'business_calendar'],
-  ['calendars: {}', 'business_calendar'],
+  ['calendar_tables: {}', 'calendars.ALL_WEEKDAYS'],
+  ['calendars: {}', 'calendars.ALL_WEEKDAYS'],
   ['business_calendar: calendars.MONDAYS', 'reserved'],
   ['task_instance_id_template: "dup"', 'tasks.<name>'],
   ['task_group_template_id: f"{fund}"', 'fixed'],
   ['__LCL_VERSION__: 2', 'first declaration'],
   ['tasks.new.argv: ["run", missing]', 'Unknown name'],
+  ['seeder.other.argv: []', 'seeder.<field>'],
+  ['tasks.next_day_seeder.argv: []', 'seeder.argv'],
   ['tasks.new.argv: []', 'Provide a command'],
   ['tasks.new.retries: -1', 'positive integer'],
   ['tasks.new.initial_state: "Running"', 'Initialized'],
@@ -179,7 +187,7 @@ it.each([
   ['1: "unexpected"', 'reserved'],
   ['label: "unfinished', 'literal'],
   ['help: a +', 'Finish'],
-  ['close_date: business_calendar.pre_bd(as_of_date)', 'calendar member'],
+  ['close_date: desk_calendar.pre_bd(as_of_date)', 'calendar member'],
   ['close_date: desk_calendar.prev_bd(as_of_date]', 'closing bracket'],
   ['close_date: business_calendar.prev_bd(as_of_date', 'Close this bracket'],
   ['close_date: \\', 'next line'],

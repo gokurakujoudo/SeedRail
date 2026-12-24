@@ -14,6 +14,7 @@ from .worker_dispatch import DispatchRequest
 type RequestKey = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,95}$")]
 type AccessRight = Literal[
     "view",
+    "seed",
     "logs",
     "temporary",
     "operate",
@@ -34,21 +35,19 @@ class TemporaryTask(CommandFields):
     """Accept resolved fields only, without a caller-selected identity.
 
     :param as_of_date: Business date selected at the desk.
-    :param business_calendar: Calendar reference recorded for the command.
     """
 
     as_of_date: date
-    business_calendar: str = Field(default="manual", min_length=1)
 
     def freeze_task(self, identity: str) -> TaskSpec:
         """Apply the Seeder rules and the native Worker executable checks.
 
         :param identity: Server-generated suffix for the temporary key.
         :returns: Validated definition with an isolated logical identity.
-        :raises ValueError: Invalid time window, command, environment or calendar.
+        :raises ValueError: Invalid time window, command or environment.
         """
         key = InstanceKey("temporary." + identity, self.as_of_date)
-        spec = self.build_definition(key, "temporary", self.business_calendar)
+        spec = self.build_definition(key, "temporary")
         DispatchRequest(
             source="preview",
             execution_id=1,
@@ -60,8 +59,6 @@ class TemporaryTask(CommandFields):
             env=spec.env,
             cwd=spec.cwd,
         )
-        if not self.business_calendar.strip():
-            raise ValueError("Supply a calendar name for the temporary command.")
         return spec
 
 

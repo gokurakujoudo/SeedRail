@@ -145,7 +145,7 @@ def test_compare_thresholds(tmp_path):
             PRICING
             + """tasks.prices.initial_state: "Paused"
 tasks.prices.expected_exit_codes: [2, 0]
-tasks.prices.depends: {"rule":"AT_LEAST_N","n":1,"children":[{"task_instance_id":"fx","as_of_date":business_calendar.prev_bd(as_of_date)},{"task_instance_id":"rates","as_of_date":as_of_date}]}
+tasks.prices.depends: {"rule":"AT_LEAST_N","n":1,"children":[{"task_instance_id":"fx","as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date)},{"task_instance_id":"rates","as_of_date":as_of_date}]}
 """
         )
         async with open_market(tmp_path) as desk:

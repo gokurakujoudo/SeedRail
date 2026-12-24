@@ -1,0 +1,103 @@
+"""Recover lost acknowledgements without creating a second market close."""
+
+import asyncio
+from datetime import UTC, date, datetime
+
+from config_examples import make_change, send_action
+from management_examples import open_monitor
+from rpc_scenarios import run_scenario
+from scenarios.template_scenario import PRICING
+from seedrail_contracts.task_definitions import InstanceKey
+from seedrail_scheduler.domain.execution_records import ExecutionFinished, ExecutionStarted
+
+
+def test_restore_friday_receipt(tmp_path, monkeypatch):
+    """Recover a lost receipt and automatically create the next day's link.
+
+    :param monkeypatch: Simulated snapshot boundary during evaluation.
+    :param tmp_path: Private databases and local Worker directory.
+    :returns: None.
+    :raises AssertionError: A retry duplicates tasks or loses an acknowledged date.
+    """
+
+    async def replay_quotes(wire, engine, host):
+        """Drop only the reply after the Scheduler has committed Friday.
+
+        :param wire: In-process transport.
+        :param engine: Real scheduler journal.
+        :param host: Connected Worker.
+        :returns: None.
+        :raises AssertionError: A missing acknowledgement loses the new link.
+        """
+        async with open_monitor(wire) as desk:
+            source = PRICING.replace("seeder.initial_state", "tasks.prices.initial_state")
+            main = await send_action(desk, "config/import", make_change(source=source), desk.admin)
+            await send_action(
+                desk,
+                "seeders/publish",
+                dict(template="pricing", head=main["version"], active=True),
+                desk.admin,
+            )
+            body = make_change(
+                version=main["version"], parameters=dict(portfolio="HK"), day="2026-02-06"
+            )
+            import json
+            from hashlib import sha256
+
+            key = sha256(json.dumps(["manager", "", body["request_id"]]).encode()).hexdigest()
+            wire.drop.add("/v1/management/seeds/" + key)
+            assert (await send_action(desk, "seeders/run", body, desk.admin))["status"] == "pending"
+            assert len(engine.tasks) == 2
+            wire.drop.add("/v1/management/seeds/" + key)
+            assert (await desk.get("seeders")).json()["groups"][0]["link"]["status"] == "pending"
+        async with open_monitor(wire) as desk:
+            snapshot = (await desk.get("seeders")).json()["groups"][0]
+            assert snapshot["link"]["status"] == "registered"
+            friday = engine.tasks[InstanceKey("seeder.pricing.HK", date(2026, 2, 6))]
+            headers = {"Authorization": "Bearer " + dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]}
+            delivery = desk.service.seed_service.delivery
+            original = delivery.read_runtime
+            observed = await original()
+            replies = iter([observed, dict(observed, items=[])])
+
+            async def read_changed_runtime():
+                """Simulate a cancellation while the Friday preview was evaluating.
+
+                :returns: Two consecutive committed Scheduler snapshots.
+                :raises StopIteration: An unexpected extra check ran.
+                """
+                return next(replies)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(delivery, "read_runtime", read_changed_runtime)
+                assert (
+                    await desk.post("seeders/advance", json=dict(day="2026-02-09"), headers=headers)
+                ).status_code == 409
+            db = desk.service.store.db
+            wire.after = lambda: db.execute("DELETE FROM seed_publications")
+            changed = dict(body, request_id="changed")
+            assert (
+                await desk.post("seeders/run", json=changed, headers=desk.admin)
+            ).status_code == 409
+            db.rollback()
+            outcome = await send_action(desk, "seeders/advance", dict(day="2026-02-09"), headers)
+            assert outcome["status"] == "registered" and outcome["series"] == snapshot["series"]
+            assert len(engine.tasks) == 4
+            eid = friday.active_id
+            engine.commit_inputs(
+                datetime.now(UTC), ExecutionStarted(eid), ExecutionFinished(eid, 0)
+            )
+            snapshot = (await desk.get("seeders")).json()["groups"][0]
+            assert snapshot["link"]["target"] == "2026-02-10" and snapshot["status"] == "active"
+            assert len(snapshot["history"]) == 2
+            delivery = desk.service.seed_service.delivery
+            assert await delivery.send_batch("missing") == "pending"
+            from seedrail_contracts.rpc_messages import SeedDocument
+
+            assert (
+                await delivery.send_batch("wrong", SeedDocument(friday.source), source="old")
+                == "rejected"
+            )
+            assert await delivery.send_batch("duplicate", SeedDocument(friday.source)) == "rejected"
+
+    asyncio.run(run_scenario(tmp_path, replay_quotes))

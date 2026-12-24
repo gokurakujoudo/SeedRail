@@ -187,6 +187,40 @@ async def submit_seed(context: CliContext) -> CliResult:
         return CliResult.success(response.text)
 
 
+@cli.command("advance", "Submit the next date of a managed Seeder series.")
+async def advance_series(context: CliContext) -> CliResult:
+    """Ask Management to resolve the registered template for this one target.
+
+    :param context: Explicit business date passed by the scheduled command.
+    :returns: Successful delivery or a failure for the Worker to report.
+    :raises Exception: The local credential, endpoint or response is unavailable.
+    """
+    import os
+
+    import httpx
+
+    day = context.as_of_date.isoformat()
+    if context.dryrun:
+        return CliResult.success(f"Would advance the registered series to {day}.")
+    port = int(os.environ["SEEDRAIL_MANAGEMENT_PORT"])
+    headers = {"Authorization": "Bearer " + os.environ["SEEDRAIL_CONTINUATION"]}
+    async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
+        reply = await client.post(
+            f"http://127.0.0.1:{port}/v1/seeders/advance", headers=headers, json={"day": day}
+        )
+        reply.raise_for_status()
+        status = reply.json()["status"]
+        if status == "disabled":
+            from lclang.cli.cli_models import CliResultStatus
+
+            return CliResult(
+                CliResultStatus.FAILURE_COVERED, f"Skipped {day}. The task group is inactive."
+            )
+        if status not in {"registered", "waiting"}:
+            return CliResult.fail(f"Could not register {day}. Management reported {status}.")
+        return CliResult.success(f"Seeder for {day}: {status}.")
+
+
 def run_command(argv: list[str] | None = None) -> int:
     """Run the installed console entry through the lclang command group.
 

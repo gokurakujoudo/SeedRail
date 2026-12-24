@@ -160,7 +160,6 @@ class TaskSpec:
     :param argv: Resolved command and arguments.
     :param expected_exit_codes: Accepted integer codes. An empty list or None accepts any normal exit.
     :param task_id: Local name retained for tracing, independent of the logical key.
-    :param business_calendar: Calendar used to resolve the concrete dates.
     :param cwd: Optional working directory for the worker.
     :param env: Sorted environment overrides for the worker.
     :param skip_when: Skip this version's first execution even if it would start paused.
@@ -180,7 +179,6 @@ class TaskSpec:
     expected_exit_codes: list[int] | tuple[int, ...] | None = None
     initial_state: TaskState = TaskState.INITIALIZED
     task_id: str = field(default="", compare=False)
-    business_calendar: str = field(default="", compare=False)
     cwd: str | None = None
     env: tuple[tuple[str, str], ...] = ()
     skip_when: bool = False

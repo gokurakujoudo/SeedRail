@@ -58,6 +58,7 @@ export type ReviewEvent = {
     trial?: string
     result?: PairedReport
     official?: number
+    activate?: boolean
     policy?: FolderPolicy
     approvals?: string[]
   }

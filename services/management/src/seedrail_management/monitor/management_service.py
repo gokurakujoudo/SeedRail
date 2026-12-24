@@ -22,6 +22,7 @@ from ..identity.access_store import (
     DeskIdentity,
     ManagementSettings,
 )
+from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
 from .desk_actions import RIGHTS
@@ -63,6 +64,7 @@ class ManagementService(BrowserRequests):
         self.app = make_server()
         self.sessions.mount_routes(self.app)
         self.config_service = ConfigService(self.app, store, self.sessions)
+        self.seed_service = SeedService(self.app, self.config_service, config, client)
         self.app.middleware("http")(secure_response)
         for path in (
             "instances",

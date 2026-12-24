@@ -4,12 +4,14 @@ import { createLclModel } from '../../src/config/lcl_language'
 
 const group = `task_group_template_id: "pricing"
 task_group_id_template: "london"
-tasks.prices.business_calendar: calendars.ALL_WEEKDAYS
+seeder.argv: seed_next(next_seeder_date)
 tasks.prices.task_instance_id_template: f"pricing.{组合}"
 tasks.prices.argv: ["prices", 组合]
 parameters.组合.type: "str"
 prior: parse_ymd("20261218")
 # closing prices
+seeder.business_calendar: calendars.ALL_WEEKDAYS
+seeder.not_before: at_time(as_of_date,"17:00+00:00")
 `
 
 function createDesk() {
@@ -60,7 +62,7 @@ function createDesk() {
   function getSuggestions(line: string, column = line.length + 1) {
     source = group + line
     update()
-    return completion.provideCompletionItems(model, { lineNumber: 9, column }, {}, {})!.suggestions
+    return completion.provideCompletionItems(model, { lineNumber: 11, column }, {}, {})!.suggestions
   }
   function inspectWord(lineNumber: number, column: number) {
     return hover
@@ -94,12 +96,12 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
     expect.objectContaining({ base: 'vs', inherit: true }),
   )
   const labels = (line: string) => desk.getSuggestions(line).map((item) => item.label)
-  expect(desk.inspectWord(3, 18)).toContain('业务日历')
+  expect(desk.inspectWord(3, 6)).toContain('接续日期')
   expect(desk.inspectWord(7, 1)).toContain('prior · date')
   expect(desk.inspectWord(7, 15)).toContain('解析 YYYYMMDD')
   expect(desk.inspectWord(2, 28)).toContain('str')
   expect(desk.inspectWord(8, 4)).toBeUndefined()
-  expect(desk.inspectWord(9, 4)).toBeUndefined()
+  expect(desk.inspectWord(11, 4)).toBeUndefined()
   expect(desk.inspectWord(5, 20)).toBeUndefined()
   expect(labels('# no changes')).toEqual([])
   expect(labels('task_')).toContain('task_group_id_template')
@@ -109,11 +111,13 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   expect(labels('parameters.组合.type: ')).toEqual(['"str"', '"int"', '"bool"', '"float"'])
   expect(labels('tasks.prices.')).toContain('skip_when')
   expect(labels('helper: ')).not.toContain('as_of_date')
-  expect(labels('tasks.prices.skip_when: ')).toContain('business_calendar')
+  expect(labels('tasks.prices.skip_when: ')).not.toContain('business_calendar')
+  expect(labels('seeder.')).toContain('business_calendar')
+  expect(labels('seeder.argv: ')).toContain('next_seeder_date')
   expect(labels('market.type: ')).toContain('prior')
   expect(labels('tasks.prices.initial_state: "P')).toEqual(['Initialized', 'Paused'])
-  expect(labels('tasks.prices.business_calendar: ')).toContain('calendars.ALL_WEEKDAYS')
-  expect(labels('tasks.prices.business_calendar: calendars.')).toEqual(
+  expect(labels('seeder.argv: ')).toContain('calendars.ALL_WEEKDAYS')
+  expect(labels('seeder.argv: calendars.')).toEqual(
     expect.arrayContaining([
       'ALL_DAYS',
       'ALL_WEEKDAYS',
@@ -134,7 +138,7 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   expect(labels('market: calendars.ALL_WEEKDAYS.')).toContain('prev_bd')
   expect(labels('shift: prior.')).toContain('isoformat')
   expect(labels('shift: other.')).toEqual([])
-  expect(labels('tasks.prices.argv: [f"{')).toEqual(expect.arrayContaining(['组合', 'prior', 'seed_next', 'if']))
+  expect(labels('tasks.prices.argv: [f"{')).toEqual(expect.arrayContaining(['组合', 'prior', 'if']))
   expect(desk.getSuggestions('out: text.')).toContainEqual(expect.objectContaining({ insertText: 'join($0)' }))
   expect(desk.getSuggestions('out: prior.')).toContainEqual(expect.objectContaining({ insertText: 'isoformat()' }))
   expect(desk.getSuggestions('out: prior.(', 12)).toContainEqual(expect.objectContaining({ insertText: 'isoformat' }))
@@ -164,7 +168,7 @@ it('clears stale diagnostics after correcting a draft and cancels work on dispos
     expect(desk.markers).toHaveBeenCalledWith(desk.model, 'seedrail-lcl', [])
     desk.getSuggestions('tasks.fx.argv: [')
     vi.advanceTimersByTime(200)
-    expect(desk.markers.mock.lastCall![2][0]).toMatchObject({ severity: 8, startLineNumber: 9, startColumn: 16 })
+    expect(desk.markers.mock.lastCall![2][0]).toMatchObject({ severity: 8, startLineNumber: 11, startColumn: 16 })
     desk.getSuggestions('tasks.prices.initial_state: "Paused"')
     vi.advanceTimersByTime(200)
     expect(desk.markers.mock.lastCall![2]).toEqual([])

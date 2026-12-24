@@ -30,15 +30,13 @@ def test_choose_settlement_day(expression, rollover):
     :raises AssertionError: The selected calendar leaks into the independent price import.
     """
     source = ROLLOVER.replace(
-        "tasks.next_day_seeder.business_calendar: calendars.ALL_WEEKDAYS",
-        f"settlement: {expression}\ntasks.next_day_seeder.business_calendar: settlement",
+        "seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        f"settlement: {expression}\nseeder.business_calendar: settlement",
     )
     report = asyncio.run(simulate_group("pricing", source, "2026-02-06", {"portfolio": "EU"}))
-    seeder, prices = report["preview"]["tasks"]
+    prices, seeder = report["preview"]["tasks"]
     assert rollover in seeder["argv"]
-    assert prices["business_calendar"] == "ALL_WEEKDAYS"
-    if ".minus" not in expression:
-        assert seeder["business_calendar"] == expression.split(".")[1]
+    assert "business_calendar" not in prices
 
 
 @pytest.mark.parametrize("invalid", ['"weekday"', '"weekdays"', '"all_days"', '["MONDAYS"]'])
@@ -50,7 +48,7 @@ def test_reject_calendar_aliases(invalid):
     :raises AssertionError: The editor would accept an unsupported expression.
     """
     text = PRICING.replace("calendars.ALL_WEEKDAYS", invalid)
-    with pytest.raises(ValueError, match="prices.business_calendar.*calendars.ALL_WEEKDAYS"):
+    with pytest.raises(ValueError, match="seeder.business_calendar.*calendars.ALL_WEEKDAYS"):
         asyncio.run(simulate_group("pricing", text, "2026-02-06", {"portfolio": "EU"}))
 
 
@@ -73,9 +71,9 @@ def test_render_rollover(monkeypatch):
     report = json.loads(stream.getvalue())
     assert report["preview"]["group"] == "pricing.HK"
     tasks = report["preview"]["tasks"]
-    assert "20260209" in tasks[0]["argv"] and "<snapshot>" in str(tasks)
+    assert "20260209" in tasks[1]["argv"] and "<snapshot>" not in str(tasks)
     assert "seedrail-snapshot-" not in str(report)
-    assert tasks[1]["expected_exit_codes"] is None
+    assert tasks[0]["expected_exit_codes"] is None
     assert report["preview"]["parameters"]["source"] == "exchange"
 
 
@@ -122,7 +120,13 @@ def test_quote_integral_weight():
 @pytest.mark.parametrize(
     ("source", "error"),
     [
-        (ROLLOVER.replace("{task_id}", "prices"), "duplicate_instance_key"),
+        (
+            (
+                ROLLOVER
+                + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
+            ),
+            "duplicate_instance_key",
+        ),
         (
             PRICING
             + 'tasks.prices.depends: {"task_instance_id":"pricing.HK.prices","as_of_date":as_of_date}\n',

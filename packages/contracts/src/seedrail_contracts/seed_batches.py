@@ -78,13 +78,12 @@ class SeedBatch:
             if (
                 spec.key.as_of_date != self.as_of_date
                 or not spec.task_id.strip()
-                or not spec.business_calendar.strip()
                 or not spec.argv
                 or not spec.argv[0].strip()
                 or len(dict(spec.env)) != len(spec.env)
             ):
                 raise ValueError(
-                    f"Check the task ID, calendar, command, environment and business date for {spec.key} in {self.template}. Expected {self.as_of_date}."
+                    f"Check the task ID, command, environment and business date for {spec.key} in {self.template}. Expected {self.as_of_date}."
                 )
         object.__setattr__(self, "tasks", tuple(sorted(self.tasks, key=lambda task: task.key)))
         object.__setattr__(self, "parameters", tuple(sorted(self.parameters)))

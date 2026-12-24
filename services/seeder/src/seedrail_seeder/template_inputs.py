@@ -98,6 +98,9 @@ HOST_NAMES = {
     "business_calendar",
     "task_id",
     "as_of_date",
+    "seeder",
+    "next_seeder_date",
+    "calendar_book",
     "seed_next",
     "at_time",
     "duration",
@@ -119,7 +122,7 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
         )
     config = await load_config(request.template, resolver=request.resolver)
     names = {name.split(".")[0] for name in config.definitions}
-    if conflicts := names & HOST_NAMES:
+    if conflicts := names & (HOST_NAMES - {"seeder"}):
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
     group = await read_group(config)
     values = resolve_parameters(group, names, request.parameters)

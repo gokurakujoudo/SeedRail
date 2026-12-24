@@ -62,6 +62,7 @@ class ReviewInput(WireRecord):
     :param trial: Server-issued trial reference.
     :param folder_id: Policy scope.
     :param minimum: Local approval threshold or inheritance.
+    :param activate: Publish the new main in the merge transaction.
     :param blocking: Local change-request rule or inheritance.
     """
 
@@ -84,4 +85,5 @@ class ReviewInput(WireRecord):
     trial: str = ""
     folder_id: str = ""
     minimum: int | None = Field(default=None, strict=True, ge=1, lt=2**31)
+    activate: bool = Field(default=True, strict=True)
     blocking: bool | None = Field(default=None, strict=True)

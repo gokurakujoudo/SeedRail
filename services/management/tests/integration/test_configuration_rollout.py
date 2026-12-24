@@ -51,7 +51,7 @@ def test_review_independent_feeds(tmp_path):
                 )
             ).status_code == 422
             result = await send_action(desk, "preview", price | sample, desk.read)
-            assert "20260209" in result["preview"]["tasks"][0]["argv"]
+            assert "20260209" in result["preview"]["tasks"][1]["argv"]
             other = await send_action(
                 desk,
                 "save_as",

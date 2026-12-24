@@ -85,7 +85,7 @@ def test_settle_two_dates_on_tuesday():
         assert settlement.argv[-1] == str(day)
         assert report.skip_when is (day == monday)
         assert rollover.argv[3] == target.strftime("%Y%m%d")
-        assert rollover.argv[-1] == f"group_1-{target}.json"
+        assert rollover.argv[-1] == target.strftime("%Y%m%d")
         scheduler.post_events(datetime.combine(day, datetime.min.time(), zone), LOCAL_WORKER, batch)
     dispatches = {}
     for frame in scheduler.run_timeline():
