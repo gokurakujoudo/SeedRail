@@ -99,9 +99,31 @@ it('locks a different session and clears the previous selection', async () => {
   await screen.findByText('登录 SeedRail')
   expect(location.hash).toBe('')
 })
+it('marks a failed rerun as latest while retaining the earlier successful result', async () => {
+  net.data['instances/detail'] = { ...taskRow, active_id: null, latest_id: 127, state: 'Success' }
+  net.data.executions = {
+    ...observed,
+    items: [
+      { ...initialRun, state: 'Success', exit_code: 0 },
+      { ...initialRun, execution_id: 127, execution_number: 2 },
+    ],
+  }
+  showPage()
+  const latest = await screen.findByRole('button', { name: /#2 · v0.*Failure.*最近执行/ })
+  const best = screen.getByRole('button', { name: /#1 · v0.*Success.*最佳结果/ })
+  expect(document.querySelector('.runs button')).toBe(latest)
+  expect(latest.title).toContain('127')
+  expect(document.querySelector('.detail')?.textContent).not.toContain('#127')
+  expect(screen.queryByText('活动执行')).toBeNull()
+  expect(screen.getByText(/有效结果 #1/)).toBeTruthy()
+  fireEvent.click(best)
+  await waitFor(() => expect(best.getAttribute('aria-pressed')).toBe('true'))
+})
 it('follows a Friday upstream while keeping the filtered list and pinned execution', async () => {
   showPage()
   await screen.findByText('ABC')
+  expect(screen.getByRole('button', { name: /#2 · v0.*活动执行.*最近执行/ })).toBeTruthy()
+  expect(document.querySelector('.detail .facts')).toBeNull()
   fill('业务日期', '2026-02-09')
   fill('任务组', 'prices.A')
   fill('实例状态', 'Ready')
@@ -120,7 +142,7 @@ it('follows a Friday upstream while keeping the filtered list and pinned executi
     expect(net.handle.mock.calls.some(([p]) => p.includes('executions/1/logs?stream=stderr'))).toBe(true),
   )
   await screen.findByText('返回列表')
-  await click(/quotes .*#44/)
+  await click(/quotes .*#3/)
   await waitFor(() => expect(location.hash).toContain('date=2026-02-06'))
   await click('返回列表')
   await waitFor(() => expect(screen.queryByText('返回列表')).toBeNull())

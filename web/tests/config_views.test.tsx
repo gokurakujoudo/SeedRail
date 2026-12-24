@@ -166,7 +166,7 @@ it('saves another branch and creates inactive main before asking for a branch', 
   await click('确认新建模板')
   await screen.findByText(/已新建模板 · main · v1 未激活/)
 })
-it('compares arbitrary records, loads into a branch and discards it', async () => {
+it('compares two branches and opens a colleague’s branch read-only', async () => {
   await openView()
   change('载入版本', 'b')
   await click('载入编辑区')
@@ -186,7 +186,9 @@ it('compares arbitrary records, loads into a branch and discards it', async () =
   await click(/伦敦.*supervisor/)
   await screen.findByText('只读模式')
   expect(screen.queryByRole('button', { name: '覆盖保存' })).toBeNull()
-  net.data['config/read'] = row
+})
+it('reloads a changed draft before allowing the author to discard it', async () => {
+  await openView()
   await click('版本与比较')
   await click(/香港.*Alice/)
   net.data['config/status'] = { ...status, versions: [{ ...row, stamp: 'second' }] }

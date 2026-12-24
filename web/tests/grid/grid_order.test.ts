@@ -1,3 +1,5 @@
+import { fridayKey, initialRun } from '../monitor_fixture'
+import { showEvidence } from '../../src/desk_client'
 import { expect, it } from 'vitest'
 import { orderRows, showStart, GridCell } from '../../src/grid/grid_order'
 const day = '2026-02-06'
@@ -6,6 +8,8 @@ function priceRow(id: string, hour: number, offset: number, parents: string[] = 
   return {
     key: key(id),
     parents: parents.map((p) => key(p)),
+    candidate_parents: parents.map((p) => key(p)),
+    evidence_parents: [],
     not_before: new Date(2026, 1, 9, hour).toISOString(),
     offset,
     state: 'Success',
@@ -39,13 +43,25 @@ it('orders eligible rows by group workday and time, honoring same-day dependenci
   expect(showStart({ ...quote, offset: null })).toContain('未映射')
 })
 it('keeps a different direction on Monday and a prior-day self edge out of the Friday order', () => {
-  const a = priceRow('A', 10, 1),
-    b = priceRow('B', 8, 1, ['A']),
+  const a = priceRow('A', 8, 1),
+    b = priceRow('B', 10, 1, ['A']),
     mon = '2026-02-09'
-  const nextA = { ...a, key: key('A', mon), parents: [key('B', mon), a.key] },
-    nextB = { ...b, key: key('B', mon), parents: [] }
+  const nextA = {
+      ...a,
+      key: key('A', mon),
+      parents: [key('B', mon), a.key],
+      candidate_parents: [key('B', mon), a.key],
+    },
+    nextB = { ...b, key: key('B', mon), parents: [nextA.key], candidate_parents: [], evidence_parents: [nextA.key] }
   const input = [nextA, b, a, nextB]
   expect(orderRows(input, day)).toEqual([a, b])
   expect(orderRows(input, mon)).toEqual([nextB, nextA])
   expect(orderRows([a, { ...nextA, offset: null }], mon)[0].offset).toBeNull()
+})
+it('identifies matching inputs and counts a failed feed separately', () => {
+  const missing = { key: fridayKey, state: null!, execution_id: 0 }
+  const failed = { ...initialRun.inputs[0], state: 'Failure', task_instance_version: 0 }
+  expect(showEvidence(missing)).toContain('未登记')
+  expect(showEvidence(failed)).toBe('参与计数 Failure v0 #3')
+  expect(showEvidence({ ...failed, required: 'Failure' })).toBe('命中 Failure v0 #3')
 })

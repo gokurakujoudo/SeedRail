@@ -108,6 +108,7 @@ class OperatorRecords:
             expected_version=control.expected_version if control else None,
             version=task.task_instance_version if task else None,
             execution_id=eid,
+            execution_number=len(task.attempts) if task and eid else None,
             state=task.state if task else None,
             frame=revision,
             processed_at=frame.at.isoformat(),

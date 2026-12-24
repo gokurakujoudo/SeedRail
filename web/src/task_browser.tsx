@@ -49,15 +49,15 @@ function TaskList({ route }: { route: RouteState }) {
           }}
         >
           <label>
-            业务日期
+            <span>业务日期</span>
             <input name="day" type="date" defaultValue={filters.day} />
           </label>
           <label>
-            任务组
+            <span>任务组</span>
             <input name="group" placeholder="全部任务组" defaultValue={filters.group} />
           </label>
           <label>
-            实例状态
+            <span>实例状态</span>
             <select name="state" defaultValue={filters.state}>
               <option value="">全部状态</option>
               {states.map((s) => (
@@ -68,37 +68,33 @@ function TaskList({ route }: { route: RouteState }) {
           <button aria-label="应用筛选">
             <Search size={17} />
           </button>
-        </form>
-        <div className="cardTitle">
-          <h2>
-            任务实例　<small>{data?.total ?? '—'}</small>
-          </h2>
-          <button className="textButton" onClick={() => changeView({ page: 'tasks' })}>
+          <button type="button" className="textButton" onClick={() => changeView({ page: 'tasks' })}>
             <ListFilter size={15} />
             清空筛选
           </button>
-        </div>
+        </form>
         {list.error && <p role="alert">快照已过时 · {list.error.message}</p>}
-        {data && !data.total && <p className="empty">没有匹配的任务实例</p>}
-        {data?.items.map((t) => (
-          <button
-            className="taskRow"
-            key={JSON.stringify(t.key)}
-            aria-pressed={
-              t.key.task_instance_id === selected?.task_instance_id && t.key.as_of_date === selected?.as_of_date
-            }
-            onClick={() => openTask(t.key, data.source, back)}
-          >
-            <div>
-              <strong>{t.key.task_instance_id}</strong>
-              <small>
-                {t.key.as_of_date}　{t.group || '—'}　v{t.version}
-              </small>
-            </div>
-            <StatusBadge state={t.state} />
-          </button>
-        ))}
+        <div className="taskRows" key={args.toString()}>
+          {data && !data.total && <p className="empty">没有匹配的任务实例</p>}
+          {data?.items.map((t) => (
+            <button
+              className="taskRow"
+              key={JSON.stringify(t.key)}
+              aria-pressed={
+                t.key.task_instance_id === selected?.task_instance_id && t.key.as_of_date === selected?.as_of_date
+              }
+              onClick={() => openTask(t.key, data.source, back)}
+            >
+              <strong title={t.key.task_instance_id}>{t.key.task_instance_id}</strong>
+              <small>{t.key.as_of_date}</small>
+              <small title={t.group}>{t.group || '—'}</small>
+              <small>v{t.version}</small>
+              <StatusBadge state={t.state} />
+            </button>
+          ))}
+        </div>
         <div className="pagination">
+          <h2>任务实例 · {data?.total ?? '—'}</h2>
           <small>
             {showTime(data?.observed_at || '')}　·　帧 {data?.revision ?? '—'}
           </small>

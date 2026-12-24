@@ -38,10 +38,11 @@ export async function verifySeeding(page) {
   await monday.waitFor()
   assert.equal(await page.locator('.matrixCell').count(), 5)
   await monday.click()
+  await click('查看实例详情')
   await click('依赖 Grid')
   await page.locator('.matrixBar strong').filter({ hasText: '依赖 Grid' }).waitFor()
   await monday.waitFor()
   assert.equal(await page.locator('.matrixCell').count(), 2)
-  await click('派发证据')
-  await monday.waitFor()
+  assert.equal(await page.getByRole('button', { name: /候选依赖|派发证据/ }).count(), 0)
+  assert.equal(await monday.textContent(), '')
 }

@@ -6,7 +6,7 @@ from typing import cast
 from seedrail_contracts.control_actions import ControlAction
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import TaskState
-from seedrail_scheduler.domain.execution_records import TaskInstance
+from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
 from .worker_sessions import WorkerSessions
 
@@ -101,6 +101,23 @@ class RuntimeViews:
             blocked_reason=health.reason if health else None,
         )
 
+    def describe_input(self, fact: DependencyEvidence) -> dict[str, object]:
+        """Resolve a recorded input against its original execution.
+
+        :param fact: Authorized dependency observation at dispatch time.
+        :returns: The observation with its version-local execution number, if present.
+        """
+        return dict(
+            key=fact.key,
+            state=fact.state,
+            required=fact.required,
+            task_instance_version=fact.task_instance_version,
+            execution_id=fact.execution_id,
+            execution_number=self.engine.executions[fact.execution_id].attempt
+            if fact.execution_id
+            else None,
+        )
+
     def read_execution(self, eid: int) -> dict[str, object]:
         """Show immutable dispatch evidence without command arguments or environment.
 
@@ -125,6 +142,7 @@ class RuntimeViews:
             instance_state=self.engine.tasks[item.key].state,
             version=item.task_instance_version,
             attempt=item.attempt,
+            execution_number=item.attempt,
             worker=item.worker,
             assignments=history,
             inputs=item.inputs,

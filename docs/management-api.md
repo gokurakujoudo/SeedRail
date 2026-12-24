@@ -91,11 +91,12 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | --- | --- |
 | `/instances` | 按 `as_of_date`、`group`、`state` 筛选。用 `offset`、`limit` 分页，默认 50 条，最多 200 条 |
 | `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、最佳结果、候选依赖、实际放行证据和当前可用动作 |
-| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者查单次执行、派发历史、进程树结果和当前实例汇总。单次 Failure 可以与实例 Abolished 并存 |
+| `/grid` | `group` 与 `anchor` 二选一，可指定 `start`、`end` 和 `limit`。动态查询的 `expand` 是按点击顺序排列的 JSON 数组，每项包含 `key` 和 `direction`（`upstream` 或 `downstream`）。每格的 `parents` 合并当前候选 `candidate_parents` 和实际派发使用的 `evidence_parents`，均按权限过滤。`inputs` 最多列出最近 50 条可查的证据明细，不影响连线。`expandable` 列出可展开的方向，`masked` 标识无权进入详情的相邻任务，`restricted` 提示有受限关系，`truncated` 表示未返回全部格子 |
+| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例汇总。`execution_number` 是该版本内从 1 开始的执行序号。单次 Failure 可以与实例 Abolished 并存 |
 | `/workers` | 分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
 | `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本 |
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实 |
-| `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
+| `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
 
 日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
 

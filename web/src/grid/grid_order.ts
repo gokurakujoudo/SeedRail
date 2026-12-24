@@ -5,18 +5,31 @@ export type GridCell = {
   group: string
   version: number
   attempts?: number | null
+  total_attempts?: number | null
+  state_changed_at?: string | null
+  retry_at?: string | null
+  masked?: boolean
+  limited?: boolean
+  expandable?: ('upstream' | 'downstream')[]
   not_before: string | null
   offset: number | null
   holiday: boolean
   parents: TaskKey[]
+  candidate_parents: TaskKey[]
+  evidence_parents: TaskKey[]
   restricted: boolean
   switching: boolean
-  inputs: { run: number; input: InputFact & { task_instance_version?: number; matched?: boolean } }[]
+  inputs: {
+    run: number
+    execution_number?: number
+    input: InputFact & { task_instance_version?: number; matched?: boolean }
+  }[]
   more: boolean
 }
 export const getId = (k: TaskKey) => k.as_of_date + '|' + k.task_instance_id
 
 export function showStart(cell: GridCell) {
+  if (cell.masked) return ''
   if (!cell.not_before) return '不限'
   const d = new Date(cell.not_before)
   const clock = d.toTimeString().slice(0, 5)
@@ -30,6 +43,7 @@ export function showStart(cell: GridCell) {
   )
 }
 function startOrder(cell: GridCell) {
+  if (cell.masked) return Infinity
   if (!cell.not_before) return -Infinity
   const time = new Date(cell.not_before)
   const calendarDay =
@@ -58,7 +72,7 @@ export function orderRows(cells: GridCell[], reference: string) {
   const children = new Map<string, string[]>()
   for (const [id, t] of chosen) {
     const parents = new Set(
-      t.parents
+      t.candidate_parents
         .filter(
           (k) =>
             k.as_of_date === reference &&
@@ -92,10 +106,9 @@ export function orderRows(cells: GridCell[], reference: string) {
 export function getQuery(route: Record<string, string>) {
   const query = new URLSearchParams({
     [route.grid]: route.target,
-    depth: route.depth || '4',
     limit: route.limit || '600',
-    evidence: String(route.mode === 'facts'),
   })
+  if (route.grid === 'anchor' && route.expand) query.set('expand', route.expand)
   if (route.start) query.set('start', route.start)
   if (route.end) query.set('end', route.end)
   return query

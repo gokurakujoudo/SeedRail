@@ -59,31 +59,50 @@ async def trace_market(wire, engine, host):
         ]:
             assert (await desk.get(url, params=params, headers=auth)).status_code == 404
         assert (await desk.get("instances", headers=auth)).json()["total"] == 1
-        assert (await desk.get("grid?anchor=valuation&depth=0")).json()["truncated"]
+        assert not (await desk.get("grid?anchor=valuation")).json()["truncated"]
         assert (await desk.get("grid?anchor=valuation&limit=1")).json()["truncated"]
         assert (await desk.get("grid?anchor=quotes")).json()["total"] == 2
         engine.commit_inputs(datetime.now(UTC), ExecutionStarted(eid), ExecutionFinished(eid, 0))
         engine.submit_batch("tue", tue)
-        result = (await desk.get("grid?anchor=valuation&start=2026-02-09&evidence=true")).json()
+        result = (await desk.get("grid?anchor=valuation&start=2026-02-09")).json()
         assert [t["key"]["task_instance_id"] for t in result["items"]] == [
             "quotes",
             "valuation",
             "valuation",
         ]
         assert result["items"][1]["inputs"][0]["input"]["execution_id"] == eid
+        assert result["items"][1]["inputs"][0]["input"]["execution_number"] == 1
+        assert result["items"][1]["inputs"][0]["execution_number"] == 1
+        assert result["items"][1]["evidence_parents"] == [result["items"][0]["key"]]
         assert result["items"][1]["attempts"] == 1
         public = (await desk.get("grid?group=fund.A", headers=desk.viewer)).json()
         assert public["items"][0]["attempts"] is None
         assert (await desk.get("grid?anchor=valuation&end=2026-02-09")).json()["total"] == 2
-        assert (await desk.get("grid?anchor=valuation&evidence=true", headers=desk.viewer)).json()[
-            "items"
-        ][1]["inputs"] == []
-        private = (await desk.get("grid?anchor=valuation&evidence=true", headers=auth)).json()
-        assert (
-            private["total"] == 2
-            and private["items"][0]["restricted"]
-            and "quotes" not in str(private)
+        assert public["items"][0]["inputs"] == []
+        assert public["items"][0]["evidence_parents"] == [result["items"][0]["key"]]
+        private = (await desk.get("grid?anchor=valuation", headers=auth)).json()
+        quote, monday, _ = private["items"]
+        assert quote == dict(
+            key=result["items"][0]["key"],
+            masked=True,
+            state="Success",
+            expandable=[],
+            parents=[],
+            candidate_parents=[],
+            evidence_parents=[],
         )
+        assert monday["restricted"] and not monday["inputs"]
+        assert monday["evidence_parents"] == [quote["key"]]
+        assert (await desk.get("grid?anchor=quotes", headers=auth)).json()["total"] == 0
+        assert "quotes" not in (await desk.get("grid?group=fund.A", headers=auth)).text
+        market = desk.service.store.set_access(parse_grants("provider", "task_view@market"))
+        links = (
+            await desk.get("grid?anchor=quotes", headers={"Authorization": "Bearer " + market})
+        ).json()["items"]
+        assert len(links) == 3
+        assert links[1]["masked"] and links[1]["evidence_parents"] == [quote["key"]]
+        assert "inputs" not in links[1]
+        assert links[2]["masked"] and links[2]["candidate_parents"] == [quote["key"]]
         history = (
             await desk.get(
                 "executions?task_instance_id=valuation&as_of_date=2026-02-09", headers=auth
@@ -91,12 +110,20 @@ async def trace_market(wire, engine, host):
         ).json()
         assert history["items"][0]["definition"]["depends"] is None
         assert history["items"][0]["restricted"] and "quotes" not in str(history)
+        for batch in (mon, tue):
+            execution = engine.tasks[batch.tasks[0].key].active_id
+            engine.commit_inputs(
+                datetime.now(UTC), ExecutionStarted(execution), ExecutionFinished(execution, 0)
+            )
         late = datetime.now(UTC) + timedelta(days=1)
         changed = replace(fri, scope=("", "nav"), tasks=(replace(fri.tasks[0], not_before=late),))
         changed = replace(
             changed, task_group_template_id="nav_prices", task_group_id="nav_prices.A"
         )
         engine.submit_batch("alternate-feed", changed)
+        limited = (await desk.get("grid?group=fund.A", headers=auth)).json()["items"][0]
+        assert limited["candidate_parents"] == [result["items"][0]["key"]]
+        assert limited["restricted"] and limited["evidence_parents"] == limited["inputs"] == []
         assert "quotes" not in (await desk.get("executions/1", headers=auth)).text
         assert (await desk.get("instances/detail", params=params, headers=auth)).json()[
             "best_result"
@@ -108,7 +135,14 @@ async def trace_market(wire, engine, host):
             tue.tasks[0], depends=TaskDependency(mon.tasks[0].key), initial_state=TaskState.PAUSED
         )
         engine.submit_batch("daily", replace(tue, tasks=(same,)))
-        assert (await desk.get("grid?anchor=valuation")).json()["total"] == 3
+        replaced = (await desk.get("grid?anchor=valuation&start=2026-02-10")).json()
+        fri_cell, mon_cell, tue_cell = replaced["items"]
+        assert tue_cell["candidate_parents"] == [mon_cell["key"]]
+        assert tue_cell["evidence_parents"] == [fri_cell["key"]]
+        assert tue_cell["parents"] == [fri_cell["key"], mon_cell["key"]]
+        assert (await desk.get("grid?anchor=quotes")).json()["total"] == 3
+        private = (await desk.get("grid?anchor=quotes", headers=auth)).json()
+        assert private["total"] == 2 and private["items"][1]["restricted"]
         wire.after = lambda: desk.service.sessions.replace_grants(
             parse_grants("portfolio", "task_view@nav")
         )

@@ -11,13 +11,14 @@ export const profile = {
 }
 export const initialRun = {
   execution_id: 1,
+  execution_number: 1,
   version: 0,
   worker: 'market',
   state: 'Failure',
   started_at: logTime,
   finished_at: logTime,
   exit_code: 2,
-  inputs: [{ key: fridayKey, state: 'Success', execution_id: 44 }],
+  inputs: [{ key: fridayKey, state: 'Success', execution_id: 44, execution_number: 3 }],
   assignments: [{ worker: 'market', dispatch_seq: 1 }],
 }
 export const workerRow = {
@@ -71,7 +72,7 @@ export function makeNetwork() {
     'instances/detail': taskRow,
     executions: {
       ...observed,
-      items: [initialRun, { ...initialRun, execution_id: 2, state: 'Ready', stop_pending: false }],
+      items: [initialRun, { ...initialRun, execution_id: 2, execution_number: 2, state: 'Ready', stop_pending: false }],
     },
     workers: { ...observed, items: [workerRow] },
     operations: { items: [receipt] },

@@ -1,0 +1,155 @@
+dialog.taskDag {
+  gap: 0;
+  width: 95vw;
+  max-width: none;
+  height: 91dvh;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  box-shadow: 0 12px 46px #08241b3d;
+}
+.taskDag[open] {
+  display: flex;
+  flex-direction: column;
+}
+.taskDag:not([open]) {
+  display: none;
+}
+.dagHeader,
+.dagLegend,
+.dagTools,
+.dagLegend span,
+.dagNode span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dagHeader,
+.dagLegend {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-3);
+  white-space: nowrap;
+  color: var(--sub);
+  font-size: 12px;
+}
+.dagHeader {
+  flex-wrap: wrap;
+}
+.dagHeader h2 {
+  margin-right: var(--space-2);
+  font-size: 15px;
+}
+.dagTools {
+  margin-left: auto;
+}
+.dagTools button {
+  min-width: var(--control-height);
+  font-size: 13px;
+  gap: var(--space-2);
+}
+.dagTools button[aria-label] {
+  padding: var(--space-2);
+}
+.dagTools output {
+  width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dagLegend {
+  gap: var(--space-4);
+  overflow-x: auto;
+}
+.dagLegend strong {
+  margin-right: auto;
+  min-width: 125px;
+  max-width: 60%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pine);
+  font-size: 13px;
+}
+.dagViewport {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: clip;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: radial-gradient(#dce6e1 0.8px, transparent 1px) center/18px 18px #f8fbfa;
+}
+.dagViewport:active,
+.dagViewport:active .dagNode {
+  cursor: grabbing;
+}
+.dagStage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+.dagStage > svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dagStage .dagNode {
+  position: absolute;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 17px 16px 17px;
+  gap: var(--space-1);
+  justify-content: stretch;
+  text-align: left;
+  border-radius: 5px;
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.25;
+  box-shadow: 0 1px 3px #20352f0d;
+}
+.dagStage .dagNode[aria-pressed='true'] {
+  box-shadow: 0 0 0 2px var(--pine);
+  border-color: transparent;
+  background: #e9f6ed;
+}
+.dagNode:disabled {
+  opacity: 0.53;
+  pointer-events: none;
+}
+.dagNode b,
+.dagNode small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dagNode b {
+  font-size: 13px;
+}
+.dagNode small {
+  font-weight: 400;
+  font-size: 11px;
+}
+.dagNode span {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dagNode i {
+  margin-left: auto;
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
+@media (max-width: 620px) {
+  .dagTools {
+    gap: var(--space-1);
+    margin-left: 0;
+    overflow-x: auto;
+  }
+  .dagTools > * {
+    flex: none;
+  }
+}

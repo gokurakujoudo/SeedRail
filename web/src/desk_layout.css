@@ -1,0 +1,250 @@
+#root {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.brand {
+  display: block;
+  width: 120px;
+  height: auto;
+  flex: none;
+  background: white;
+  border-radius: 4px;
+}
+.mast {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-inline: var(--space-4);
+  min-height: 44px;
+  background: #073e32;
+  color: white;
+  position: relative;
+  z-index: 10;
+}
+.mast nav {
+  display: flex;
+  align-self: stretch;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.mast nav a {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-2);
+  padding-inline: var(--space-4);
+  font-size: 13px;
+  font-weight: 550;
+  color: #c8dbd4;
+  white-space: nowrap;
+}
+.mast nav a:hover,
+.mast nav a[aria-current] {
+  background: #ffffff10;
+  color: white;
+}
+.mast nav a[aria-current] {
+  box-shadow: inset 0 -2px #bce797;
+}
+.mast :focus-visible {
+  outline-color: #c9ebce;
+  outline-offset: -2px;
+}
+.profile,
+.profile:hover {
+  background: none;
+  color: white;
+  border: none;
+  padding-inline: var(--space-2);
+  gap: var(--space-3);
+  max-width: min(230px, 35%);
+}
+.profile span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile b {
+  background: #c5e7c8;
+  color: var(--pine);
+  border-radius: 50%;
+  min-width: 24px;
+  line-height: 24px;
+}
+.profileMenu {
+  position: absolute;
+  right: var(--space-4);
+  top: 100%;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 5px;
+  padding: var(--space-2);
+  box-shadow: 0 5px 16px #113b2921;
+}
+.profileMenu button {
+  justify-content: flex-start;
+  border: none;
+  width: 100%;
+}
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+}
+.workspace > .card {
+  min-height: 0;
+  overflow: auto;
+}
+.pageTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex: none;
+  margin-bottom: var(--space-3);
+}
+.pageTitle button[aria-label='刷新视图'] {
+  width: var(--control-height);
+  padding: 0;
+}
+.login {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  background: white;
+}
+.login aside {
+  display: grid;
+  grid-template-columns: 1fr 8fr 1fr;
+  grid-template-rows: minmax(64px, 16%) auto 1fr;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, #053e32 20%, #166149 58%, #3e8864);
+}
+.landscape {
+  width: 100%;
+  height: 65%;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+.headline,
+.login aside .brand {
+  grid-column: 2;
+  align-self: center;
+  z-index: 1;
+}
+.login aside .brand {
+  width: 156px;
+}
+.headline h1 {
+  font-size: clamp(26px, 3vw, 46px);
+  color: white;
+  line-height: 1.3;
+  margin-top: var(--space-3);
+}
+.headline small {
+  color: #d0efc5;
+  letter-spacing: 0.18em;
+  font-size: 13px;
+}
+.login section,
+.loading {
+  display: grid;
+  align-items: safe center;
+  justify-items: center;
+  overflow: auto;
+  padding: var(--space-5);
+}
+.login form {
+  width: min(100%, 340px);
+  display: grid;
+  gap: var(--space-4);
+}
+.login h2 {
+  font-size: 24px;
+  letter-spacing: -0.4px;
+}
+.login h2 + p {
+  margin-top: calc(-1 * var(--space-3));
+}
+.login input,
+.login button {
+  min-height: 36px;
+  font-size: 14px;
+}
+.emblem {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: #056449;
+  background: #e5f3e8;
+}
+.login footer {
+  font-size: 12px;
+  color: var(--sub);
+}
+@media (max-width: 1050px) {
+  .mast {
+    gap: var(--space-3);
+  }
+  .mast nav a {
+    padding-inline: var(--space-3);
+  }
+}
+@media (max-width: 860px) {
+  .mast {
+    flex-wrap: wrap;
+    padding: var(--space-1) var(--space-3) 0;
+    gap: 0;
+  }
+  .mast nav {
+    order: 3;
+    flex-basis: 100%;
+    min-height: 36px;
+  }
+  .profile {
+    max-width: 52%;
+    margin-left: auto;
+  }
+  .workspace {
+    padding: var(--space-2) var(--space-3);
+  }
+  .pageTitle {
+    margin-bottom: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: clamp(56px, 11dvh, 92px) minmax(0, 1fr);
+  }
+  .login aside {
+    display: flex;
+    padding-inline: var(--space-5);
+  }
+  .login aside .brand {
+    width: 138px;
+  }
+  .headline {
+    display: none;
+  }
+  .landscape {
+    width: 55%;
+    right: 0;
+    left: auto;
+    height: 100%;
+  }
+}

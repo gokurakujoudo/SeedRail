@@ -2,7 +2,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { it, expect, vi, afterEach } from 'vitest'
 import { SessionGate } from '../../src/session_gate'
-import { makeNetwork, observed, fridayKey, taskKey, initialRun, logTime } from '../monitor_fixture'
+import { makeNetwork, observed, fridayKey, taskKey, taskRow, initialRun, logTime } from '../monitor_fixture'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -20,6 +20,8 @@ function openGrid() {
     not_before: logTime,
     offset: 1,
     parents: [],
+    candidate_parents: [],
+    evidence_parents: [],
     inputs: [],
   }
   const second = { ...quote, key: { task_instance_id: 'other', as_of_date: taskKey.as_of_date }, group: 'prices.A' }
@@ -27,9 +29,14 @@ function openGrid() {
     ...second,
     key: taskKey,
     parents: [fridayKey, second.key],
+    candidate_parents: [fridayKey, second.key],
+    evidence_parents: [fridayKey],
     restricted: true,
     state: 'Ready',
     attempts: 2,
+    state_changed_at: logTime,
+    total_attempts: 4,
+    retry_at: logTime,
     switching: true,
     inputs: [{ run: 2, input: initialRun.inputs[0] }],
     more: true,
@@ -39,34 +46,76 @@ function openGrid() {
   render(<SessionGate />)
   return net
 }
-it('anchors Monday valuation, shows the Friday price once, and preserves filters on return', async () => {
+it('anchors Monday valuation, shows the Friday price once and explains its release', async () => {
   const net = openGrid()
   await click('依赖 Grid')
   await screen.findByText(/部分结果/)
   expect(document.querySelectorAll('.matrixCell')).toHaveLength(3)
-  expect(screen.getByTitle('本版共 2 次执行')).toBeTruthy()
-  expect(document.querySelectorAll('.matrixCanvas svg path[stroke]')).toHaveLength(2)
-  await click('派发证据')
-  await waitFor(() => expect(location.hash).toContain('mode=facts'))
-  await click(/2026-02-06$/)
-  change('显示状态', 'Success')
-  await waitFor(() => expect(document.querySelectorAll('.matrixCell:disabled')).toHaveLength(1))
-  change('显示任务组', 'quotes')
-  await waitFor(() => expect(location.hash).toContain('family=quotes'))
-  change('起始日', '2026-02-09')
-  change('截至', '2026-02-10')
-  change('深度', '3')
-  change('上限', '20')
-  await click('应用范围')
+  const current = screen.getByRole('button', { name: 'valuation.A 2026-02-09 Ready' })
+  expect(current.textContent).toBe('')
+  expect(screen.queryByLabelText('深度')).toBeNull()
+  fireEvent.mouseEnter(current)
+  const tip = await screen.findByRole('tooltip')
+  for (const text of [
+    '状态更新',
+    '最早启动',
+    '重试时间',
+    '总执行次数',
+    '4',
+    'v1',
+    '本版 2 次',
+    '等待换版',
+    '存在受限依赖',
+  ])
+    expect(tip.textContent).toContain(text)
+  fireEvent.mouseLeave(current)
+  expect(screen.queryByRole('tooltip')).toBeNull()
+  expect(screen.queryByRole('button', { name: /候选依赖|派发证据/ })).toBeNull()
+  expect(net.handle.mock.calls.some(([url]) => url.includes('evidence='))).toBe(false)
+  const routes = document.querySelectorAll('.matrixCanvas path[data-direction=upstream]')
+  expect(routes).toHaveLength(2)
+  expect([...routes].filter((p) => p.hasAttribute('stroke-dasharray'))).toHaveLength(1)
+  const input = screen.getByRole('button', { name: 'quotes 2026-02-06 Success' })
+  fireEvent.mouseEnter(input)
+  expect(document.querySelectorAll('.matrixCanvas path[data-muted=true]')).toHaveLength(1)
+  fireEvent.mouseLeave(input)
+  expect(document.querySelectorAll('.matrixCanvas path[data-muted=true]')).toHaveLength(0)
+})
+it('marks an input with protected dispatch history without claiming it was unused', async () => {
+  openGrid()
+  await click('依赖 Grid')
+  await screen.findByText('无可见派发依据')
+  const peer = await screen.findByRole('button', { name: 'other 2026-02-09 Success' })
+  fireEvent.focus(peer)
+  expect(screen.getByRole('tooltip').textContent).toContain('候选 · 派发依据受限')
+  fireEvent.blur(peer)
+  fireEvent.click(peer)
   await waitFor(() =>
-    expect(net.handle.mock.calls.some(([url]) => url.includes('depth=3') && url.includes('end=2026-02-10'))).toBe(true),
+    expect(document.querySelector('path[data-direction=downstream]')?.getAttribute('stroke-dasharray')).toBeTruthy(),
   )
-  await click(/quotes 2026-02-06 Success/)
-  await click('收起详情')
-  await screen.findByText('任务列表')
-  await click('候选依赖')
-  await click('任务列表')
-  await screen.findByText('清空筛选')
+  fireEvent.mouseEnter(screen.getByRole('button', { name: 'valuation.A 2026-02-09 Ready' }))
+  expect(screen.getByRole('tooltip').textContent).toContain('候选 · 派发依据受限')
+})
+it('follows a Friday input from Monday details without carrying hidden group filters', async () => {
+  const net = openGrid()
+  await click('依赖 Grid')
+  await screen.findByText(/部分结果/)
+  change('显示任务组', 'prices.A')
+  await waitFor(() => expect(location.hash).toContain('family=prices.A'))
+  await click('valuation.A 2026-02-09 Ready')
+  await click('查看实例详情')
+  await screen.findByText('首次放行证据')
+  net.data['instances/detail'] = { ...taskRow, key: fridayKey, group: 'quotes' }
+  await click(/quotes · 2026-02-06 · 要求/)
+  await waitFor(() =>
+    expect(document.querySelector('.matrixCell[aria-pressed=true]')?.getAttribute('aria-label')).toBe(
+      'quotes 2026-02-06 Success',
+    ),
+  )
+  await click('任务组 Grid')
+  await screen.findByText('任务组 Grid · quotes')
+  const price = await screen.findByRole('button', { name: 'quotes 2026-02-06 Success' })
+  expect(price.hasAttribute('disabled')).toBe(false)
 })
 it('shows only observed days in the group grid and pins the historical command', async () => {
   const net = openGrid()
@@ -82,10 +131,11 @@ it('shows only observed days in the group grid and pins the historical command',
   net.data.executions = { ...observed, items: [{ ...initialRun, definition, restricted: true }] }
   await screen.findByText(/任务定义与参数/)
   expect(screen.getByText(/close.exe/)).toBeTruthy()
-  await click(/最近执行/)
+  await click(/#1 · v0/)
   await click('任务组 Grid')
   await screen.findByText(/任务组 Grid · prices.A/)
   await click(/valuation.A 2026-02-09 Ready/)
+  await click('查看实例详情')
   await screen.findByText(/任务定义与参数/)
   await click('收起详情')
   net.data.grid = { ...observed, items: [] }
@@ -137,14 +187,49 @@ it('distinguishes a missing parent from a protected dependency and from a discon
   const net = openGrid()
   net.data.grid = {
     ...observed,
-    items: [{ key: taskKey, state: 'Paused', parents: [fridayKey], inputs: [], group: 'prices.A', not_before: null }],
+    items: [
+      {
+        key: taskKey,
+        state: 'Paused',
+        parents: [fridayKey],
+        candidate_parents: [fridayKey],
+        evidence_parents: [],
+        inputs: [],
+        group: 'prices.A',
+        not_before: null,
+      },
+    ],
   }
   await click('依赖 Grid')
-  await screen.findByText(/未登记或范围外/)
+  fireEvent.mouseEnter(await screen.findByRole('button', { name: 'valuation.A 2026-02-09 Paused' }))
+  expect(screen.getByRole('tooltip').textContent).toContain('未登记或范围外')
   net.data.grid = Response.json({ code: 'runtime_changed' }, { status: 409 })
   await click('刷新视图')
   await screen.findByText(/运行库已更换/)
 })
+it('draws the outgoing recorded connection even without visible execution numbers', async () => {
+  const net = openGrid()
+  const key = { task_instance_id: 'submit', as_of_date: taskKey.as_of_date }
+  const base = { group: 'prices.A', state: 'Success', inputs: [], version: 0, not_before: null }
+  net.data.grid = {
+    ...observed,
+    items: [
+      { ...base, key: taskKey, parents: [], candidate_parents: [], evidence_parents: [] },
+      { ...base, key, parents: [taskKey], candidate_parents: [], evidence_parents: [taskKey] },
+    ],
+  }
+  await click('任务组 Grid')
+  await screen.findByRole('button', { name: 'submit 2026-02-09 Success' })
+  const line = document.querySelector('path[data-direction=downstream]')!
+  expect(line.hasAttribute('stroke-dasharray')).toBe(false)
+  expect(screen.queryByText(/本版共/)).toBeNull()
+  const peer = screen.getByRole('button', { name: 'submit 2026-02-09 Success' })
+  fireEvent.focus(peer)
+  fireEvent.blur(peer)
+  await click('submit 2026-02-09 Success')
+  await waitFor(() => expect(document.querySelector('path[data-direction=upstream]')).toBeTruthy())
+})
+
 it('reports an unavailable successor instead of presenting an old result', async () => {
   const net = openGrid()
   net.data.executions = {
@@ -167,14 +252,6 @@ it('reports an unavailable successor instead of presenting an old result', async
   expect(screen.queryByText('模板未激活或已禁用')).toBeNull()
 })
 
-import { showEvidence } from '../../src/desk_client'
-it('identifies matching inputs and counts a failed feed separately', () => {
-  const missing = { key: fridayKey, state: null!, execution_id: 0 }
-  const failed = { ...initialRun.inputs[0], state: 'Failure', task_instance_version: 0 }
-  expect(showEvidence(missing)).toContain('未登记')
-  expect(showEvidence(failed)).toBe('参与计数 Failure v0 #44')
-  expect(showEvidence({ ...failed, required: 'Failure' })).toBe('命中 Failure v0 #44')
-})
 it('follows the active or best result without changing the historical definition', async () => {
   const net = openGrid()
   net.data.executions = {

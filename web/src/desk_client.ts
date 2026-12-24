@@ -14,8 +14,15 @@ export type InputFact = {
   key: TaskKey
   state: string
   execution_id: number
+  execution_number?: number
   required?: string
   task_instance_version?: number
+}
+export function showExecution(number?: number) {
+  return number ? '#' + number : '—'
+}
+export function executionTitle(id?: number) {
+  return id ? '全局执行 ID：' + id : undefined
 }
 export function showEvidence(fact: InputFact) {
   const hit = fact.required ? fact.required === fact.state : ['Success', 'Skipped'].includes(fact.state)
@@ -23,7 +30,7 @@ export function showEvidence(fact: InputFact) {
     hit ? '命中' : '参与计数',
     fact.state ?? '未登记',
     fact.task_instance_version != null ? 'v' + fact.task_instance_version : '',
-    fact.execution_id ? '#' + fact.execution_id : '',
+    fact.execution_id ? showExecution(fact.execution_number) : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -68,6 +75,7 @@ export type ExecutionFact = {
   dispatched_at?: string
   restricted?: boolean
   execution_id: number
+  execution_number?: number
   version: number
   worker: string
   state: string
@@ -100,6 +108,7 @@ export type DeskReceipt = {
   source: string
   action: string
   execution_id: number
+  execution_number?: number
   execution?: ExecutionFact
   definition?: Record<string, unknown>
   preview_id?: string
@@ -112,6 +121,7 @@ export type DeskEvent = {
   seq: number
   request_id: string
   execution_id: number
+  execution_number?: number
   task_instance_id: string
   as_of_date: string
   context: string

@@ -1,0 +1,220 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+  padding: var(--space-1) var(--space-2);
+  background: #eef1f3;
+  color: #526672;
+  border-radius: 4px;
+}
+.badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.badge:is([data-state='Success'], [data-state='accepted'], [data-state='available']) {
+  background: #e3f4e6;
+  color: #19703d;
+}
+.badge:is(
+  [data-state='WaitTime'],
+  [data-state='WaitDependency'],
+  [data-state='Paused'],
+  [data-state='full'],
+  [data-state='confirmation_required']
+) {
+  background: #fff3db;
+  color: #915410;
+}
+.badge:is([data-state='Running'], [data-state='Ready'], [data-state='pending_lookup']) {
+  background: #e2efff;
+  color: #185596;
+}
+.badge:is(
+  [data-state='Error'],
+  [data-state='Failure'],
+  [data-state='Overdue'],
+  [data-state='storage_blocked'],
+  [data-state='rejected']
+) {
+  background: #ffebea;
+  color: #ad372b;
+}
+.filters {
+  display: flex;
+  align-items: end;
+  gap: var(--space-3);
+  background: #f8fbfa;
+  border-bottom: 1px solid var(--line);
+}
+.filters label {
+  flex: 1;
+}
+.workspace > .card > .filters {
+  flex-wrap: wrap;
+}
+.workspace > .card > .filters label {
+  min-width: 140px;
+}
+.workspace > .card > .cardTitle {
+  min-height: 34px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f8fbfa;
+  border-bottom: 1px solid var(--line);
+}
+.workspace > .card > details {
+  min-height: 30px;
+}
+.worker {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.worker > div:first-child {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+}
+.worker h3,
+.worker [role='alert'] {
+  width: 100%;
+  flex-wrap: wrap;
+}
+.numbers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: 0 0 42%;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--sub);
+}
+.numbers strong {
+  display: block;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.dataRow {
+  justify-content: space-between;
+}
+.dataRow > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 50%);
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+}
+.taskForm {
+  width: min(100%, 800px);
+  margin-inline: auto;
+  padding: var(--space-4);
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.taskForm > button {
+  justify-self: start;
+}
+.taskForm pre {
+  background: #f1f6f3;
+  border-radius: 4px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+.arg {
+  display: flex;
+  gap: var(--space-2);
+  align-items: end;
+}
+.arg label {
+  flex: 1;
+}
+.accountDesk {
+  padding: var(--space-3);
+}
+.accountDesk .buttons {
+  align-items: end;
+  gap: var(--space-3);
+}
+.accountDesk h3,
+.accountDesk [role='status']:not(:empty),
+.accountDesk > button {
+  margin-top: var(--space-3);
+}
+.accountTable {
+  margin-top: var(--space-3);
+  overflow: auto;
+}
+.accountTable table,
+.seedDesk table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.accountTable :is(th, td),
+.seedDesk :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  height: 30px;
+  padding: var(--space-1) var(--space-3);
+}
+.accountTable th,
+.seedDesk th {
+  background: #f2f7f4;
+  text-align: left;
+  white-space: nowrap;
+}
+.accountTable tbody tr:hover,
+.seedDesk tbody tr:hover {
+  background: #f7faf9;
+}
+.accountTable td:first-child {
+  min-width: 150px;
+}
+.accountTable :is(td, th):not(:first-child) {
+  text-align: center;
+}
+.accountTable input[type='checkbox'] {
+  margin-inline: auto;
+}
+@media (max-width: 860px) {
+  .worker {
+    display: grid;
+  }
+  .dataRow {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .dataRow > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@media (max-width: 580px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .taskForm {
+    padding: var(--space-3);
+  }
+  .dataRow > div {
+    flex-basis: 100%;
+  }
+}

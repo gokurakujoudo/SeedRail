@@ -1,0 +1,76 @@
+.matrixCanvas .gridExpand {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 1px white;
+  color: var(--upstream);
+}
+.matrixCanvas .gridExpand[data-direction='downstream'] {
+  color: var(--downstream);
+}
+.matrixCanvas .gridExpand::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+.matrixCanvas .gridExpand:hover {
+  background: #f4f8f7;
+  box-shadow: 0 0 0 2px currentColor;
+}
+.matrixCanvas .gridExpand svg {
+  position: static;
+  width: 14px;
+  height: 14px;
+}
+.gridTip {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  padding: var(--space-4) var(--space-4);
+  border-radius: 8px;
+  background: #102f30;
+  color: #f6fffe;
+  box-shadow: 0 4px 16px #08302f35;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.gridTip dl {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  margin: var(--space-3) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid #ffffff38;
+}
+.gridTip strong {
+  color: inherit;
+  display: block;
+  font-size: 14px;
+}
+.gridTip dt,
+.gridTip small {
+  color: #c0ded6;
+}
+.gridTip small {
+  display: block;
+  font-size: 12px;
+}
+.gridTip dd {
+  margin: 0;
+}
+.gridTip .tipRelation {
+  border-top: 1px solid #ffffff38;
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+}

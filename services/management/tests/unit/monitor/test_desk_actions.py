@@ -97,6 +97,8 @@ async def exercise_recovery(wire, engine, host):
         assert (await desk.get("operations/source-race")).json()["reason"] == "runtime_changed"
         rows = (await desk.get("audit?request_id=retry&execution_id=2")).json()["items"]
         assert len(rows) == 1 and rows[0]["operation"] == "force_rerun"
+        assert rows[0]["execution_number"] == 2
+        assert (await desk.get("audit?execution_number=2")).json()["items"] == rows
         command = json.loads(
             service.db.execute("SELECT command FROM requests WHERE id='retry'").fetchone()[0]
         )

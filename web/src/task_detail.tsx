@@ -9,6 +9,8 @@ import {
   RouteState,
   showText,
   showEvidence,
+  showExecution,
+  executionTitle,
   showTime,
   TaskKey,
   TaskRecord,
@@ -18,6 +20,7 @@ import {
 import { TaskDefinition } from './task_definition'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel, ExecutionLog } from './execution_panel'
+import './execution_history.css'
 
 function DependencyList({
   node,
@@ -74,12 +77,30 @@ export function TaskDetail({
     if (!pinned && runs?.length) setPinned(runs.at(-1)!.execution_id)
   }, [runs, pinned])
   const run = runs?.find((e) => e.execution_id === Number(route.run || pinned))
+  const displayRun = (id: number) => {
+    const match = runs?.find((item) => item.execution_id === id)
+    const version = match && match.version !== t?.version ? 'v' + match.version + ' · ' : ''
+    return version + showExecution(match?.execution_number)
+  }
   const error = current.error || historyView.error
   const missing = t?.decision?.evidence.filter((fact) => !fact.state) || []
   const chooseRun = (id?: number) => {
     if (id) changeView({ ...back, id: task.task_instance_id, date: task.as_of_date, source, run: String(id) })
   }
-  const follow = (key: TaskKey) => openTask(key, source, back)
+  const follow = (key: TaskKey) =>
+    openTask(
+      key,
+      source,
+      route.grid
+        ? {
+            ...back,
+            focus: key.task_instance_id,
+            dayKey: key.as_of_date,
+            family: '',
+            status: '',
+          }
+        : back,
+    )
   return (
     <section className="card detail">
       {route.id && (
@@ -105,6 +126,9 @@ export function TaskDetail({
                   changeView({
                     ...back,
                     grid: 'group',
+                    expand: '',
+                    family: '',
+                    status: '',
                     target: t.group,
                     sort: '',
                     focus: task.task_instance_id,
@@ -121,6 +145,9 @@ export function TaskDetail({
                 changeView({
                   ...back,
                   grid: 'anchor',
+                  expand: '',
+                  family: '',
+                  status: '',
                   target: task.task_instance_id,
                   sort: task.as_of_date,
                   focus: task.task_instance_id,
@@ -135,25 +162,14 @@ export function TaskDetail({
           {t.restricted && <p>存在受限依赖</p>}
           {!t.limited && (
             <>
-              <div className="facts">
-                <button disabled={!t.active_id} onClick={() => chooseRun(t.active_id)}>
-                  活动执行<strong>{t.active_id ? '#' + t.active_id : '—'}</strong>
-                </button>
-                <button onClick={() => chooseRun(t.latest_id)}>
-                  最近执行<strong>#{t.latest_id}</strong>
-                </button>
-                <button disabled={!t.best_result?.execution_id} onClick={() => chooseRun(t.best_result?.execution_id)}>
-                  最佳结果
-                  <strong>
-                    {t.best_result
-                      ? t.best_result.state +
-                        ' · v' +
-                        t.best_result.task_instance_version +
-                        (t.best_result.execution_id ? ' #' + t.best_result.execution_id : '')
-                      : '—'}
-                  </strong>
-                </button>
-              </div>
+              <p className="executionSummary" title={executionTitle(t.active_id || t.best_result?.execution_id)}>
+                {t.active_id
+                  ? '当前执行 ' + displayRun(t.active_id)
+                  : t.best_result &&
+                    '有效结果 ' +
+                      (t.best_result.execution_id ? displayRun(t.best_result.execution_id) : t.best_result.state)}
+                {runs && <span>执行次数 {runs.length}</span>}
+              </p>
               <div className="notice">
                 <b>
                   {t.state === 'WaitDependency' && missing.length ? '等待上游登记' : showText(t.reason)}
@@ -185,26 +201,36 @@ export function TaskDetail({
                 <h3>
                   <History size={16} /> 执行历史
                 </h3>
-                {run && run.execution_id !== t.latest_id && <small>已有新执行 #{t.latest_id}，当前视图保持不变</small>}
+                {run && run.execution_id !== t.latest_id && (
+                  <small title={executionTitle(t.latest_id)}>
+                    已有新执行 {displayRun(t.latest_id)}，当前视图保持不变
+                  </small>
+                )}
               </div>
               <div className="buttons runs">
-                {runs?.map((e) => (
-                  <button
-                    key={e.execution_id}
-                    aria-pressed={run === e}
-                    onClick={() =>
-                      changeView({
-                        ...back,
-                        id: task.task_instance_id,
-                        date: task.as_of_date,
-                        source,
-                        run: String(e.execution_id),
-                      })
-                    }
-                  >
-                    #{e.execution_id} · v{e.version}　{e.state}
-                  </button>
-                ))}
+                {t.best_result && !t.best_result.execution_id && (
+                  <small>
+                    最佳结果 · {t.best_result.state} · v{t.best_result.task_instance_version}
+                  </small>
+                )}
+                {runs
+                  ?.slice()
+                  .reverse()
+                  .map((e) => (
+                    <button
+                      key={e.execution_id}
+                      title={executionTitle(e.execution_id)}
+                      aria-pressed={run === e}
+                      onClick={() => chooseRun(e.execution_id)}
+                    >
+                      <span>
+                        {showExecution(e.execution_number)} · v{e.version}　{e.state}
+                      </span>
+                      {e.execution_id === t.active_id && <small>活动执行</small>}
+                      {e.execution_id === t.latest_id && <small>最近执行</small>}
+                      {e.execution_id === t.best_result?.execution_id && <small>最佳结果</small>}
+                    </button>
+                  ))}
               </div>
               {run && (
                 <>
@@ -225,7 +251,12 @@ export function TaskDetail({
                     <>
                       <h3>首次放行证据</h3>
                       {run.inputs.map((e, i) => (
-                        <button key={i} className="upstream" onClick={() => follow(e.key)}>
+                        <button
+                          key={i}
+                          title={executionTitle(e.execution_id)}
+                          className="upstream"
+                          onClick={() => follow(e.key)}
+                        >
                           {e.key.task_instance_id} · {e.key.as_of_date} · {showEvidence(e)}
                         </button>
                       ))}

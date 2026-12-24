@@ -62,7 +62,7 @@ export function AccountDesk() {
     }
   }
   return (
-    <section className="card">
+    <section className="card accountDesk">
       <div className="buttons">
         <label>
           账号
@@ -114,7 +114,7 @@ export function AccountDesk() {
         <>
           <h3>直接授权 · {current.principal}</h3>
           <p>父目录授权覆盖所有子目录。全局审计可读取全部业务数据。</p>
-          <div style={{ overflow: 'auto' }}>
+          <div className="accountTable">
             <table>
               <thead>
                 <tr>
@@ -134,7 +134,6 @@ export function AccountDesk() {
                         <td key={right}>
                           {(!key || right !== 'audit') && (
                             <input
-                              style={{ width: 18 }}
                               type="checkbox"
                               aria-label={getPath(key) + ' ' + label}
                               checked={rights.includes(right)}

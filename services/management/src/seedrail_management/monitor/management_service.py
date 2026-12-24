@@ -177,9 +177,21 @@ class ManagementService(BrowserRequests):
         args = request.query_params
         fields = [key for key in filters if key in args]
         where = "".join(f" AND {key}=?" for key in fields)
+        values: list[str | int] = [args[k] for k in fields]
+        if "execution_number" in args:
+            where += " AND execution_number=?"
+            values.append(int(args["execution_number"]))
         rows = self.db.execute(
-            "SELECT * FROM audit_events WHERE seq<?" + where + " ORDER BY seq DESC LIMIT 100",
-            (int(args.get("before", str(2**63 - 1))), *(args[k] for k in fields)),
+            """SELECT * FROM (
+                SELECT a.*, (
+                    SELECT json_extract(r.receipt,'$.execution_number')
+                    FROM requests r WHERE r.actor=a.principal AND r.id=a.request_id
+                    AND json_extract(r.receipt,'$.execution_id')=a.execution_id
+                ) AS execution_number FROM audit_events a
+            ) WHERE seq<?"""
+            + where
+            + " ORDER BY seq DESC LIMIT 100",
+            (int(args.get("before", str(2**63 - 1))), *values),
         )
         return dict(items=[dict(row) for row in rows])
 

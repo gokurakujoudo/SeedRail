@@ -216,9 +216,9 @@ def test_advance_market_calendar(tmp_path):
                 and grid["items"][0]["not_before"] is None
             )
             assert (await desk.get("grid")).status_code == 422
-            assert (
-                await desk.get("grid", params=dict(anchor="pricing.UK.prices", evidence=True))
-            ).json()["total"] == 1
+            assert (await desk.get("grid", params=dict(anchor="pricing.UK.prices"))).json()[
+                "total"
+            ] == 1
             grant = dict(engine.tasks[friday].spec.env)["SEEDRAIL_CONTINUATION"]
             auth = {"Authorization": "Bearer " + grant}
             body = dict(day="2026-02-09")

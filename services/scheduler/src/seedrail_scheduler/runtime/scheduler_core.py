@@ -27,6 +27,7 @@ from seedrail_scheduler.domain.execution_records import (
     WorkerUpdate,
 )
 from seedrail_scheduler.domain.frame_events import SchedulerFrame, TaskWakeup
+from seedrail_scheduler.domain.status_events import HookTopic
 
 from .live_feedback import apply_update
 from .operator_controls import apply_control
@@ -114,6 +115,11 @@ class StepScheduler(VersionScheduler):
         ]
         frame.occupied = {name: len(self._slots[name]) for name in sorted(self.workers)}
         frame.next_at = self.get_next_time()
+        # Replay rebuilds this index from the same logical transitions. A worker
+        # acknowledgement or a failed run alone cannot change the displayed time.
+        for notice in frame.notifications:
+            if notice.topic in (HookTopic.INSTANCE_CREATED, HookTopic.INSTANCE_CHANGED):
+                self.state_changed_at[notice.key, notice.task_instance_version] = frame.at
         return frame
 
     def _apply_event(self, event: SchedulerEvent | TaskWakeup) -> None:

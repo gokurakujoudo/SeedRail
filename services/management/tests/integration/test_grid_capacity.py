@@ -68,7 +68,7 @@ def test_measure_grid(tmp_path, capsys):
                     :returns: Measured latency, response size and runtime snapshot.
                     """
                     start = time.perf_counter()
-                    response = await desk.get("grid?anchor=prices&depth=16")
+                    response = await desk.get("grid?anchor=prices")
                     return (
                         1000 * (time.perf_counter() - start),
                         len(response.content),

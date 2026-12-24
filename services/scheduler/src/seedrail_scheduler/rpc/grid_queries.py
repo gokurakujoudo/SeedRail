@@ -1,18 +1,131 @@
 """Build bounded business-day grids from committed Scheduler facts."""
 
-from collections import defaultdict, deque
+from collections import deque
+from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey
+from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
+from .grid_scope import GridScope, parse_expansions
+from .grid_status import read_cell_status
 from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
 
 
 class GridQueries(RuntimeViews):
     """Expose a shared observation for static and anchored task grids."""
+
+    def iterate_inputs(
+        self,
+        scope: GridScope,
+        versions: list[TaskInstance],
+        detail: bool = False,
+    ) -> Iterator[tuple[int | None, DependencyEvidence]]:
+        """Read the original inputs of each visible attempt in execution order.
+
+        :param scope: Access checks and displayed boundaries for this observation.
+        :param versions: Selected versions of one visible logical task.
+        :param detail: Whether the caller can inspect the current task's executions.
+        :yields: The consumer execution ID and its upstream fact. A missing ID
+            permits a link only, without execution details.
+        """
+        reader = scope.reader
+        for version in versions:
+            key = version.spec.key
+            current = version is self.engine.tasks[key]
+            if not reader.permits_task(version) and not (current and key in scope.masked):
+                continue
+            include_run = detail and reader.permits_task(version, True)
+            for eid in version.attempts:
+                for fact in self.engine.executions[eid].inputs:
+                    if reader.permits_key(fact.key) and reader.permits_key(
+                        fact.key, fact.task_instance_version
+                    ):
+                        yield eid if include_run else None, fact
+                    elif (
+                        current
+                        and fact.key in scope.masked
+                        and (
+                            fact.task_instance_version
+                            == self.engine.tasks[fact.key].task_instance_version
+                        )
+                    ):
+                        # Draw the boundary link without revealing the dispatch record.
+                        yield None, fact
+                    else:
+                        scope.restricted.add(key)
+
+    def read_cell(self, scope: GridScope, key: InstanceKey, dynamic: bool) -> dict[str, Any]:
+        """Project the selected links and the permitted fields of one task.
+
+        :param scope: Cells and edges reached in this observation.
+        :param key: Selected logical instance.
+        :param dynamic: Whether to restrict links to the actual graph traversal.
+        :returns: Cell data or a boundary with only the identity, state and visible links.
+        """
+        reader = scope.reader
+        task = self.engine.tasks[key]
+        spec = task.spec
+        source = task.source
+        incoming = self.engine.graph.upstream[key]
+        if dynamic:
+            candidates = incoming.intersection(scope.parents[key])
+        else:
+            candidates = frozenset(p for p in incoming if reader.permits_key(p))
+            if len(candidates) != len(incoming):
+                scope.restricted.add(key)
+        used: set[InstanceKey] = set()
+        facts: deque[dict[str, Any]] = deque(maxlen=51)
+        detail = key not in scope.masked and reader.permits_task(task, True)
+        versions = self.engine.versions[key]
+        for eid, fact in self.iterate_inputs(scope, versions, detail):
+            if dynamic and fact.key not in scope.parents[key]:
+                continue
+            used.add(fact.key)
+            if eid is not None:
+                facts.append(
+                    dict(
+                        run=eid,
+                        execution_number=self.engine.executions[eid].attempt,
+                        input=self.describe_input(fact),
+                    )
+                )
+        cell: dict[str, Any] = dict(
+            key=key,
+            state=task.state,
+            parents=sorted(candidates | used),
+            candidate_parents=sorted(candidates),
+            evidence_parents=sorted(used),
+            expandable=[],
+        )
+        if key in scope.masked:
+            return dict(cell, masked=True)
+        local = spec.not_before.astimezone() if spec.not_before else None
+        offset = None
+        holiday = False
+        if local and source:
+            for day, count, closed in source.business_offsets:
+                if day == str(local.date()):
+                    offset, holiday = count, closed
+                    break
+        return dict(
+            cell,
+            group=source.task_group_id if source else None,
+            version=task.task_instance_version,
+            attempts=len(task.attempts) if detail else None,
+            not_before=spec.not_before,
+            offset=offset,
+            holiday=holiday,
+            restricted=key in scope.restricted,
+            inputs=list(facts)[-50:],
+            more=len(facts) > 50,
+            switching=key in self.engine.switching,
+            expandable=scope.list_expansions(key) if dynamic else [],
+            **read_cell_status(reader, versions),
+        )
 
     async def read_grid(
         self,
@@ -21,33 +134,32 @@ class GridQueries(RuntimeViews):
         anchor: str = "",
         start: date | None = None,
         end: date | None = None,
-        depth: int = 4,
+        expand: str = "[]",
         limit: int = 600,
-        evidence: bool = False,
     ) -> dict[str, object]:
-        """Follow upstream and downstream separately, keeping every original date.
+        """Trace current dependencies and recorded dispatches in one observation.
 
         :param access: Verified read roots.
         :param group: Rendered group ID for a static grid.
         :param anchor: Stable instance ID for a dependency grid.
         :param start: First anchor business day.
         :param end: Last anchor business day.
-        :param depth: Maximum number of edges in each direction.
+        :param expand: Ordered JSON array of directional clicks for a dependency view.
         :param limit: Budget for visible cells.
-        :param evidence: Use frozen dispatch records instead of candidate edges.
-        :returns: Authorized cells and edges from one revision.
+        :returns: Each cell's visible parents, the current and recorded subsets,
+            and up to 50 authorized input facts from the same revision.
         :raises ProtocolError: The selection is ambiguous or outside the supported limits.
         """
+        steps = parse_expansions(expand)
         if (
             bool(group) == bool(anchor)
             or not 1 <= limit <= 2000
-            or not 0 <= depth <= 24
+            or (group and steps)
             or (start and end and start > end)
         ):
             raise ProtocolError("invalid_range", 422)
         reader = RuntimeAccess(self, access)
         tasks = self.engine.tasks
-        graph = self.engine.graph
         seeds = sorted(
             (
                 k
@@ -64,83 +176,15 @@ class GridQueries(RuntimeViews):
             key=lambda k: (k.as_of_date, k.task_instance_id),
             reverse=True,
         )
-        parents: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
-        children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
-        restricted: set[InstanceKey] = set()
-        facts: dict[InstanceKey, list[dict[str, Any]]] = defaultdict(list)
-        if evidence:
-            for execution in self.engine.executions.values():
-                key = execution.key
-                if (
-                    not execution.inputs
-                    or not reader.permits_key(key)
-                    or not reader.permits_key(key, execution.task_instance_version)
-                ):
-                    continue
-                for fact in execution.inputs:
-                    if not reader.permits_key(
-                        fact.key, fact.task_instance_version
-                    ) or not reader.permits_key(fact.key):
-                        restricted.add(key)
-                        continue
-                    parents[key].add(fact.key)
-                    children[fact.key].add(key)
-                    if reader.permits_task(tasks[key], True):
-                        facts[key].append(dict(run=execution.execution_id, input=fact))
-        truncated = len(seeds) > limit
-        chosen = set(seeds[:limit])
-        if anchor:
-            for direction in (
-                (parents, children) if evidence else (graph.upstream, graph.downstream)
-            ):
-                queue = deque((key, 0) for key in seeds[:limit])
-                seen = set(seeds[:limit])
-                while queue:
-                    key, level = queue.popleft()
-                    for target in sorted(direction.get(key, ())):
-                        if target in seen:
-                            continue
-                        if not reader.permits_key(target):
-                            restricted.add(key)
-                            continue
-                        if target not in tasks:
-                            continue
-                        if level >= depth or (len(chosen) >= limit and target not in chosen):
-                            truncated = True
-                            continue
-                        chosen.add(target)
-                        seen.add(target)
-                        queue.append((target, level + 1))
-        cells: list[dict[str, Any]] = []
-        for key in sorted(chosen):
-            task = tasks[key]
-            spec = task.spec
-            source = task.source
-            incoming = parents[key] if evidence else graph.upstream[key]
-            shown = [p for p in sorted(incoming) if reader.permits_key(p)]
-            local = spec.not_before.astimezone() if spec.not_before else None
-            offset = None
-            holiday = False
-            if local and source:
-                for day, count, closed in source.business_offsets:
-                    if day == str(local.date()):
-                        offset, holiday = count, closed
-                        break
-            cells.append(
-                dict(
-                    key=key,
-                    group=source.task_group_id if source else None,
-                    version=task.task_instance_version,
-                    state=task.state,
-                    attempts=len(task.attempts) if reader.permits_task(task, True) else None,
-                    not_before=spec.not_before,
-                    offset=offset,
-                    holiday=holiday,
-                    parents=shown,
-                    restricted=key in restricted or len(shown) != len(incoming),
-                    inputs=facts[key][-50:],
-                    more=len(facts[key]) > 50,
-                    switching=key in self.engine.switching,
-                )
-            )
-        return self.stamp_view(items=cells, truncated=truncated, total=len(cells))
+        scope = GridScope(reader, seeds, limit)
+        if anchor and scope.roots:
+            # Current dispatches follow the live graph. Only replaced definitions
+            # can contribute extra links, even when a task has many retries.
+            for key, versions in self.engine.versions.items():
+                if len(versions) > 1 and reader.permits_key(key):
+                    for _, fact in self.iterate_inputs(scope, versions[:-1]):
+                        scope.prior_parents[key].add(fact.key)
+                        scope.prior_children[fact.key].add(key)
+            scope.trace_links(steps)
+        cells = [self.read_cell(scope, key, bool(anchor)) for key in sorted(scope.chosen)]
+        return self.stamp_view(items=cells, truncated=scope.truncated, total=len(cells))

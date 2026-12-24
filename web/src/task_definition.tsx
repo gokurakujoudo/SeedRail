@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { openTask, ExecutionFact, TaskKey, showTime, useSnapshot } from './desk_client'
+import { executionTitle, showExecution, openTask, ExecutionFact, TaskKey, showTime, useSnapshot } from './desk_client'
 import { ValueGrid } from './seeders/seed_form'
 
 type SeedPlan = {
@@ -38,7 +38,8 @@ const labels: Record<string, string> = {
   skipped: '已跳过',
   rejected: '登记失败',
 }
-function SeedForecast({ id, source }: { id: number; source: string }) {
+function SeedForecast({ run, source }: { run: ExecutionFact; source: string }) {
+  const id = run.execution_id
   const { data, error, isFetching, refetch } = useSnapshot<SeedPlan>(
     'seeders/preview?' + new URLSearchParams({ execution_id: String(id), source }),
     source,
@@ -47,8 +48,8 @@ function SeedForecast({ id, source }: { id: number; source: string }) {
   return (
     <section className="notice">
       <div className="line">
-        <b>
-          #{id} · {data?.kind === 'actual' ? '实际登记' : '预计登记'}
+        <b title={executionTitle(id)}>
+          {showExecution(run.execution_number)} · {data?.kind === 'actual' ? '实际登记' : '预计登记'}
         </b>
         <button disabled={isFetching} onClick={() => refetch()}>
           重新查询
@@ -103,8 +104,8 @@ export function TaskDefinition({ run, source }: { run: ExecutionFact; source: st
   return (
     <>
       <details>
-        <summary>
-          任务定义与参数 · #{run.execution_id} · {task_id}
+        <summary title={executionTitle(run.execution_id)}>
+          任务定义与参数 · {showExecution(run.execution_number)} · {task_id}
         </summary>
         <p>
           {template} / {group} · {version === 'offline' ? '离线导入' : version}
@@ -127,7 +128,7 @@ export function TaskDefinition({ run, source }: { run: ExecutionFact; source: st
       {task_id === 'seeder' &&
         submission?.startsWith('desk.') &&
         (preview === run.execution_id ? (
-          <SeedForecast id={preview} source={source} />
+          <SeedForecast run={run} source={source} />
         ) : (
           <button onClick={() => setPreview(run.execution_id)}>预览 Seed 目标与任务</button>
         ))}

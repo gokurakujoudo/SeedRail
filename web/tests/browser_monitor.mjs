@@ -17,6 +17,14 @@ page.setDefaultTimeout(14000)
 const button = (name, tab = page) => tab.getByRole('button', { name, exact: true })
 const fill = (name, value) => page.getByLabel(name, { exact: true }).fill(value)
 const heading = (name, tab = page) => tab.getByRole('heading', { name, exact: true }).waitFor()
+async function checkViewport() {
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth,
+    ),
+    'Keep long lists and forms inside the workspace',
+  )
+}
 async function verifyLogo() {
   const logo = page.getByRole('img', { name: 'SeedRail', exact: true })
   assert.equal(await logo.count(), 1, 'Expected the SeedRail wordmark on the current page')
@@ -40,11 +48,13 @@ async function startSession(password) {
   await fill('密码', password)
   await button('登录').click()
 }
-async function releaseExecution(name, id) {
+async function releaseExecution(name, sequence, id) {
   await button(name).click()
   await fill('操作原因', '核对持仓')
   await button('确认' + name).click()
-  await page.getByRole('button', { name: new RegExp('#' + id + ' · v0.*Success') }).click()
+  const execution = page.getByRole('button', { name: new RegExp('#' + sequence + ' · v0.*Success') })
+  await execution.click()
+  assert.equal(await execution.getAttribute('title'), '全局执行 ID：' + id)
   await page.locator('.logs pre').getByText('组合核对').waitFor()
   await button('stderr').click()
   await page.locator('.logs pre').getByText('差异').waitFor()
@@ -60,6 +70,9 @@ async function publishHoldings() {
   await heading('任务监控')
   await verifyLogo()
   await page.locator('.taskRow').filter({ hasText: 'WaitDependency' }).waitFor()
+  await checkViewport()
+  const row = await page.locator('.taskRow').first().boundingBox()
+  assert.ok(row && row.height >= 28 && row.height <= 32)
   await page.locator('.upstream').filter({ hasText: '2026-02-06' }).waitFor()
   await page.locator('.upstream').first().click()
   await page.getByText(/上游实例尚未登记/).waitFor()
@@ -80,6 +93,7 @@ async function publishHoldings() {
   await page.locator('.taskForm summary').click()
   await fill('工作目录', folder)
   await fill('环境变量（JSON，预览隐藏值）', '{"REGION":"PRIVATE_REGION"}')
+  await checkViewport()
   await fill('期待退出码', '[bad')
   await button('预览命令').click()
   await page.getByText(/JSON 格式有误/).waitFor()
@@ -126,7 +140,7 @@ async function publishHoldings() {
   await third.close()
   await second.close()
   await button('查看任务实例').click()
-  await releaseExecution('恢复', 2)
+  await releaseExecution('恢复', 1, 2)
   await page.reload()
   await button('stdout').waitFor()
   await page.locator('.logs pre').getByText('组合核对').waitFor()
@@ -135,10 +149,11 @@ async function repeatHoldings() {
   await startSession('ReconcileDaily28')
   await page.locator('.taskRow').filter({ hasText: 'Success' }).click()
   assert.equal(await page.locator('.taskRow').count(), 3)
-  await releaseExecution('强制重跑', 4)
+  await releaseExecution('强制重跑', 2, 4)
   await page.setViewportSize({ width: 390, height: 844 })
   await verifyLogo()
   await button('返回列表').waitFor()
+  await checkViewport()
   const overflow = await page.evaluate(() =>
     [...document.querySelectorAll('body *')]
       .filter((x) => x.getBoundingClientRect().right > innerWidth)
@@ -150,6 +165,7 @@ async function repeatHoldings() {
     .getByText(/强制重跑/)
     .first()
     .waitFor()
+  await checkViewport()
   assert.ok(!(await page.locator('body').innerText()).includes('组合核对'))
   await verifySeeding(page)
   await page.locator('.profile').click()

@@ -26,6 +26,16 @@ class RuntimeAccess:
         self.grants: dict[str, list[str]] = json.loads(access)
         self.cache: dict[InstanceKey, bool] = {}
 
+    def is_temporary_task(self, key: InstanceKey) -> bool:
+        """Identify a private command once per observation.
+
+        :param key: Registered logical task.
+        :returns: True when an operator created the task as a one-off command.
+        """
+        if key not in self.cache:
+            self.cache[key] = self.engine.operations.find_owner(key) is not None
+        return self.cache[key]
+
     def permits_task(self, t: TaskInstance, detail: bool = False, write: bool = False) -> bool:
         """Check a version using its original ancestry.
 
@@ -34,12 +44,9 @@ class RuntimeAccess:
         :param write: Whether an operation is being offered.
         :returns: True when the registered task is in scope.
         """
-        key = t.spec.key
-        if key not in self.cache:
-            self.cache[key] = self.engine.operations.find_owner(key) is not None
         right = (
             ("one_off_task_execute" if write else "read_temporary")
-            if self.cache[key]
+            if self.is_temporary_task(t.spec.key)
             else ("task_execute" if write else "read_formal" if detail else "task_view")
         )
         return bool(set(self.grants[right]).intersection(t.source.scope if t.source else ("",)))
@@ -96,6 +103,7 @@ class RuntimeAccess:
                     reason="restricted_dependency",
                     restricted=True,
                 )
+            row["inputs"] = [self.view.describe_input(fact) for fact in row["inputs"]]
             if t.best_result and not self.permits_key(key, t.best_result.task_instance_version):
                 row["best_result"] = None
         return row
@@ -113,10 +121,14 @@ class RuntimeAccess:
         if not self.permits_task(task, True):
             raise ProtocolError("unknown_execution", 404)
         inputs = row["inputs"]
-        row["inputs"] = [f for f in inputs if self.permits_key(f.key, f.task_instance_version)]
+        row["inputs"] = [
+            self.view.describe_input(f)
+            for f in inputs
+            if self.permits_key(f.key, f.task_instance_version)
+        ]
         row["restricted"] = len(inputs) != len(row["inputs"])
         spec, source = task.spec, task.source
-        if not self.cache[spec.key] and source:
+        if not self.is_temporary_task(spec.key) and source:
             hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
             row["restricted"] = row["restricted"] or hidden
             row["definition"] = dict(

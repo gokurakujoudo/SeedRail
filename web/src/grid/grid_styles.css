@@ -1,53 +1,67 @@
 .matrix {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   flex: 1;
   min-height: 0;
   color: #163731;
 }
 .matrixBar,
-.matrixBar label,
-.matrix footer,
-.matrix footer span {
+.matrixBar form,
+.matrixBar label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .matrixBar {
-  flex-wrap: wrap;
+  white-space: nowrap;
   font-size: 13px;
+  flex: none;
 }
-.matrixBar small {
+.matrixBar strong {
+  overflow: hidden;
+  max-width: 24vw;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.matrixBar form {
   margin-left: auto;
+  min-width: 0;
+  overflow: auto;
+}
+.matrixBar select {
+  max-width: 152px;
 }
 .matrixBar input,
 .matrixBar select,
 .matrixBar button {
-  padding: 5px 8px;
-  min-height: 30px;
+  padding: var(--space-2) var(--space-3);
+  min-height: var(--control-height);
   width: auto;
   font-size: 13px;
 }
 .matrixBar input[type='number'] {
   width: 68px;
 }
-.matrixBar button[aria-pressed='true'],
-.matrixCanvas header button[aria-pressed='true'] {
-  color: white;
-  background: #146449;
+.matrixBar input,
+.matrixBar select {
+  margin-top: 0;
+}
+.matrixLegend [role='alert'] {
+  padding: var(--space-1) var(--space-3);
+  font-size: 12px;
 }
 .matrixSplit {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .matrixSplit .detail {
-  width: min(39%, 480px);
+  width: min(39%, 424px);
   overflow: auto;
   margin: 0;
-  padding: 14px;
+  padding: var(--space-4);
   min-width: 0;
 }
 .matrixPane {
@@ -55,76 +69,75 @@
   min-width: 0;
   overflow: auto;
   border: 1px solid #cbded6;
-  border-radius: 9px;
+  border-radius: 4px;
   background: white;
 }
 .matrixCanvas {
   position: relative;
   background:
-    linear-gradient(#e3ece8 1px, transparent 1px) 0 44px/100% 48px,
-    linear-gradient(90deg, #e3ece8 1px, transparent 1px) 216px 0/130px 100%;
+    linear-gradient(#eef2f1 1px, transparent 1px) 0 var(--header-height) / 100% var(--cell-height),
+    linear-gradient(90deg, #f0f4f2 1px, transparent 1px) calc(var(--axis-width) + var(--grid-edge)) 0 /
+      var(--cell-width) 100%;
+  border-bottom: 1px solid #e6eeea;
 }
 .matrixCanvas header {
   position: sticky;
   top: 0;
   display: flex;
-  height: 44px;
+  height: var(--header-height);
   z-index: 4;
-  background: #f3f8f5;
+  background: #f4f8f6;
+  border-bottom: 1px solid var(--line);
 }
 .matrixCanvas header strong,
 .matrixAxis {
   position: sticky;
   left: 0;
-  width: 216px;
-  background: #f3f8f5;
+  width: var(--axis-width);
+  background: #f5f9f7;
   z-index: 3;
+  border-right: 1px solid var(--line);
 }
 .matrixCanvas header strong {
-  padding: 12px;
+  margin-right: var(--grid-edge);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  font-size: 13px;
 }
 .matrixCanvas header button {
-  width: 130px;
+  display: grid;
+  transition: none;
+  align-content: center;
+  gap: 0;
+  line-height: 14px;
+  flex: none;
+  width: var(--cell-width);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-right: 1px solid #e7eeea;
   border-radius: 0;
   background: transparent;
-  font-size: 13px;
-  padding: 3px;
-  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.matrixCanvas header button small {
-  color: inherit;
-  opacity: 0.8;
-}
-.matrixCell em {
-  font-style: normal;
-  float: right;
-  padding: 0 4px;
-  color: #623e0e;
-  background: #ffdf94;
-  border-radius: 4px;
-}
-.matrixCanvas .matrixCell small {
-  font-size: 11px;
-}
-.matrixAxis b {
-  font-size: 14px;
-}
-.detail .facts {
-  margin: 10px 0;
-  gap: 6px;
-  align-items: stretch;
-}
-.detail .facts button {
-  display: grid;
-  gap: 2px;
+.matrixCanvas header button span {
   font-size: 12px;
-  padding: 6px;
-  line-height: 1.35;
+  font-weight: 400;
+  color: var(--sub);
 }
-.detail .facts strong {
-  font-size: 14px;
-  margin: 0;
+.matrixCanvas header button b {
+  font-size: 12px;
+  font-weight: 650;
+}
+.matrixCanvas header button:hover,
+.matrixCanvas header button[aria-pressed='true'] {
+  color: var(--pine);
+  background: #deefe8;
+  box-shadow: inset 0 -3px var(--pine);
 }
 .detail .controls:empty {
   display: none;
@@ -134,90 +147,107 @@
   overflow-wrap: anywhere;
 }
 .matrixSplit .notice {
-  padding: 8px 10px;
+  padding: var(--space-3) var(--space-3);
 }
 .matrixSplit .buttons button {
   font-size: 13px;
-  padding: 5px 9px;
-  min-height: 30px;
+  padding: var(--space-2) var(--space-3);
+  min-height: var(--control-height);
 }
 .matrixSplit .controls {
-  margin: 6px 0;
+  margin: var(--space-2) 0;
   padding: 0;
 }
 .matrixSplit .detail > .textButton {
-  margin-bottom: 6px;
+  margin-bottom: var(--space-2);
 }
 .matrixSplit .runs button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px #146449;
 }
 .matrixAxis > div {
-  padding: 4px 10px;
-  height: 48px;
-  border-bottom: 1px solid #dbe7e1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  height: var(--cell-height);
+  line-height: 16px;
+  font-size: 13px;
+  border-bottom: 1px solid #e4ede9;
 }
-.matrixAxis small,
 .matrixAxis b,
-.matrixCell small {
-  display: block;
+.matrixAxis small {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.matrixAxis small {
+  line-height: 14px;
+  font-size: 11px;
+}
+.matrixCanvas header button[data-selected='true'],
+.matrixAxis [data-selected='true'] {
+  background: #ffebce;
+  color: #723c00;
+}
+.matrixRowBand,
+.matrixDayBand {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(255 162 52 / 14%);
+}
+.matrixRowBand {
+  left: var(--axis-width);
+  right: 0;
+  height: var(--cell-height);
+}
+.matrixDayBand {
+  top: var(--header-height);
+  bottom: 0;
+  width: var(--cell-width);
+}
 .matrixAxis [data-anchor='true'] {
-  background: #d8eee7;
-  border-left: 4px solid #146449;
+  box-shadow: inset 3px 0 #000;
 }
 .matrixCanvas .matrixCell {
   position: absolute;
-  display: block;
-  text-align: left;
-  padding: 3px 5px;
-  height: 40px;
-  width: 116px;
-  line-height: 16px;
-  border-radius: 5px;
-  font-size: 13px;
-  background: #eef2f5;
-  color: #344c60;
-  border: none;
+  padding: 0;
+  border: 0;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  min-height: 0;
+  background: var(--state-color);
+  border-radius: 2px;
+  transition: none;
+  outline-offset: 0;
 }
-.matrixCanvas .matrixCell[data-state='Success'] {
-  background: #ddf2e6;
-  color: #145c3f;
+.matrixCanvas .matrixCell:disabled {
+  visibility: hidden;
 }
-.matrixCanvas .matrixCell:is([data-state='Failure'], [data-state='Error'], [data-state='Overdue']) {
-  background: #ffebe5;
-  color: #962c17;
+.matrixCanvas .matrixCell[data-peer='upstream'] {
+  outline: 1px solid var(--upstream);
 }
-.matrixCanvas .matrixCell:is([data-state='Running'], [data-state='Ready']) {
-  background: #ddecff;
-  color: #135493;
+.matrixCanvas .matrixCell[data-peer='downstream'] {
+  outline: 1px solid var(--downstream);
 }
-.matrixCanvas .matrixCell:is([data-state='WaitTime'], [data-state='WaitDependency'], [data-state='Paused']) {
-  background: #fff3d9;
-  color: #814903;
+.matrixCanvas .matrixCell:is(:hover, :focus-visible) {
+  outline: 1px solid #122f39;
+  box-shadow: inset 0 0 0 1px white;
 }
-.matrixCanvas .matrixCell[data-linked='true'] {
-  box-shadow: inset 0 0 0 1px #175a96;
+.matrixCanvas .matrixCell[data-anchor='true'] {
+  box-shadow: inset 0 0 0 2px #000;
 }
-.matrixCanvas .matrixCell:is(:hover, :focus-visible, [aria-pressed='true']) {
-  outline: 2px solid #146449;
+.matrixCanvas .matrixCell[aria-pressed='true'] {
+  outline: 3px solid #ff7a00;
+  z-index: 2;
 }
-.matrixCanvas svg {
+.matrixCanvas > svg {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-.matrix footer {
-  overflow: auto;
-  font-size: 12px;
-  white-space: nowrap;
-  min-height: 40px;
-}
-.matrix footer span {
-  padding: 4px 8px;
-  border-left: 1px solid #bcd2ca;
+.matrixCanvas .lineGap {
+  stroke: white;
+  stroke-width: 4;
 }
 @media (max-width: 780px) {
   .matrixSplit {
@@ -232,6 +262,9 @@
     overflow: auto;
     flex: none;
     white-space: nowrap;
+  }
+  .matrixBar strong {
+    max-width: none;
   }
   .matrixBar > * {
     flex: none;
