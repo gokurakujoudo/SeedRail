@@ -129,19 +129,9 @@ beforeEach(() => {
     'config/folder_policy': policy,
     'config/simulate_review': { results: [{ ...paired, trial: 'trial09' }] },
   })
-  for (const action of [
-    'approve',
-    'withdraw',
-    'request_changes',
-    'merge_review',
-    'share_trial',
-    'comment',
-    'submit_review',
-    'close_review',
-    'set_policy',
-    'retry_checks',
-  ])
-    net.data['config/' + action] = { pr: 8, revision: 1 }
+  const actions =
+    'approve withdraw request_changes merge_review share_trial comment submit_review close_review set_policy retry_checks'
+  for (const action of actions.split(' ')) net.data['config/' + action] = { pr: 8, revision: 1 }
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),
@@ -155,47 +145,67 @@ async function openReview() {
   render(<SessionGate />)
   await click('配置 PR')
   await click(/调整报价/)
-  await screen.findByText('09:00 → 09:30')
+  await screen.findByLabelText('支线第 1 行添加评论')
 }
-it('compares each side, runs selected samples and shares only the chosen server result', async () => {
+it('links successful formal checks and opens shared evidence', async () => {
   await openReview()
+  await screen.findByText('London close')
   await click('统一')
+  await screen.findByText('09:00 → 09:30')
+  await click('并排')
   await click('正式检查')
-  await screen.findByText('实际参数 · source')
   await screen.findByText(/范围外依赖未验证/)
-  await click('复制并修改')
-  await click('新增样例')
-  change('业务日 3', '2026-02-27')
-  change('显式参数 3', '{"flag":false,"price":0,"venue":""}')
-  fireEvent.click(screen.getByLabelText('选中样例 1'))
-  fireEvent.click(screen.getAllByText('复制样例')[0])
-  fireEvent.click(screen.getAllByText('移除')[3])
-  await click('运行选中')
-  await click('分享到讨论')
+  await click('仅看差异')
+  change('定位任务', 'verify')
+  await click('关联评审')
+  change('评审意见', '默认值错误')
+  await click('要求修改')
+  expect(sent('request_changes')[0]).toMatchObject({ trial: 'formal:1:0', message: '默认值错误' })
+  await click(/共享情景 #2 · 无法求值/)
+  await click(/情景 1.*正式检查/)
+}, 15000)
+it('keeps personal edits separate from the original formal submission', async () => {
+  await openReview()
+  await click('正式检查')
+  await click('编辑情景')
+  change('运行日期', '2026-02-27')
+  change('情景标题', '伦敦月末')
+  change('值 1', 'London')
+  await click('添加参数')
+  change('参数名 2', 'source')
+  change('值 2', 'f"src-{as_of_date}"')
+  await click('运行试跑')
   expect(sent('simulate_review')[0].samples).toEqual([
-    sample,
-    { day: '2026-02-27', parameters: { flag: false, price: 0, venue: '' } },
+    {
+      title: '伦敦月末',
+      day: '2026-02-27',
+      parameters: { portfolio: 'London' },
+      expressions: { source: 'f"src-{as_of_date}"' },
+    },
   ])
+  await click('保存为共享情景')
   expect(sent('share_trial')[0].trial).toBe('trial09')
-  await click('讨论')
-  await click('复制到模拟')
-  expect((screen.getByLabelText('业务日 4') as HTMLInputElement).value).toBe(sample.day)
-})
+  expect(sent('submit_review')).toHaveLength(0)
+  await click('个人试跑')
+  expect(screen.getByLabelText('运行日期')).toBeTruthy()
+}, 15000)
 it('requires a partial-failure rationale and binds line comments and votes to the displayed round', async () => {
   await openReview()
-  await click('讨论')
-  expect((screen.getByText('合并 PR') as HTMLButtonElement).disabled).toBe(true)
-  change('评论位置', 'before')
-  change('行号', '2')
-  change('评论、评审意见或合并备注', 'Check time')
+  await click('main第 1 行添加评论')
+  change('行评论', 'Check time')
   await click('发表评论')
-  expect(sent('comment')[0]).toMatchObject({ side: 'before', line: 2, revision: 1 })
-  change('关联共享模拟', 'trial08')
+  expect(sent('comment')[0]).toMatchObject({ side: 'before', line: 1, end_line: 1, revision: 1 })
+  await click('讨论')
+  expect(screen.queryByText('发表评论')).toBeNull()
+  expect((screen.getByText('合并 PR') as HTMLButtonElement).disabled).toBe(true)
+  change('关联情景', 'trial08')
   await click('要求修改')
   expect(sent('request_changes')[0].trial).toBe('trial08')
   await click('撤回决定')
+  change('关联情景', 'formal:1:0')
   await click('批准')
-  change('评论、评审意见或合并备注', '仅验收伦敦数据')
+  expect(sent('approve')[0].trial).toBe('formal:1:0')
+  change('合并备注', '仅验收伦敦数据')
   net.data['config/merge_review'] = Error('lost')
   net.data['config/receipt'] = { pr: 8 }
   await click('合并 PR')
@@ -204,7 +214,7 @@ it('requires a partial-failure rationale and binds line comments and votes to th
   await click('刷新评审')
   await click('全部 PR')
   await click('返回模板')
-})
+}, 15000)
 it('opens a saved branch and submits explicit inputs, leaving no implicit source override', async () => {
   net.data['config/status'] = status
   render(<SessionGate />)
@@ -215,10 +225,13 @@ it('opens a saved branch and submits explicit inputs, leaving no implicit source
   await click('发起 PR')
   change('标题', '行情')
   change('变更原因', '测试默认值')
-  change('业务日 1', sample.day)
-  change('显式参数 1', JSON.stringify(sample.parameters))
+  change('运行日期', sample.day)
+  await click('添加参数')
+  change('参数名 1', 'portfolio')
+  change('输入方式 1', '文本')
+  change('值 1', 'L')
   await click('提交评审')
-  await screen.findByText('09:00 → 09:30')
+  await screen.findByText('London close')
   expect(sent('submit_review')[0]).toMatchObject({ samples: [sample], base: 'main1', stamp: 'stamp' })
 })
 it('reopens the frozen review from the graph and keeps the previous round read only', async () => {
@@ -239,17 +252,23 @@ it('reopens the frozen review from the graph and keeps the previous round read o
   await click('版本与比较')
   await click('London · PR #8')
   await click('对比最新 main v2')
-  await screen.findByText('10:00 → 09:30')
+  expect(document.querySelector('.sourceLine code')?.textContent).toContain('10:00')
   await click('恢复原比较')
   change('评审轮次', '1')
   await screen.findByText(/旧轮次只读/)
   change('评审轮次', '2')
   await click('更新提交')
+  await click(/加入正式检查/)
+  fireEvent.click(screen.getAllByText('复制情景')[0])
+  fireEvent.click(screen.getAllByText('移除')[2])
+  await click('新增情景')
+  fireEvent.click(screen.getAllByText('移除')[2])
   await click('提交评审')
+  expect(sent('submit_review')[0].samples).toHaveLength(2)
   expect(sent('submit_review')[0]).toMatchObject({ pr: 8, revision: 2 })
   await click('关闭 PR')
   expect(sent('close_review')[0].pr).toBe(8)
-})
+}, 15000)
 it('edits a root rule and clears both child overrides', async () => {
   render(<SessionGate />)
   await click('审批策略')
@@ -269,7 +288,9 @@ it('allows a failed formal check to be retried and rejects malformed local input
   await click('重试检查')
   expect(sent('retry_checks')).toHaveLength(1)
   expect(() => parseSamples([copySample()])).toThrow()
-  expect(() => parseSamples([{ ...copySample(), text: '{' }])).toThrow()
+  expect(() =>
+    parseSamples([{ ...copySample(), day: sample.day, values: [{ key: 'n', mode: '数值或布尔', value: 'x' }] }]),
+  ).toThrow()
   render(<SampleResult report={{ sample: {}, before: { enabled: false }, after: { enabled: false } }} />)
-  await screen.findByText('参数与任务字段一致')
+  expect(screen.getAllByText(/已禁用/)).toHaveLength(2)
 })

@@ -32,8 +32,12 @@ def compare_sample(pair: sqlite3.Row, sample: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = dict(sample=sample)
     for side in ("before", "after"):
         try:
-            report = run_preview(template=pair["template"], source=pair[side], **sample)
-            if report["enabled"] and not sample:
+            report = run_preview(
+                template=pair["template"],
+                source=pair[side],
+                **{k: v for k, v in sample.items() if k != "title"},
+            )
+            if not sample and report["enabled"]:
                 report = dict(error="date_required")
         except ProtocolError as exc:
             report = dict(error=exc.code)
@@ -99,6 +103,10 @@ class ReviewChecks:
         """
         self.db = db
         self.lock = asyncio.Lock()
+        db.executescript("""
+        PRAGMA temp_store=MEMORY;
+        CREATE TEMP TABLE scratch_trials AS SELECT * FROM main.review_trials WHERE 0;
+        """)
 
     async def finish_checks(self) -> None:
         """Resume committed attempts, including those interrupted by a restart.
@@ -149,8 +157,11 @@ class ReviewChecks:
             trial = uuid4().hex
             with self.db:
                 self.db.execute(
-                    "INSERT INTO review_trials VALUES(?,?,?,?,?,?,0)",
+                    "INSERT INTO scratch_trials VALUES(?,?,?,?,?,?,0)",
                     (trial, pr, revision, actor, current_time(), json.dumps(result)),
                 )
+                self.db.execute("""DELETE FROM scratch_trials WHERE rowid IN (
+                    SELECT rowid FROM (SELECT rowid, SUM(length(result)) OVER (ORDER BY rowid DESC) AS size
+                    FROM scratch_trials) WHERE size>67108864 AND rowid!=(SELECT MAX(rowid) FROM scratch_trials))""")
             reports.append(dict(trial=trial, **result))
         return dict(results=reports)

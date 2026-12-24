@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import type { ConfigDesk } from './use_config_desk'
 import { SampleFields } from './review_samples'
-import { copySample, parseSamples, type ReviewDetail, type SaveReview } from './review_models'
+import { copySample, parseSamples, listScenarios, type ReviewDetail, type SaveReview } from './review_models'
 
 export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; review?: ReviewDetail; save: SaveReview }) {
   const [title, setTitle] = useState('')
@@ -37,7 +37,15 @@ export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; revi
         </>
       )}
       <h3>正式模拟</h3>
-      <p>启用组至少需要一组成功结果。停用组可移除全部样例，只检查标识和停用标记。</p>
+      <p>启用组至少需要一组成功结果。停用组可移除全部情景，只检查标识和停用标记。</p>
+      {review &&
+        listScenarios(review.rounds.at(-1)!)
+          .filter((s) => !s.id.startsWith('formal:'))
+          .map((item) => (
+            <button key={item.id} onClick={() => change([...rows, copySample(item.report.sample)])}>
+              加入正式检查 · {item.title}
+            </button>
+          ))}
       <SampleFields rows={rows} change={change} />
       {stale && <p role="alert">提交对象已变化，请重新打开并核对。</p>}
       <button

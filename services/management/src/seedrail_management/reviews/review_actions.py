@@ -10,7 +10,8 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from ..config.template_store import TemplateStore
 from ..identity.access_store import DeskIdentity
 from .folder_policy import read_principal, save_policy
-from .review_checks import load_pair, queue_attempt
+from .review_checks import queue_attempt
+from .review_comments import record_comment
 from .review_details import check_round, count_votes
 from .review_inputs import ReviewInput
 from .review_rounds import merge_review, submit_review
@@ -37,13 +38,20 @@ def share_trial(db: sqlite3.Connection, actor: str, item: ReviewInput) -> None:
     :raises ProtocolError: The result belongs to another user or comparison.
     """
     row = db.execute(
-        "SELECT * FROM review_trials WHERE trial=? AND pr=? AND revision=? AND actor=?",
+        """SELECT * FROM (
+        SELECT * FROM scratch_trials UNION ALL SELECT * FROM review_trials WHERE shared=1
+        ) WHERE trial=? AND pr=? AND revision=? AND actor=?""",
         (item.trial, item.pr, item.revision, actor),
     ).fetchone()
     if not row:
         raise ProtocolError("unknown_trial", 404)
     if not row["shared"]:
-        db.execute("UPDATE review_trials SET shared=1 WHERE trial=?", (item.trial,))
+        db.execute(
+            """INSERT INTO review_trials SELECT trial,pr,revision,actor,created,result,1
+          FROM scratch_trials WHERE trial=?""",
+            (item.trial,),
+        )
+        db.execute("DELETE FROM scratch_trials WHERE trial=?", (item.trial,))
         append_event(
             db,
             item.pr,
@@ -84,28 +92,8 @@ def record_action(
     elif action == "share_trial":
         share_trial(db, actor, item)
         return ref
-    elif action == "comment":
-        if not item.message.strip():
-            raise ProtocolError("comment_required", 422)
-        context = ""
-        if item.side or item.line:
-            if not item.side or not item.line:
-                raise ProtocolError("invalid_position", 422)
-            lines = load_pair(db, item.pr, item.revision)[item.side].splitlines()
-            if item.line > len(lines):
-                raise ProtocolError("invalid_position", 422)
-            context = lines[item.line - 1]
-        append_event(
-            db,
-            item.pr,
-            item.revision,
-            actor,
-            action,
-            side=item.side,
-            line=item.line,
-            context=context,
-            message=item.message,
-        )
+    elif action in ("comment", "edit_comment"):
+        record_comment(db, actor, action, item)
         return ref
     else:
         if review["pending_update"] or review["base"] != review["head"]:
@@ -123,8 +111,10 @@ def record_action(
                 item.trial
                 and not db.execute(
                     """SELECT 1 FROM review_trials WHERE pr=? AND revision=?
-                AND trial=? AND shared=1""",
-                    (item.pr, item.revision, item.trial),
+                AND trial=? AND shared=1 UNION ALL
+                SELECT 1 FROM review_checks AS c,json_each(c.results) AS sample
+                WHERE c.pr=? AND c.revision=? AND 'formal:'||c.attempt||':'||sample.key=?""",
+                    (item.pr, item.revision, item.trial) * 2,
                 ).fetchone()
             ):
                 raise ProtocolError("unknown_trial", 404)

@@ -1,0 +1,204 @@
+.scenarioDesk {
+  display: grid;
+  grid-template-columns: clamp(195px, 19vw, 285px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.scenarioList {
+  overflow: auto;
+  background: #fafbfa;
+  border-right: 1px solid var(--line);
+}
+.scenarioList h3 {
+  padding: 9px 12px;
+  color: #445650;
+  font-size: 12px;
+}
+.reviewDesk .scenarioList button {
+  display: flex;
+  align-items: stretch;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid #e1e8e4;
+  background: none;
+  border-radius: 0;
+  width: 100%;
+  padding: 9px 14px;
+}
+.reviewDesk .scenarioList button:is(:hover, [aria-pressed='true']) {
+  background: #e6f3ee;
+  color: #11543f;
+}
+.reviewDesk .scenarioList button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 #127558;
+}
+.reviewDesk .scenarioList .privateTrial {
+  justify-content: start;
+  align-items: center;
+  flex-direction: row;
+  gap: 6px;
+}
+.scenarioHeading {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.scenarioHeading b {
+  font-size: 15px;
+}
+.scenarioHeading span:last-of-type {
+  margin-right: auto;
+}
+.modeTag {
+  color: #804508;
+  background: #fff3de;
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+.scenarioContent {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+.checkStamp {
+  display: block;
+  padding: 6px 12px 0;
+}
+.scenarioForm {
+  padding: 9px 12px;
+  display: grid;
+  gap: 6px;
+}
+.scenarioForm label:first-child {
+  flex: 1 1 140px;
+}
+.sampleRows section {
+  border: 1px solid var(--line);
+  padding: 8px;
+  border-radius: 5px;
+}
+.inputGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 117px minmax(0, 3fr) auto;
+  gap: 5px;
+}
+.valueGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr 1fr 1fr;
+  margin: 7px 12px;
+  border: 1px solid var(--line);
+  border-bottom: none;
+}
+.valueGrid > * {
+  border-bottom: 1px solid var(--line);
+  padding: 4px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.valueGrid > b,
+.definitionBar {
+  background: #f4f7f6;
+}
+.valueGrid [data-delta='old'] {
+  background: #ffebe9;
+}
+.valueGrid [data-delta='new'] {
+  background: #dbf8e4;
+}
+.caseSides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.caseSides > div {
+  padding: 6px 12px;
+}
+.caseSides summary {
+  font-weight: 500;
+  color: #955200;
+}
+.definitionBar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-block: 1px solid var(--line);
+  padding: 4px 12px;
+}
+.definitionBar small {
+  margin-left: auto;
+}
+@media (max-width: 740px) {
+  .scenarioDesk {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .scenarioList,
+  .scenarioList section {
+    display: flex;
+  }
+  .scenarioList h3,
+  .scenarioList button small:first-of-type {
+    display: none;
+  }
+  .reviewDesk .scenarioList button {
+    width: max-content;
+    max-width: 180px;
+    padding: 5px 10px;
+    flex-shrink: 0;
+  }
+  .inputGrid {
+    grid-template-columns: minmax(0, 1fr) 85px minmax(0, 1.4fr) auto;
+  }
+  .valueGrid {
+    margin: 4px;
+  }
+  .valueGrid > * {
+    padding: 3px;
+  }
+}
+.scenarioEntry > .entryTools {
+  background: #e6f3ee;
+  box-shadow: inset 3px 0 #127558;
+  padding: 0 10px 8px;
+  gap: 5px;
+}
+.reviewDesk .scenarioList .entryTools button {
+  align-items: center;
+  width: auto;
+  min-height: 25px;
+  background: white;
+  border: 1px solid #b7d1c6;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.reviewDesk .scenarioList .entryTools button:hover {
+  border-color: #147454;
+  color: #12513a;
+}
+@media (max-width: 740px) {
+  .scenarioEntry {
+    min-width: max-content;
+  }
+  .scenarioEntry > button {
+    min-width: 100%;
+  }
+}
+.reviewDesk .taskComparison h3 {
+  font:
+    600 13px/24px Consolas,
+    monospace;
+  padding: 1px 12px;
+  background: #f3f6f8;
+  color: #284659;
+  border-top: 1px solid #dee7ed;
+}
+.taskComparison h3 small {
+  font:
+    12px 'Microsoft YaHei',
+    sans-serif;
+}
+.caseSides small {
+  margin-left: 8px;
+}

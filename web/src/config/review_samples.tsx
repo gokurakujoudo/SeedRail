@@ -1,153 +1,221 @@
 import React from 'react'
+import { Plus, Trash2 } from 'lucide-react'
 import { describeStatus, type PairedReport, type CaseInput, copySample, type ReviewSide } from './review_models'
+import { LineComparison } from './line_comparison'
 
-export function SampleFields({
-  rows,
+export function ScenarioFields({
+  row,
   change,
-  select = false,
+  names = [],
 }: {
-  rows: CaseInput[]
-  change: (items: CaseInput[]) => void
-  select?: boolean
+  row: CaseInput
+  change: (item: CaseInput) => void
+  names?: string[]
 }) {
+  const list = React.useId()
+  const edit = (fields: Partial<CaseInput>) => change({ ...row, ...fields })
   return (
-    <div className="sampleRows">
-      <p>
-        只传显式参数。留空对象 <code>{'{}'}</code> 可比较两版各自的默认值。禁止填写凭据。
-      </p>
-      {rows.map((row, i) => {
-        const edit = (fields: Partial<CaseInput>) => change(rows.map((r, j) => (i === j ? { ...r, ...fields } : r)))
+    <div className="scenarioForm">
+      <div className="prBar">
+        <label>
+          情景标题
+          <input
+            maxLength={160}
+            placeholder="例如 月末收盘"
+            value={row.title}
+            onChange={(e) => edit({ title: e.target.value })}
+          />
+        </label>
+        <label>
+          运行日期
+          <input type="date" value={row.day} onChange={(e) => edit({ day: e.target.value })} />
+        </label>
+      </div>
+      <datalist id={list}>
+        {names.map((name) => (
+          <option key={name}>{name}</option>
+        ))}
+      </datalist>
+      {row.values.map((field, i) => {
+        const update = (fields: Partial<typeof field>) =>
+          edit({ values: row.values.map((other, j) => (j === i ? { ...field, ...fields } : other)) })
+        const n = i + 1
         return (
-          <div key={i} className="caseRow">
-            {select && (
-              <input
-                aria-label={'选中样例 ' + (i + 1)}
-                type="checkbox"
-                checked={row.selected}
-                onChange={(e) => edit({ selected: e.target.checked })}
-              />
-            )}
-            <label>
-              业务日 {i + 1}
-              <input type="date" value={row.day} onChange={(e) => edit({ day: e.target.value })} />
-            </label>
-            <label>
-              显式参数 {i + 1}
-              <input
-                value={row.text}
-                placeholder='{"portfolio":"A"}'
-                onChange={(e) => edit({ text: e.target.value })}
-              />
-            </label>
-            <button onClick={() => change([...rows, { ...row, selected: true }])}>复制样例</button>
-            <button onClick={() => change(rows.filter((_, j) => i !== j))}>移除</button>
+          <div className="inputGrid" key={i}>
+            <input
+              list={list}
+              aria-label={'参数名 ' + n}
+              placeholder="参数名"
+              value={field.key}
+              onChange={(e) => update({ key: e.target.value })}
+            />
+            <select aria-label={'输入方式 ' + n} value={field.mode} onChange={(e) => update({ mode: e.target.value })}>
+              <option>LCL</option>
+              <option>文本</option>
+              <option>数值或布尔</option>
+            </select>
+            <input
+              aria-label={'值 ' + n}
+              placeholder={field.mode === 'LCL' ? 'f"UK-{as_of_date}"' : '参数值'}
+              value={field.value}
+              onChange={(e) => update({ value: e.target.value })}
+            />
+            <button
+              aria-label={'删除参数 ' + n}
+              className="quiet"
+              onClick={() => edit({ values: row.values.filter((_, j) => i !== j) })}
+            >
+              <Trash2 size={14} />
+            </button>
           </div>
         )
       })}
-      <button onClick={() => change([...rows, copySample()])}>新增样例</button>
+      <div className="prBar">
+        <button onClick={() => edit({ values: [...row.values, { key: '', mode: 'LCL', value: '' }] })}>
+          <Plus size={14} />
+          添加参数
+        </button>
+        <small>省略时各用自己的默认值 · LCL 可引用 as_of_date · 禁止传密</small>
+      </div>
     </div>
   )
 }
 
-function renderValue(value: unknown) {
-  return JSON.stringify(value, null, 2) ?? '—'
-}
-function compareTasks(before: ReviewSide, after: ReviewSide) {
-  const differences: { label: string; left: unknown; right: unknown }[] = []
-  function compareFields(label: string, a: Record<string, unknown> = {}, b: Record<string, unknown> = {}) {
-    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (renderValue(a[key]) !== renderValue(b[key]))
-        differences.push({ label: label + ' · ' + key, left: a[key], right: b[key] })
-    }
-  }
-  compareFields(
-    '模板组',
-    { enabled: before.enabled, group: before.preview?.group },
-    { enabled: after.enabled, group: after.preview?.group },
+export function SampleFields({ rows, change }: { rows: CaseInput[]; change: (items: CaseInput[]) => void }) {
+  return (
+    <div className="sampleRows">
+      {rows.map((row, i) => (
+        <section key={i}>
+          <div className="prBar">
+            <b>情景 {i + 1}</b>
+            <button onClick={() => change([...rows, row])}>复制情景</button>
+            <button onClick={() => change(rows.filter((_, j) => j !== i))}>移除</button>
+          </div>
+          <ScenarioFields row={row} change={(item) => change(rows.map((old, j) => (j === i ? item : old)))} />
+        </section>
+      ))}
+      <button onClick={() => change([...rows, copySample()])}>新增情景</button>
+    </div>
   )
-  compareFields('参数定义', before.parameters, after.parameters)
-  compareFields('实际参数', before.preview?.parameters, after.preview?.parameters)
-  const a = before.preview?.tasks ?? [],
-    b = after.preview?.tasks ?? []
-  for (const id of new Set([...a, ...b].map((t) => String(t.task_id)))) {
-    const left = a.find((t) => t.task_id === id),
-      right = b.find((t) => t.task_id === id)
-    if (left && right) compareFields(id, left, right)
-    else differences.push({ label: id + (left ? ' · 移除' : ' · 新增'), left, right })
-  }
-  const keys = (side: typeof a) => side.map((t) => JSON.stringify(t.key))
-  const old = keys(a),
-    next = keys(b)
-  compareFields(
-    '实例键',
-    { 移除: old.filter((k) => !next.includes(k)), 新增: [] },
-    { 移除: [], 新增: next.filter((k) => !old.includes(k)) },
-  )
-  return differences
 }
 
+export function showOutcome(side: ReviewSide) {
+  return side.error
+    ? describeStatus(side.error) + (side.parameter ? ' · ' + side.parameter : '')
+    : side.enabled
+      ? '求值通过'
+      : '已禁用，将跳过'
+}
+function showValue(value: unknown) {
+  return JSON.stringify(value) ?? '—'
+}
 export function SampleResult({ report }: { report: PairedReport }) {
   const { before, after, sample } = report
-  const differences = compareTasks(before, after)
+  const a = before.preview,
+    b = after.preview
+  const names = [
+    ...new Set([
+      ...Object.keys(a?.parameters ?? {}),
+      ...Object.keys(b?.parameters ?? {}),
+      ...Object.keys(sample.parameters ?? {}),
+      ...Object.keys(sample.expressions ?? {}),
+    ]),
+  ]
+  const ids = [...new Set([...(a?.tasks ?? []), ...(b?.tasks ?? [])].map((t) => String(t.task_id)))]
+  const [focus, setFocus] = React.useState('')
+  const [compact, setCompact] = React.useState(true)
+  function definitions(side: ReviewSide) {
+    return new Map(side.preview?.tasks.map((t) => [String(t.task_id), JSON.stringify(t, null, 2)]))
+  }
+  const leftTasks = definitions(before),
+    rightTasks = definitions(after)
+  const displayed = ids.filter(
+    (id) => (!focus || focus === id) && (!compact || leftTasks.get(id) !== rightTasks.get(id)),
+  )
   return (
-    <div className="caseResult">
-      <strong>
-        {sample.day ?? '停用检查'} · {JSON.stringify(sample.parameters ?? {})}
-      </strong>
+    <section className="caseResult">
+      {names.length > 0 && (
+        <div className="valueGrid">
+          <b>参数</b>
+          <b>输入</b>
+          <b>main</b>
+          <b>支线</b>
+          {names.map((key) => {
+            const left = showValue(a?.parameters[key]),
+              right = showValue(b?.parameters[key])
+            return (
+              <React.Fragment key={key}>
+                <code>{key}</code>
+                <code>
+                  {sample.expressions?.[key] ??
+                    (sample.parameters?.[key] === undefined ? '默认' : showValue(sample.parameters[key]))}
+                </code>
+                <code data-delta={left !== right ? 'old' : ''}>{left}</code>
+                <code data-delta={left !== right ? 'new' : ''}>{right}</code>
+              </React.Fragment>
+            )
+          })}
+        </div>
+      )}
       <div className="caseSides">
         {[before, after].map((side, i) => (
           <div key={i}>
-            <b>
-              {i ? '支线' : 'main'} ·{' '}
-              {side.error ? describeStatus(side.error) : side.enabled ? '通过' : '已禁用，将跳过'}
+            <b className={side.error ? 'errorText' : ''}>
+              {i ? '支线' : 'main'} · {showOutcome(side)}
             </b>
             {side.preview && (
-              <p>
-                {side.preview.group} · {side.preview.tasks.length} 个任务 · {JSON.stringify(side.preview.parameters)}
-              </p>
+              <small>
+                　{side.preview.group} · {side.preview.tasks.length} 个任务
+              </small>
             )}
-            {side.warnings?.map((warning, n) => (
-              <p key={n} className="reviewWarning">
-                范围外依赖未验证 · {warning.task} → {warning.target} · {warning.day}
-              </p>
-            ))}
-            <details>
-              <summary>参数与任务定义</summary>
-              <pre>{renderValue(side)}</pre>
-            </details>
+            {!!side.warnings?.length && (
+              <details>
+                <summary>范围外依赖未验证 · {side.warnings.length}</summary>
+                {side.warnings.map((warning, n) => (
+                  <p key={n}>
+                    {warning.task} → {warning.target} · {warning.day}
+                  </p>
+                ))}
+              </details>
+            )}
           </div>
         ))}
       </div>
-      {before.error || after.error ? (
-        <p className="reviewWarning">此样例无法完整比较两侧。</p>
-      ) : differences.length ? (
-        <div className="reviewDiff">
-          <table>
-            <thead>
-              <tr>
-                <th>变化字段</th>
-                <th>main</th>
-                <th>支线</th>
-              </tr>
-            </thead>
-            <tbody>
-              {differences.map((row) => (
-                <tr key={row.label}>
-                  <th>{row.label}</th>
-                  <td>
-                    <pre>{renderValue(row.left)}</pre>
-                  </td>
-                  <td>
-                    <pre>{renderValue(row.right)}</pre>
-                  </td>
-                </tr>
+      {!!ids.length && (
+        <>
+          <div className="prBar definitionBar">
+            <strong>任务定义</strong>
+            <select aria-label="定位任务" value={focus} onChange={(e) => setFocus(e.target.value)}>
+              <option value="">全部任务</option>
+              {ids.map((id) => (
+                <option key={id}>{id}</option>
               ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <small>参数与任务字段一致</small>
+            </select>
+            <button aria-pressed={compact} onClick={() => setCompact(!compact)}>
+              仅看差异
+            </button>
+            <small>左 main · 右支线</small>
+          </div>
+          {!displayed.length && <p className="equalDefinitions">两侧任务定义一致</p>}
+          {displayed.map((id) => (
+            <section key={id} className="taskComparison">
+              <h3>
+                {id}
+                <small>
+                  {!leftTasks.has(id)
+                    ? '仅支线'
+                    : !rightTasks.has(id)
+                      ? '仅 main'
+                      : leftTasks.get(id) === rightTasks.get(id)
+                        ? '一致'
+                        : '已修改'}
+                </small>
+              </h3>
+              <LineComparison compact={compact} original={leftTasks.get(id) ?? ''} source={rightTasks.get(id) ?? ''} />
+            </section>
+          ))}
+        </>
       )}
-    </div>
+    </section>
   )
 }

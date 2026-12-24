@@ -27,17 +27,23 @@ export type FolderPolicy = {
   local_blocking: boolean | null
   impact: { template: string; reviews: number[] }[]
 }
-export type BusinessSample = { day: string; parameters: Record<string, unknown> }
-export type CaseInput = { day: string; text: string; selected: boolean }
+export type BusinessSample = {
+  title?: string
+  expressions?: Record<string, string>
+  day: string
+  parameters: Record<string, unknown>
+}
+export type CaseInput = { title: string; day: string; values: { key: string; mode: string; value: string }[] }
 export type ReviewSide = {
   enabled?: boolean
   error?: string
+  parameter?: string
   parameters?: Record<string, unknown>
   warnings?: { task: string; target: string; day: string }[]
   preview?: { group: string; date: string; parameters: Record<string, unknown>; tasks: Record<string, unknown>[] }
 }
 export type PairedReport = { sample: Partial<BusinessSample>; before: ReviewSide; after: ReviewSide; trial?: string }
-type ReviewEvent = {
+export type ReviewEvent = {
   id: number
   action: string
   created: string
@@ -45,6 +51,8 @@ type ReviewEvent = {
   data: {
     side?: string
     line?: number
+    end_line?: number
+    comment_id?: number
     context?: string
     message?: string
     trial?: string
@@ -74,6 +82,7 @@ export type ReviewDetail = ReviewSummary & {
 }
 export type SaveReview = (action: string, body?: object) => Promise<void>
 const messages: Record<string, string> = {
+  invalid_expression: 'LCL 表达式或返回类型错误',
   open: '开放',
   merged: '已合并',
   closed: '已关闭',
@@ -97,7 +106,7 @@ const messages: Record<string, string> = {
   request_changes: '要求修改',
   withdraw: '撤回决定',
   comment: '评论',
-  share_trial: '分享模拟',
+  share_trial: '保存共享情景',
   close_review: '关闭 PR',
   merge_review: '合并',
   delete_branch: '关闭并删除支线',
@@ -109,18 +118,70 @@ export function describeStatus(code: string) {
   return messages[code] || code
 }
 export function copySample(sample: Partial<BusinessSample> = {}): CaseInput {
-  return { day: sample.day ?? '', text: JSON.stringify(sample.parameters ?? {}), selected: true }
+  return {
+    title: sample.title ?? '',
+    day: sample.day ?? '',
+    values: [
+      ...Object.entries(sample.parameters ?? {}).map(([key, item]) => ({
+        key,
+        mode: typeof item === 'string' ? '文本' : '数值或布尔',
+        value: String(item),
+      })),
+      ...Object.entries(sample.expressions ?? {}).map(([key, value]) => ({ key, mode: 'LCL', value })),
+    ],
+  }
 }
-export function parseSamples(rows: CaseInput[]) {
-  return rows.map(({ day, text }) => {
-    let parameters
-    try {
-      parameters = JSON.parse(text)
-    } catch {
-      throw Error('请用 JSON 对象填写参数，如 {"portfolio":"A"}。')
+
+export function parseSamples(rows: CaseInput[]): BusinessSample[] {
+  return rows.map(({ title, day, values }) => {
+    if (!day) throw Error('请选择运行日期。')
+    const parameters: Record<string, unknown> = Object.create(null)
+    const expressions: Record<string, string> = Object.create(null)
+    for (const field of values) {
+      const key = field.key.trim(),
+        value = field.value
+      if (!key || key in parameters || key in expressions) throw Error('请填写不重复的参数名。')
+      if (field.mode === 'LCL') {
+        if (!value.trim()) throw Error('请填写 ' + key + ' 的 LCL 表达式。')
+        expressions[key] = value
+      } else if (field.mode === '文本') parameters[key] = value
+      else {
+        const n = Number(value)
+        if (value === 'true' || value === 'false') parameters[key] = value === 'true'
+        else if (value.trim() && Number.isFinite(n)) parameters[key] = n
+        else throw Error(key + ' 需要数字、true 或 false。')
+      }
     }
-    if (!day || !parameters || typeof parameters !== 'object' || Array.isArray(parameters))
-      throw Error('请填写业务日和参数对象。')
-    return { day, parameters }
+    return {
+      day,
+      parameters,
+      ...(title.trim() ? { title: title.trim() } : {}),
+      ...(Object.keys(expressions).length ? { expressions } : {}),
+    }
   })
 }
+
+export function listScenarios(round: ReviewRound) {
+  const formal = round.checks
+    .slice()
+    .reverse()
+    .flatMap((check, attempt) =>
+      check.results.map((report, i) => ({
+        id: 'formal:' + check.attempt + ':' + i,
+        report,
+        title: report.sample.title || '情景 ' + (i + 1),
+        origin: (attempt ? '历史检查' : '正式检查') + ' #' + check.attempt,
+      })),
+    )
+  const shared = round.events
+    .filter((e) => e.data.result)
+    .map((e) => ({
+      id: e.data.trial!,
+      report: e.data.result!,
+      title: e.data.result!.sample.title || '共享情景 #' + e.id,
+      origin: e.actor,
+    }))
+  return [...formal, ...shared]
+}
+export type ReviewScenario = ReturnType<typeof listScenarios>[number]
+export type ReviewAction = (action: string, body?: object, done?: () => void) => Promise<void>

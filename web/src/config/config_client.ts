@@ -47,6 +47,8 @@ export function getReference(row: VersionRef) {
   return { template: row.template, version: row.version, stamp: row.stamp }
 }
 const messages: Record<string, string> = {
+  comment_changed: '评论已被修改，请刷新后重新编辑。',
+  unknown_trial: '试跑结果已失效，请重新运行后保存。',
   review_changed: '评审已更新或已关闭，请重新核对最新轮次。',
   confirm_review_close: '关联 PR 已变化，请刷新并重新确认删除。',
   review_exists: '该支线已有开放 PR，请刷新后查看。',

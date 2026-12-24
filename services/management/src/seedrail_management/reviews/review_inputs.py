@@ -14,6 +14,7 @@ REVIEW_ACTIONS = (
     "request_changes",
     "withdraw",
     "comment",
+    "edit_comment",
     "close_review",
     "merge_review",
     "retry_checks",
@@ -27,10 +28,14 @@ REVIEW_ACTIONS = (
 class BusinessSample(WireRecord):
     """Keep omitted parameters distinct from false, zero and empty strings.
 
+    :param title: Optional scenario name.
+    :param expressions: Native LCL overrides evaluated for this business day.
     :param day: Business date for both snapshots.
     :param parameters: Explicit literal overrides only.
     """
 
+    title: str = Field(default="", max_length=160)
+    expressions: dict[str, str] = Field(default_factory=dict[str, str])
     day: date
     parameters: dict[str, str | bool | int | float] = Field(default_factory=dict)
 
@@ -51,6 +56,9 @@ class ReviewInput(WireRecord):
     :param message: Discussion text or justification for accepting failed cases.
     :param side: Side of a line comment.
     :param line: One-based source line.
+    :param end_line: Inclusive final line, defaulting to the selected start.
+    :param comment_id: Original note ID when editing.
+    :param previous_edit: Last observed edit ID or zero for the original.
     :param trial: Server-issued trial reference.
     :param folder_id: Policy scope.
     :param minimum: Local approval threshold or inheritance.
@@ -70,6 +78,9 @@ class ReviewInput(WireRecord):
     message: str = Field(default="", max_length=3000)
     side: Literal["", "before", "after"] = ""
     line: int = Field(default=0, ge=0)
+    end_line: int = Field(default=0, ge=0)
+    comment_id: int = Field(default=0, ge=0, lt=2**63)
+    previous_edit: int = Field(default=0, ge=0)
     trial: str = ""
     folder_id: str = ""
     minimum: int | None = Field(default=None, strict=True, ge=1, lt=2**31)
