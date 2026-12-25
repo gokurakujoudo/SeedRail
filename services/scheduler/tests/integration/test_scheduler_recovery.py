@@ -120,4 +120,5 @@ def test_reopen_each_market_frame(tmp_path):
     compare_frame(4, ExecutionStarted(rerun.execution_id))
     assert compare_frame(9).completed[0].outcome == TaskState.ERROR
     assert memory.executions[release.execution_id].inputs[0].execution_id == retry.execution_id
-    assert memory.tasks[EXCHANGE].state == TaskState.WAIT_TIME
+    assert memory.tasks[EXCHANGE].state == TaskState.ABOLISHED
+    assert memory.tasks[EXCHANGE].active_id is None and memory.tasks[EXCHANGE].retry_at is None

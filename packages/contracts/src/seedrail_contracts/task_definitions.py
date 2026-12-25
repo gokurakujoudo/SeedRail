@@ -170,7 +170,7 @@ class TaskSpec:
     depends: TaskDependency | DependencyGroup | None = None
     not_before: datetime | None = None
     deadline: datetime | None = None
-    priority: int = 0
+    priority: int = 3000
     tags: frozenset[str] = frozenset()
     retries: int = 0
     retry_delay: timedelta = timedelta()
@@ -191,9 +191,13 @@ class TaskSpec:
 
         :returns: None.
         :raises ValueError: A timestamp lacks an offset, the window is reversed,
-            the retry policy is negative, the timeout is nonpositive or the
+            the priority is invalid, the retry policy is negative, the timeout is nonpositive or the
             exit policy or initial state is invalid.
         """
+        if type(self.priority) is not int or not 0 <= self.priority <= 9999:
+            raise ValueError(
+                f"Set an integer priority from 0 to 9999 for {self.key}. Received {self.priority!r}."
+            )
         if type(self.skip_when) is not bool:
             raise ValueError(
                 f"Set skip_when to True or False for {self.key}. Received {self.skip_when!r}."

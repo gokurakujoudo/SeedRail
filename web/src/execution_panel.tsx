@@ -1,13 +1,22 @@
 import React, { useContext, useEffect, useRef, useState } from 'react'
 import { Terminal, RotateCcw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { actions, changeView, DeskReceipt, sendRequest, SessionContext, TaskRecord, showText, meanings } from './desk_client'
+import {
+  actions,
+  changeView,
+  DeskReceipt,
+  sendRequest,
+  SessionContext,
+  TaskRecord,
+  showText,
+  meanings,
+} from './desk_client'
 
 const warnings: Record<string, string> = {
   pause: '保留等待时间和当前执行。',
   resume: '恢复原始时间检查。若已过截止，可能立即过期。',
   mark_as_ready: '跳过本次时间和依赖检查，仍需要可用 Worker。',
-  force_rerun: '对当前定义新建一次执行，跳过本次时间和依赖检查，可能重复写入业务数据。',
+  force_rerun: '跳过本次时间和依赖检查，只运行一次，不自动重试。可能重复写入业务数据。',
   cancel: '作用于同版本当前执行，包括刚创建的重试。已派发的命令需要等待实际停止。',
   skip: '结束本次执行。允许 Skipped 的下游可能立即放行。',
   abolish: '废弃当前及更早的成功结果，不改变已派发的下游。',
@@ -18,6 +27,11 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
   const [message, setMessage] = useState(''),
     [pending, setPending] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const [override, setOverride] = useState('')
+  const adjustable = intent?.action === 'mark_as_ready' || intent?.action === 'force_rerun'
+  const [minimum, maximum] = task.owner ? [1000, 8000] : [0, 9999]
+  const next = override === '' ? task.priority : Number(override)
+  const invalid = override !== '' && (!/^\d+$/.test(override) || +override < minimum || +override > maximum)
   const session = useContext(SessionContext),
     client = useQueryClient()
   useEffect(() => {
@@ -39,6 +53,7 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
         key: task.key,
         expected_version: version,
         expected_source: task.source,
+        ...(adjustable && override !== '' ? { priority: next } : {}),
       })
       setMessage(showText(r.status) + ' ' + (r.reason || ''))
       if (['accepted', 'rejected'].includes(r.status)) setPending('')
@@ -57,7 +72,10 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
             <button
               key={action}
               disabled={disabled || !!pending}
-              onClick={() => setIntent({ action, version: task.version, request_id: crypto.randomUUID() })}
+              onClick={() => {
+                setOverride('')
+                setIntent({ action, version: task.version, request_id: crypto.randomUUID() })
+              }}
             >
               {actions[action]}
             </button>
@@ -82,6 +100,41 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
               {task.key.task_instance_id} · {task.key.as_of_date} · v{intent.version}
             </p>
             <p className="notice">{warnings[intent.action]}</p>
+            {adjustable && task.priority != null && (
+              <>
+                <label>
+                  临时优先级
+                  <input
+                    name="priority"
+                    type="number"
+                    min={minimum}
+                    max={maximum}
+                    placeholder={'留空沿用 ' + task.priority}
+                    value={override}
+                    onChange={(e) => setOverride(e.target.value)}
+                  />
+                </label>
+                {invalid ? (
+                  <p role="alert">
+                    请输入 {minimum}–{maximum} 之间的整数。
+                  </p>
+                ) : next === task.priority ? (
+                  <p>
+                    沿用 v{task.version} · 优先级 {task.priority} ·{' '}
+                    {intent.action === 'mark_as_ready' ? '保留当前执行与剩余重试次数' : '新建执行'}
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      优先级 {task.priority} → {next} · 新建 v{task.version + 1}，仅影响本业务日的该实例。
+                    </p>
+                    {intent.action === 'mark_as_ready' && (
+                      <p>旧执行记为 {task.state === 'Paused' ? 'Error' : 'Abolished'}，新执行可使用完整重试次数。</p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
             <label>
               操作原因
               <input name="reason" maxLength={500} autoFocus />
@@ -96,7 +149,16 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
               >
                 返回
               </button>
-              <button disabled={disabled || intent.version !== task.version || stopping} className="primary">
+              <button
+                disabled={
+                  disabled ||
+                  invalid ||
+                  intent.version !== task.version ||
+                  stopping ||
+                  !task.actions.includes(intent.action)
+                }
+                className="primary"
+              >
                 确认{actions[intent.action]}
               </button>
             </div>

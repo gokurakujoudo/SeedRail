@@ -86,6 +86,8 @@ tasks.prices.priority: limit
         ),
         ('task_group_id: "backup"', "task_group_id"),
         ('tasks.prices.argv: ["other"]', "tasks.prices.argv"),
+        ("settlement: calendars.ALL_DAYS\nsettlement: calendars.ALL_WEEKDAYS", "settlement"),
+        ("feed.timeout: 30\nfeed.timeout: 45", "feed.timeout"),
     ],
 )
 def test_reject_ambiguous_declarations(tmp_path, extra, reason):

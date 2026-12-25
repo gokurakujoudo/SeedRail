@@ -19,13 +19,13 @@ from ..config.config_service import ConfigService
 from ..config.preview_runner import run_preview
 from ..identity.access_store import DeskIdentity
 from ..identity.folder_access import EXECUTE, template_path
+from .historical_seeds import HistoricalSeeds
 from .seed_delivery import build_document
-from .seed_inputs import SeedSelection
-from .seed_registry import read_publication
-from .seed_views import SeedViews
+from .seed_inputs import ContinuationRequest, SeedSelection
+from .seed_registry import read_publication, verify_parent
 
 
-class SeedService(SeedViews):
+class SeedService(HistoricalSeeds):
     """Serialize confirmation and submission without holding SQLite across network calls."""
 
     def __init__(
@@ -46,6 +46,7 @@ class SeedService(SeedViews):
         """
         super().__init__(app, config, settings, client)
         self.port = settings.port
+        app.post("/v1/seeders/history")(self.run_history)
         app.post("/v1/seeders/run")(self.run_manual)
         app.post("/v1/seeders/advance")(self.advance_series)
 
@@ -62,6 +63,7 @@ class SeedService(SeedViews):
         body = check_source((await request.body()).decode())
         item = SeedSelection.model_validate(json.loads(body, object_pairs_hook=collect_fields))
         async with self.lock:
+            self.config.verify_user(request, user)
             return await self.submit_date(item, request, user)
 
     async def advance_series(self, request: Request) -> dict[str, Any]:
@@ -72,39 +74,36 @@ class SeedService(SeedViews):
         :raises ProtocolError: Invalid capability, changed parent or unexpected date.
         :raises ValueError: Invalid request encoding.
         """
-        body = await request.json()
+        body = ContinuationRequest.model_validate(
+            json.loads(await request.body(), object_pairs_hook=collect_fields)
+        )
         grant = request.headers.get("authorization", "").removeprefix("Bearer ")
         async with self.lock:
             row = self.db.execute("SELECT * FROM seed_runs WHERE grant=?", (grant,)).fetchone()
             if not row:
                 raise ProtocolError("unknown_continuation", 403)
             info = json.loads(row["info"])
-            if body != {"day": info["target"]}:
+            if body.day != info["target"]:
                 raise ProtocolError("unexpected_seed_date", 403)
             runtime = await self.delivery.read_runtime()
-            parent = next(
-                (i for i in runtime["items"] if i["submission"] == "desk." + row["id"]), None
-            )
-            if (
-                not parent
-                or not parent["current"]
-                or parent["busy"]
-                or not parent["active"]
-                or not parent["dispatched"]
-            ):
-                raise ProtocolError("seeder_changed")
+            verify_parent(runtime, info.get("runtime_source"), row["id"], body.execution)
             active = read_publication(self.db, info["template"])
             item = SeedSelection(
                 template=info["template"],
                 version=active["version"] if active else "",
                 day=date.fromisoformat(info["target"]),
-                request_id=str(parent["execution"]),
+                request_id=str(body.execution),
                 parameters=info["parameters"],
             )
-            return await self.submit_date(item, request, None, row["id"])
+            return await self.submit_date(item, request, None, row["id"], runtime["source"])
 
     async def submit_date(
-        self, item: SeedSelection, request: Request, user: DeskIdentity | None, parent: str = ""
+        self,
+        item: SeedSelection,
+        request: Request,
+        user: DeskIdentity | None,
+        parent: str = "",
+        source: str = "",
     ) -> dict[str, Any]:
         """Freeze effective inputs, protect same-day links and journal before delivery.
 
@@ -112,6 +111,7 @@ class SeedService(SeedViews):
         :param request: Original session for final revocation checks.
         :param user: Operator, absent for an authenticated Worker.
         :param parent: Originating submission for an automatic continuation.
+        :param source: Runtime that dispatched the automatic continuation.
         :returns: Confirmation, skip or delivery receipt.
         :raises ProtocolError: Policy or version changed, or invalid preview.
         :raises sqlite3.Error: Cannot persist the submission intent.
@@ -190,14 +190,8 @@ class SeedService(SeedViews):
         runtime = await self.delivery.read_runtime()
         if user:
             self.config.verify_user(request, user)
-        elif not any(
-            i["submission"] == "desk." + parent
-            and i["current"]
-            and i["active"] == int(item.request_id)
-            and not i["busy"]
-            for i in runtime["items"]
-        ):
-            raise ProtocolError("seeder_changed")
+        else:
+            verify_parent(runtime, source, parent, int(item.request_id))
         if version != read_publication(self.db, item.template) or path != template_path(
             self.db, item.template
         ):
@@ -247,6 +241,7 @@ class SeedService(SeedViews):
             scope=path,
             business_offsets=result["business_offsets"],
             parent_execution=None if user else int(item.request_id),
+            runtime_source=runtime["source"],
             created=datetime.now(UTC).isoformat(),
             include=include,
             target=date.fromisoformat(spec["argv"][-1]).isoformat(),

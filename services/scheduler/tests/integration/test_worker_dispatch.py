@@ -38,7 +38,9 @@ def test_capacity_and_deadline_equal_in_same_frame():
     """
     scheduler = StepScheduler()
     due = OPEN_TIME + MINUTE
-    report = TaskSpec(SNAPSHOT, TaskDependency(EXCHANGE), not_before=due, deadline=due, priority=10)
+    report = TaskSpec(
+        SNAPSHOT, TaskDependency(EXCHANGE), not_before=due, deadline=due, priority=9000
+    )
     send_events(
         scheduler,
         OPEN_TIME,
@@ -92,7 +94,7 @@ def test_worker_match_capacity_disconnect_and_reconnect():
         WorkerSnapshot("b", 1),
         tagged,
         TaskSpec(EXCHANGE, tags={"report"}),
-        TaskSpec(VENDOR, priority=1, tags={"cn"}),
+        TaskSpec(VENDOR, priority=4000, tags={"cn"}),
         TaskSpec(SNAPSHOT, tags={"us"}),
     )
     assert list_dispatches(frame) == [VENDOR]

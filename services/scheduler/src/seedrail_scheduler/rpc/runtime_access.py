@@ -90,7 +90,7 @@ class RuntimeAccess:
                 "best_result",
             ):
                 row[field] = None
-            row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=0, limited=True)
+            row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=None, limited=True)
         else:
             if any(not self.permits_key(k) for k in self.engine.graph.upstream[key]) or any(
                 not self.permits_key(e.key, e.task_instance_version)
@@ -130,7 +130,24 @@ class RuntimeAccess:
         ]
         row["restricted"] = len(inputs) != len(row["inputs"])
         spec, source = task.spec, task.source
-        if not self.is_temporary_task(spec.key) and source:
+        temporary = self.is_temporary_task(spec.key)
+        first = self.engine.executions[task.attempts[0]]
+        row["version_created_at"] = first.queued_at
+        row["version_origin"] = (
+            "priority"
+            if task.registered_priority is not None
+            else "temporary"
+            if temporary
+            else "history"
+            if task.historical
+            else "seed"
+        )
+        priorities = dict(
+            priority=spec.priority, registered_priority=task.get_registered_spec().priority
+        )
+        if temporary or not source:
+            row["priority_summary"] = priorities
+        else:
             hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
             row["restricted"] = row["restricted"] or hidden
             row["definition"] = dict(
@@ -145,7 +162,7 @@ class RuntimeAccess:
                 not_before=spec.not_before,
                 deadline=spec.deadline,
                 timeout=spec.timeout,
-                priority=spec.priority,
+                **priorities,
                 tags=sorted(spec.tags),
                 retries=spec.retries,
                 retry_delay=spec.retry_delay,

@@ -72,7 +72,7 @@ it('keeps the instance date as the range center when inspecting another task and
 
 it('shows the source Seeder and local earliest creation time without inventing a state or execution', async () => {
   const net = openGrid('anchor', [actual], [tomorrow, { ...tomorrow, key: actual.key }])
-  const box = await screen.findByRole('img', { name: 'valuation.A 2026-02-10 待 Seed' })
+  const box = await screen.findByRole('button', { name: 'valuation.A 2026-02-10 待 Seed' })
   expect(document.querySelectorAll('.matrixCell')).toHaveLength(1)
   expect(document.querySelectorAll('.matrixForecast')).toHaveLength(1)
   expect(screen.getByText(/1\/1 实例/)).toBeTruthy()
@@ -83,18 +83,21 @@ it('shows the source Seeder and local earliest creation time without inventing a
   expect(tip.textContent).toContain(showTime(logTime))
   fireEvent.click(box)
   fireEvent.doubleClick(box)
+  await waitFor(() => expect(box.getAttribute('aria-pressed')).toBe('true'))
+  expect(screen.queryByRole('button', { name: 'DAG' })).toBeNull()
   expect(new URLSearchParams(location.hash.slice(1)).has('id')).toBe(false)
   expect(net.handle.mock.calls.some(([url]) => url.includes('/instances/detail'))).toBe(false)
   net.data.grid = { ...observed, items: [actual, { ...actual, key: tomorrow.key }], forecasts: [tomorrow] }
   fireEvent.click(screen.getByRole('button', { name: '刷新视图' }))
-  await screen.findByRole('button', { name: 'valuation.A 2026-02-10 Success' })
+  const created = await screen.findByRole('button', { name: 'valuation.A 2026-02-10 Success' })
+  expect(created.getAttribute('aria-pressed')).toBe('true')
   expect(screen.queryByRole('tooltip')).toBeNull()
   expect(document.querySelectorAll('.matrixForecast')).toHaveLength(0)
 })
 
 it('renders forecast-only dates without offering an instance action or promising a creation time', async () => {
   openGrid('group', [], [{ ...tomorrow, expected_at: null }])
-  const box = await screen.findByRole('img', { name: 'valuation.A 2026-02-10 待 Seed' })
+  const box = await screen.findByRole('button', { name: 'valuation.A 2026-02-10 待 Seed' })
   expect(screen.queryByText('该范围内没有可见实例')).toBeNull()
   expect(screen.queryByRole('button', { name: 'DAG' })).toBeNull()
   fireEvent.mouseEnter(box)
@@ -118,16 +121,86 @@ it('distinguishes the predicted immediate Seeder from a failed or cancelled pred
   net.data.grid = { ...observed, items: [actual], forecasts: [forecast, cancelled], forecasts_truncated: true }
   fireEvent.click(screen.getByRole('button', { name: '刷新视图' }))
   await screen.findByText('仅显示部分预计任务')
-  const blocked = screen.getByRole('img', { name: 'valuation.A 2026-02-11 未 Seed' })
+  const blocked = screen.getByRole('button', { name: 'valuation.A 2026-02-11 未 Seed' })
   expect(blocked.dataset.blocked).toBe('Failure')
   fireEvent.mouseEnter(blocked)
   const tip = screen.getByRole('tooltip').textContent
   for (const value of ['按激活模板推算', '2026-02-10', '2026-02-09', '接续中断', 'Failure'])
     expect(tip).toContain(value)
   fireEvent.mouseLeave(blocked)
-  const stop = screen.getByRole('img', { name: 'valuation.A 2026-02-10 未 Seed' })
+  const stop = screen.getByRole('button', { name: 'valuation.A 2026-02-10 未 Seed' })
   expect(stop.dataset.blocked).toBe('Cancelled')
   fireEvent.mouseEnter(stop)
   expect(screen.getByRole('tooltip').textContent).toContain('已取消')
   expect(screen.getByRole('tooltip').textContent?.match(/seeder\.prices\.A/g)).toHaveLength(1)
+})
+
+it('distinguishes creation from dependencies, even if the same handoff is also a candidate input', async () => {
+  const seeder = { ...actual, key: tomorrow.seeder }
+  const consumer = {
+    ...tomorrow,
+    parents: [actual.key, seeder.key],
+    official: 5,
+    key: { ...tomorrow.key, task_instance_id: 'fx.close' },
+  }
+  const report = { ...tomorrow, parents: [consumer.key] }
+  openGrid('group', [actual, seeder], [consumer, report])
+  const box = await screen.findByRole('button', { name: 'fx.close 2026-02-10 待 Seed' })
+  fireEvent.click(box)
+  await waitFor(() => expect(box.getAttribute('aria-pressed')).toBe('true'))
+  expect(document.querySelectorAll('path[data-direction=upstream][stroke-dasharray]')).toHaveLength(2)
+  expect(document.querySelectorAll('path[data-direction=downstream][stroke-dasharray]')).toHaveLength(1)
+  const line = document.querySelector('path[data-direction=creation]')!
+  expect(line.getAttribute('stroke-width')).toBe('3')
+  expect(line.hasAttribute('stroke-dasharray')).toBe(true)
+  fireEvent.focus(box)
+  expect(screen.getByRole('tooltip').textContent).toContain('main v5')
+  expect(document.querySelector('.matrixAxis [data-selected=true]')!.textContent).toContain('fx.close')
+  fireEvent.click(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  await waitFor(() => expect(document.querySelectorAll('path[data-direction=creation]')).toHaveLength(2))
+})
+
+it('keeps only verified Seeder creations solid and shows the original generating attempt', async () => {
+  const seeder = { ...actual, key: tomorrow.seeder }
+  const prices = { ...actual, key: tomorrow.key, created_by: { key: seeder.key, version: 0, execution_number: 2 } }
+  openGrid('group', [prices, seeder], [])
+  const box = await screen.findByRole('button', { name: 'valuation.A 2026-02-10 Success' })
+  fireEvent.click(box)
+  await waitFor(() => expect(box.getAttribute('aria-pressed')).toBe('true'))
+  const line = document.querySelector('path[data-direction=creation]')!
+  expect(line.hasAttribute('stroke-dasharray')).toBe(false)
+  expect(document.querySelector('path[data-direction=upstream]')).toBeNull()
+  fireEvent.focus(box)
+  expect(screen.getByRole('tooltip').textContent).toContain('seeder.prices.A')
+  expect(screen.getByRole('tooltip').textContent).toContain('v0 #2')
+  fireEvent.focus(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  expect(screen.getByRole('tooltip').textContent).toContain('Seeder · 实际创建')
+})
+
+it('keeps projected expansion read-only and marks dependencies beyond the permitted view', async () => {
+  const quote = {
+    ...tomorrow,
+    key: { ...tomorrow.key, task_instance_id: 'fx.prices' },
+    group: 'fx',
+    restricted: true,
+    blocked: 'Paused',
+    expandable: ['upstream'],
+  }
+  const net = openGrid('anchor', [actual, { ...actual, key: tomorrow.seeder }], [quote])
+  const box = await screen.findByRole('button', { name: 'fx.prices 2026-02-10 未 Seed' })
+  fireEvent.click(box)
+  const plus = await screen.findByRole('button', { name: '展开直接上游' })
+  expect(screen.getByLabelText('预计任务').textContent).toContain('接续中断 · Paused')
+  fireEvent.focus(box)
+  expect(screen.getByRole('tooltip').textContent).toContain('部分依赖受限')
+  fireEvent.focus(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  expect(screen.getByRole('tooltip').textContent).toContain('Seeder · 预计创建')
+  fireEvent.click(plus)
+  await waitFor(() => expect(location.hash).toContain('expand='))
+  expect(JSON.parse(new URLSearchParams(location.hash.slice(1)).get('expand')!)).toEqual([
+    { key: quote.key, direction: 'upstream' },
+  ])
+  expect(net.handle.mock.calls.some(([url]) => url.includes('/instances/detail'))).toBe(false)
+  fireEvent.change(screen.getByRole('combobox', { name: '显示任务组' }), { target: { value: 'prices.A' } })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'fx.prices 2026-02-10 未 Seed' })).toBeNull())
 })

@@ -13,6 +13,7 @@ from seedrail_contracts.task_definitions import (
 )
 from seedrail_scheduler.dependencies.instance_graph import InstanceGraph
 from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
     SchedulerEvent,
     TaskExecution,
     TaskInstance,
@@ -143,15 +144,8 @@ class ExecutionLifecycle:
             and spec.deadline >= self.current_frame.at
             and spec.deadline.replace(tzinfo=None) < datetime.max
         ):
-            self.queue_event(
-                spec.deadline + timedelta.resolution,
-                TaskWakeup(
-                    spec.key,
-                    "deadline",
-                    execution_id=task.active_id,
-                    task_instance_version=task.task_instance_version,
-                ),
-            )
+            wake = TaskWakeup(spec.key, "deadline", task.active_id, task.task_instance_version)
+            self.queue_event(spec.deadline + timedelta.resolution, wake)
 
     def change_state(
         self,
@@ -190,7 +184,11 @@ class ExecutionLifecycle:
             self._ready.add(key)
         else:
             self._ready.discard(key)
-        if before in TERMINAL_STATES or task.state in TERMINAL_STATES:
+        if (
+            before in TERMINAL_STATES
+            or task.state in TERMINAL_STATES
+            or (before == TaskState.INITIALIZED and task.registered_priority is not None)
+        ):
             self._dirty.update(self.graph.downstream.get(key, ()))
 
     def queue_execution(self, task: TaskInstance) -> TaskExecution:
@@ -260,7 +258,9 @@ class ExecutionLifecycle:
         eid = task.active_id
         assert eid is not None
         execution = self.executions[eid]
-        outcome, reason = resolve_completion(task, outcome, exit_code, superseded, reason)
+        outcome, reason = resolve_completion(
+            task, outcome, exit_code, superseded and task.spec.key in self.switching, reason
+        )
         completed = self.executions[eid] = replace(
             execution,
             finished_at=completed_at or self.current_frame.at,
@@ -278,7 +278,9 @@ class ExecutionLifecycle:
         task.active_id = None
         spec = task.spec
         if (
-            spec.key not in self.switching
+            not superseded
+            and execution.manual_action != ControlAction.FORCE_RERUN
+            and spec.key not in self.switching
             and outcome in (TaskState.FAILURE, TaskState.ERROR)
             and task.retries_used < spec.retries
         ):

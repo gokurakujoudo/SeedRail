@@ -13,18 +13,10 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { BrandMark, StatusBadge } from './desk_labels'
+import { BrandMark } from './desk_labels'
+import { WorkerList } from './worker_activity'
 import { RequestList, AuditTrail } from './request_records'
-import {
-  canAccess,
-  changeView,
-  readRoute,
-  SessionContext,
-  showTime,
-  useSnapshot,
-  ViewPage,
-  WorkerRecord,
-} from './desk_client'
+import { canAccess, changeView, readRoute, SessionContext } from './desk_client'
 import { SeedWorkspace } from './seeders/seed_workspace'
 import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
@@ -160,41 +152,5 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         )}
       </main>
     </>
-  )
-}
-
-function WorkerList() {
-  const { data, error } = useSnapshot<ViewPage<WorkerRecord>>('workers')
-  return (
-    <section className="card">
-      <div className="cardTitle">
-        <h2>执行节点</h2>
-        <small>最近观测　{showTime(data?.observed_at || '')}</small>
-      </div>
-      {error && <p role="alert">{error.message}</p>}
-      {data && !data.items.length && <p className="empty">尚未配置 Worker</p>}
-      {data?.items.map((w) => (
-        <article className="worker" key={w.name}>
-          <div>
-            <h3>
-              {w.name} <StatusBadge state={w.reason} />
-            </h3>
-            <p>
-              {w.connected ? '已连接' : '已断开'}　{w.tags.join(' · ') || '无标签'}
-            </p>
-            <p>心跳　{showTime(w.heartbeat)}</p>
-            {w.blocked_reason && <p role="alert">{w.blocked_reason}</p>}
-          </div>
-          <div className="numbers">
-            {['总容量', '实际占用', '已预约', '可新派'].map((t, i) => (
-              <div key={t}>
-                {t}
-                <strong>{[w.capacity, w.occupied, w.reserved, w.available][i] ?? '—'}</strong>
-              </div>
-            ))}
-          </div>
-        </article>
-      ))}
-    </section>
   )
 }

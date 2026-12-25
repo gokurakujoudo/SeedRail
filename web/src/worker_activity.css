@@ -1,0 +1,46 @@
+.nodeActivity {
+  min-width: 0;
+  overflow: auto;
+}
+.nodeActivity .cardTitle {
+  justify-content: flex-start;
+  gap: var(--space-3);
+}
+.nodeActivity .cardTitle small {
+  margin-left: auto;
+}
+.nodeActivity .worker h3,
+.nodeActivity .worker .textButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nodeActivity > h3,
+.nodeActivity > .line {
+  margin: var(--space-3) 0;
+}
+.nodeActivity > .line h3 {
+  margin-right: auto;
+}
+.workerRows {
+  width: 100%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.workerRows :is(td, th) {
+  height: 32px;
+  text-align: left;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.workerRows tr:hover {
+  background: #eff8f3;
+}
+.workerRows th {
+  color: var(--sub);
+  background: #f4f8f6;
+}
+.nodeActivity > [role='status'] {
+  background: #fff4d7;
+  padding: var(--space-3);
+}

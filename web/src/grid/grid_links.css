@@ -6,40 +6,28 @@
   --state-color: #96a6b3;
 }
 .matrix [data-state='Success'] {
-  --state-color: #219368;
+  --state-color: #199367;
 }
 .matrix [data-state='Running'] {
-  --state-color: #196cce;
+  --state-color: #1c63be;
 }
-.matrix [data-state='Ready'] {
-  --state-color: #52b6d5;
-}
-.matrix [data-state='WaitTime'] {
-  --state-color: #f1ba3d;
-}
-.matrix [data-state='WaitDependency'] {
-  --state-color: #dc861e;
+.matrix :is([data-state='Ready'], [data-state='WaitTime'], [data-state='WaitDependency']) {
+  --state-color: #5dbce3;
 }
 .matrix [data-state='Paused'] {
-  --state-color: #9161c5;
+  --state-color: #f1ca3e;
 }
 .matrix [data-state='Failure'] {
-  --state-color: #dc4346;
+  --state-color: #de4545;
 }
 .matrix [data-state='Error'] {
-  --state-color: #a91d54;
+  --state-color: #951c32;
 }
 .matrix [data-state='Overdue'] {
-  --state-color: #c05622;
+  --state-color: #e48222;
 }
-.matrix [data-state='Skipped'] {
-  --state-color: #6c949f;
-}
-.matrix [data-state='Cancelled'] {
-  --state-color: #59687b;
-}
-.matrix [data-state='Abolished'] {
-  --state-color: #584351;
+.matrix :is([data-state='Initialized'], [data-state='Cancelled'], [data-state='Skipped'], [data-state='Abolished']) {
+  --state-color: #cdd5d9;
 }
 .stateSwatch {
   display: inline-block;
@@ -85,7 +73,7 @@
 .linkSample {
   width: 21px;
   height: 0;
-  border-top: 2px solid currentColor;
+  border-top: 3px solid currentColor;
   flex: none;
 }
 .linkSample.unused {

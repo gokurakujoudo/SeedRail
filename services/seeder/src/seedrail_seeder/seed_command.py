@@ -206,7 +206,9 @@ async def advance_series(context: CliContext) -> CliResult:
     headers = {"Authorization": "Bearer " + os.environ["SEEDRAIL_CONTINUATION"]}
     async with httpx.AsyncClient(timeout=90, trust_env=False) as client:
         reply = await client.post(
-            f"http://127.0.0.1:{port}/v1/seeders/advance", headers=headers, json={"day": day}
+            f"http://127.0.0.1:{port}/v1/seeders/advance",
+            headers=headers,
+            json={"day": day, "execution": int(os.environ["SEEDRAIL_PARENT_EXECUTION"])},
         )
         reply.raise_for_status()
         status = reply.json()["status"]
@@ -231,7 +233,7 @@ def run_command(argv: list[str] | None = None) -> int:
     group = scan_commands(
         sys.modules[__name__], "seedrail_seeder", "Create Seed files for explicit Scheduler import."
     )
-    entrance = CliEntrance(group, version="0.0.10")
+    entrance = CliEntrance(group, version="0.0.11")
     # lclang expects a Python script label even for a Windows console launcher.
     return asyncio.run(
         entrance.run(

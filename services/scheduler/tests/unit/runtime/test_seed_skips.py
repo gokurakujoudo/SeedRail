@@ -68,8 +68,13 @@ def test_skip_weekly_prices():
         ExecutionStarted(rerun.execution_id),
         ExecutionFinished(rerun.execution_id, 1),
     )
-    (retry,) = scheduler.step_frame().dispatches
-    assert retry.attempt == 3
+    assert (
+        scheduler.get_next_time() is None and scheduler.tasks[EXCHANGE].state == TaskState.SKIPPED
+    )
+    (retry,) = send_events(
+        scheduler, OPEN_TIME + MINUTE, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN)
+    ).dispatches
+    assert retry.attempt == 3 and retry.manual_action == ControlAction.FORCE_RERUN
     (follow,) = send_events(
         scheduler,
         OPEN_TIME + MINUTE,

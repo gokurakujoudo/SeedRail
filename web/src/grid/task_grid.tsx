@@ -15,10 +15,10 @@ import {
 import { TaskDetail } from '../task_detail'
 import { DateRange } from '../date_range'
 import { getQuery, getId, GridCell, showStart } from './grid_order'
-import { buildAxes, type GridForecast } from './grid_forecast'
+import { buildAxes, selectGrid, type GridForecast } from './grid_forecast'
 import './grid_styles.css'
 
-import { GridLegend, collectLinks } from './grid_links'
+import { GridLegend } from './grid_links'
 import { GridSquares } from './grid_squares'
 import { GridInspector } from './grid_inspector'
 import { width, height, left, top, square } from './grid_geometry'
@@ -50,27 +50,21 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
   const family = dynamic ? r.family : ''
   const anchor = dynamic ? r.target : ''
   const focus = getId({ task_instance_id: r.focus, as_of_date: r.dayKey })
-  const { visible, shown, links, selected } = useMemo(() => {
-    const shown = new Map(
-      [...coords].filter(
-        ([, { t }]) =>
-          t.key.task_instance_id === anchor || ((!r.status || t.state === r.status) && (!family || family === t.group)),
-      ),
-    )
-    const visible = [...shown.values()].map(({ t }) => t)
-    const selected = shown.get(focus)?.t
-    const links = selected
-      ? collectLinks(visible, focus).filter((l) => !coords.has(getId(l.peer)) || shown.has(getId(l.peer)))
-      : []
-    return { visible, shown, links, selected }
-  }, [coords, family, r.status, focus, anchor])
+  const { visible, shown, all, plans, links, selected } = useMemo(
+    () => selectGrid(coords, planned, family, r.status, focus, anchor),
+    [coords, planned, family, r.status, focus, anchor],
+  )
   const fullWidth = left + days.length * width + 2 * edge,
     fullHeight = top + rows.length * height
   const back = { ...r, id: '', date: '', run: '', sort: ref }
   function showCell(key: TaskKey, inspect = false) {
-    const next = { ...back, focus: key.task_instance_id, dayKey: key.as_of_date }
-    if (inspect || r.id) openTask(key, data!.source, next)
-    else changeView(next)
+    const next: RouteState = { ...back, focus: key.task_instance_id, dayKey: key.as_of_date }
+    if (plans.has(getId(key))) {
+      delete next.id
+      delete next.date
+      delete next.run
+    } else if (inspect || r.id) return openTask(key, data!.source, next)
+    changeView(next)
   }
   function expandCell(direction: 'upstream' | 'downstream') {
     const expansions = r.expand ? JSON.parse(r.expand) : []
@@ -78,7 +72,7 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
   }
   useEffect(() => {
     const panel = pane.current
-    const el = panel?.querySelector<HTMLElement>('.matrixCell[aria-pressed=true]')
+    const el = panel?.querySelector<HTMLElement>(':is(.matrixCell,.matrixForecast)[aria-pressed=true]')
     if (el && panel) {
       const x = el.offsetLeft - (width - square) / 2
       const y = el.offsetTop - (height - square) / 2
@@ -203,8 +197,8 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
             >
               {selected && (
                 <>
-                  <div className="matrixRowBand" aria-hidden="true" style={{ top: shown.get(focus)!.y }} />
-                  <div className="matrixDayBand" aria-hidden="true" style={{ left: shown.get(focus)!.x }} />
+                  <div className="matrixRowBand" aria-hidden="true" style={{ top: all.get(focus)!.y }} />
+                  <div className="matrixDayBand" aria-hidden="true" style={{ left: all.get(focus)!.x }} />
                 </>
               )}
               <header>
@@ -250,9 +244,8 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
               </div>
               <GridSquares
                 positions={coords}
-                forecasts={planned}
-                status={r.status}
-                family={family}
+                forecasts={plans}
+                all={all}
                 anchor={anchor}
                 shown={shown}
                 focus={focus}

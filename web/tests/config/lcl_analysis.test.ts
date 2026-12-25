@@ -19,6 +19,26 @@ parameters.count.default: 0
 seeder.business_calendar: desk_calendar
 seeder.not_before: at_time(as_of_date,"17:00+00:00")`
 
+it('flags a repeated helper even when the group is disabled and keeps the first line reference', () => {
+  const source =
+    'task_group_template_id: "nav"\nenabled: False\n日历: calendars.ALL_DAYS\n  日历!: calendars.ALL_WEEKDAYS'
+  const duplicate = analyzeTemplate(source).issues
+  expect(duplicate).toHaveLength(1)
+  expect(duplicate[0]).toMatchObject({ startLineNumber: 4, startColumn: 3, endColumn: 5, first: { line: 3, start: 0 } })
+  expect(duplicate[0].message).toContain('line 3')
+  expect(readErrors(pricing.replace('"pricing"', 'f"{fund}"'))).toContain('fixed')
+  expect(readErrors(pricing + '\ntasks.new.task_instance_id_template: "new"\ntasks.new.argv: ["publish"]')).toBe('')
+})
+
+it('bounds stable numeric priorities on business tasks and automatic handoffs', () => {
+  for (const owner of ['tasks.close', 'seeder']) {
+    const errors = (value: string) => readErrors(pricing + '\n' + owner + '.priority: ' + value)
+    for (const valid of ['0', '9999', '3_000', 'count + 1', '10000 if count else 1']) expect(errors(valid)).toBe('')
+    for (const invalid of ['-1', '10_000', '0x2710', '(-1)']) expect(errors(invalid)).toContain('9999')
+    for (const invalid of ['True', '3.5', '"900"']) expect(errors(invalid)).toContain('expects int')
+  }
+})
+
 it('restricts market dates to task fields and checks the weekly skip predicate', () => {
   expect(readErrors(pricing + '\nnext_date: business_calendar.next_bd(as_of_date)')).toContain('task field')
   expect(readErrors(pricing + '\nlabel: f"{as_of_date}"')).toContain('task field')
@@ -135,7 +155,7 @@ tasks.close.cwd: "C:\\\\desk#2"
 tasks.close.env: {"FUND":fund}
 tasks.close.depends: {"rule":"ALL", "children":[{"task_instance_id":"pricing", "as_of_date":prior}]}
 tasks.close.initial_state: "Paused"
-tasks.close.priority: -1
+tasks.close.priority: 0
 parameters.重试.type: 'float'
 parameters.重试.default: .75
 wire: b"abc"
@@ -189,7 +209,6 @@ it.each([
   ['calendars: {}', 'calendars.ALL_WEEKDAYS'],
   ['business_calendar: calendars.MONDAYS', 'reserved'],
   ['task_instance_id_template: "dup"', 'tasks.<name>'],
-  ['task_group_template_id: f"{fund}"', 'fixed'],
   ['__LCL_VERSION__: 2', 'first declaration'],
   ['tasks.new.argv: ["run", missing]', 'Unknown name'],
   ['seeder.other.argv: []', 'seeder.<field>'],

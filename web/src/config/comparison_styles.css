@@ -57,6 +57,10 @@
 .sourceLine [data-token='attribute.name'] {
   color: #70489f;
 }
+.sourceLine [data-token='task.name'] {
+  color: #70489f;
+  font-weight: 700;
+}
 .sourceLine [data-token='comment'] {
   color: #658075;
 }

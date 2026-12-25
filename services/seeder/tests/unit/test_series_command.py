@@ -16,6 +16,7 @@ def test_advance_prices(monkeypatch, capsys):
     assert run_command([*args, "--dryrun"]) == 0
     monkeypatch.setenv("SEEDRAIL_MANAGEMENT_PORT", "8719")
     monkeypatch.setenv("SEEDRAIL_CONTINUATION", "grant-for-the-monday-portfolio")
+    monkeypatch.setenv("SEEDRAIL_PARENT_EXECUTION", "701")
     replies = iter(["registered", "disabled", "rejected"])
 
     async def post_day(self, url, *, headers, json):
@@ -29,7 +30,7 @@ def test_advance_prices(monkeypatch, capsys):
         """
         assert url == "http://127.0.0.1:8719/v1/seeders/advance"
         assert headers["Authorization"] == "Bearer grant-for-the-monday-portfolio"
-        assert json == {"day": "2026-12-21"}
+        assert json == {"day": "2026-12-21", "execution": 701}
         return httpx.Response(
             200, request=httpx.Request("POST", url), json={"status": next(replies)}
         )

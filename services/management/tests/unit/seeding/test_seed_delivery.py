@@ -8,7 +8,12 @@ from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from scenarios.template_scenario import PRICING
 from seedrail_contracts.task_definitions import InstanceKey
-from seedrail_scheduler.domain.execution_records import ExecutionFinished, ExecutionStarted
+from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+)
 
 
 def test_restore_friday_receipt(tmp_path, monkeypatch):
@@ -82,6 +87,25 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
                 assert (await desk.get("seeders/preview", params=params)).status_code == 409
             original = delivery.read_runtime
             observed = await original()
+            callback = dict(day="2026-02-09", execution=friday.active_id)
+            path = "seeders/advance"
+            raw = '{"day":"2026-02-09","execution":1,"execution":2}'
+            assert (await desk.post(path, content=raw, headers=headers)).status_code == 422
+            invalid = [dict(day=callback["day"]), None, [], dict(callback, extra="wrong")]
+            invalid += [
+                dict(callback, execution=value)
+                for value in (None, 0, -1, True, float(friday.active_id), str(friday.active_id))
+            ]
+            for item in invalid:
+                response = await desk.post(path, json=item, headers=headers)
+                assert response.status_code in {403, 422}, (item, response.text)
+            other = dict(callback, execution=friday.active_id + 1)
+            assert (await desk.post(path, json=other, headers=headers)).status_code == 409
+            assert len(engine.tasks) == 2
+            with mock_call.object(
+                delivery, "read_runtime", return_value=dict(observed, source="other")
+            ):
+                assert (await desk.post(path, json=callback, headers=headers)).status_code == 409
             replies = iter([observed, dict(observed, items=[])])
 
             async def read_changed_runtime():
@@ -94,9 +118,11 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
 
             with monkeypatch.context() as patch:
                 patch.setattr(delivery, "read_runtime", read_changed_runtime)
-                assert (
-                    await desk.post("seeders/advance", json=dict(day="2026-02-09"), headers=headers)
-                ).status_code == 409
+                assert (await desk.post(path, json=callback, headers=headers)).status_code == 409
+            with mock_call.object(
+                delivery, "read_runtime", side_effect=[observed, dict(observed, source="replaced")]
+            ):
+                assert (await desk.post(path, json=callback, headers=headers)).status_code == 409
             db = desk.service.store.db
             wire.after = lambda: db.execute("DELETE FROM seed_publications")
             changed = dict(body, request_id="changed")
@@ -104,7 +130,7 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
                 await desk.post("seeders/run", json=changed, headers=desk.admin)
             ).status_code == 409
             db.rollback()
-            outcome = await send_action(desk, "seeders/advance", dict(day="2026-02-09"), headers)
+            outcome = await send_action(desk, path, callback, headers)
             assert outcome["status"] == "registered" and outcome["series"] == snapshot["series"]
             assert len(engine.tasks) == 4
             import httpx
@@ -133,5 +159,30 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
                 == "rejected"
             )
             assert await delivery.send_batch("duplicate", SeedDocument(friday.source)) == "rejected"
+
+            monday = engine.tasks[InstanceKey("seeder.pricing.HK", date(2026, 2, 9))]
+            engine.commit_inputs(
+                datetime.now(UTC), ExecutionFinished(monday.active_id, error="Outage.")
+            )
+            key = friday.spec.key
+            engine.commit_inputs(datetime.now(UTC), TaskControl(key, ControlAction.FORCE_RERUN))
+            assert engine.tasks[key].task_instance_version == 0
+            assert (await desk.post(path, json=callback, headers=headers)).status_code == 409
+            second = engine.tasks[key].active_id
+            engine.commit_inputs(
+                datetime.now(UTC), ExecutionFinished(second, error="Worker stopped.")
+            )
+            assert engine.tasks[key].active_id is None
+            engine.commit_inputs(
+                datetime.now(UTC), TaskControl(key, ControlAction.FORCE_RERUN, priority=8000)
+            )
+            latest = engine.tasks[key]
+            assert latest.task_instance_version == 1 and latest.source == friday.source
+            assert (await desk.post(path, json=callback, headers=headers)).status_code == 409
+            assert len(engine.tasks) == 4
+            result = await send_action(
+                desk, path, dict(callback, execution=latest.active_id), headers
+            )
+            assert result["status"] == "registered" and result["reason"] == "existing_seeder"
 
     asyncio.run(run_scenario(tmp_path, replay_quotes))

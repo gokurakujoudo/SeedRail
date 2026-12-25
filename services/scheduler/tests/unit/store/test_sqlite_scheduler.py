@@ -110,7 +110,7 @@ def test_preserve_priority_order(tmp_path):
     db = tmp_path / "priority.db"
     with SQLiteScheduler(db) as desk:
         first = send_events(
-            desk, OPEN_TIME, LOCAL_WORKER, TaskSpec(EXCHANGE), TaskSpec(SNAPSHOT, priority=50)
+            desk, OPEN_TIME, LOCAL_WORKER, TaskSpec(EXCHANGE), TaskSpec(SNAPSHOT, priority=5000)
         )
         assert first.dispatches[0].key == SNAPSHOT
     with SQLiteScheduler(db) as desk:

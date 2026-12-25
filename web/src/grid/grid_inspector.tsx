@@ -3,6 +3,8 @@ import { GitFork } from 'lucide-react'
 import { useSnapshot, ViewPage } from '../desk_client'
 import { getQuery, getId, GridCell } from './grid_order'
 import { TaskDag } from './task_dag'
+import { showTime } from '../desk_client'
+import type { GridForecast } from './grid_forecast'
 
 type InspectorProps = {
   selected: Pick<GridCell, 'key'>
@@ -34,13 +36,29 @@ export function GridInspector({
   expand,
   onInspect,
 }: {
-  selected?: GridCell
+  selected?: GridCell | GridForecast
   source: string
   expand: string
   onInspect: () => void
 }) {
   const [open, setOpen] = useState(false)
   if (!selected) return <footer>选择一个任务实例</footer>
+  if ('seeder' in selected)
+    return (
+      <footer aria-label="预计任务">
+        <i className="forecastSample" />
+        <b>未登记</b>
+        <span>
+          {selected.key.as_of_date} · {selected.key.task_instance_id}
+        </span>
+        <span>
+          预计由 {selected.seeder.task_instance_id}（{selected.seeder.as_of_date}）创建
+        </span>
+        <span>
+          {selected.blocked ? '接续中断 · ' + selected.blocked : '最早 ' + showTime(selected.expected_at || '')}
+        </span>
+      </footer>
+    )
   return (
     <footer aria-label="当前实例">
       <i className="stateSwatch" data-state={selected.state} />

@@ -24,17 +24,17 @@
 <rect x="92" y="136" width="368" height="48" rx="20" class="box"/><text x="276" y="166" class="tag" text-anchor="middle">取最近有效时刻 t，合并同刻输入</text>
 <text x="604" y="155" class="tag" text-anchor="start">过滤失效计时器，固定本帧事件集合</text><text x="604" y="182" class="small" text-anchor="start">没有有效事件时不创建帧。取出后才到达的同刻事件进入下一帧。</text>
 <g><rect x="92" y="216" width="368" height="80" rx="8" class="box "/><text x="276" y="252" class="name" text-anchor="middle">01　校验导入批次</text><text x="276" y="277" class="small" text-anchor="middle">比较定义 → 校验候选图 → 登记或请求停止</text></g>
-<text x="604" y="251" class="tag" text-anchor="start">相同定义保持原状。批内冲突或环路使整批导入失败。</text><text x="604" y="278" class="small" text-anchor="start">无需等待时整批激活。否则冻结新定义，已派发的旧执行保留槽位，等待确认。</text>
+<text x="604" y="251" class="tag" text-anchor="start">比较原登记定义，显式补跑可换版。冲突或环路拒绝整批。</text><text x="604" y="278" class="small" text-anchor="start">无需等待时整批激活。否则冻结新定义，已派发的旧执行保留槽位，等待确认。</text>
 <g><rect x="92" y="344" width="368" height="80" rx="8" class="box "/><text x="276" y="380" class="name" text-anchor="middle">02　处理回报和换版停止确认</text><text x="276" y="405" class="small" text-anchor="middle">容量 → 接收 → 启动 → 完成 → 超期 → 停止确认</text></g>
 <text x="604" y="379" class="tag" text-anchor="start">按执行 ID 处理回报。自然完成优先于同帧停止确认和超时。</text><text x="604" y="406" class="small" text-anchor="start">旧执行全部结束后整批换图，按初态创建首次执行。再处理排队的导入请求。</text>
 <g><rect x="92" y="472" width="368" height="80" rx="8" class="box focus"/><text x="276" y="508" class="name accent" text-anchor="middle">03　处理人工操作和计时器</text><text x="276" y="533" class="small" text-anchor="middle">先按提交顺序操作实例，再检查有效计时器</text></g>
-<text x="604" y="507" class="tag" text-anchor="start">以此刻的实例为准。操作后重新核对计时器所属的执行。</text><text x="604" y="534" class="small" text-anchor="start">Pause 使原计时器失效。Resume 恢复原时间，先进入 WaitTime，本帧继续判断。</text>
+<text x="604" y="507" class="tag" text-anchor="start">人工调优则换版，强制重跑不重试。核对原执行计时器。</text><text x="604" y="534" class="small" text-anchor="start">Pause 使原计时器失效。Resume 恢复原时间，先进入 WaitTime，本帧继续判断。</text>
 <g><rect x="92" y="600" width="368" height="80" rx="8" class="box "/><text x="276" y="636" class="name" text-anchor="middle">04　按拓扑顺序重新求值</text><text x="276" y="661" class="small" text-anchor="middle">只处理新增、变化和受影响的实例</text></g>
 <text x="604" y="635" class="tag" text-anchor="start">依次检查截止时间、最早开始或重试时间、依赖条件。</text><text x="604" y="662" class="small" text-anchor="start">跳过 Paused、终态、已派发和人工放行的执行。Abolish 会触发未派发下游重新判断。</text>
 <path d="M276 712L444 768L276 824L108 768Z" class="box"/><text x="276" y="774" class="tag" text-anchor="middle">还有待检查实例？</text>
 <text x="604" y="763" class="tag" text-anchor="start">同帧内重复求值，直到没有待检查的实例。</text><text x="604" y="790" class="small" text-anchor="start">此处只处理本帧产生的状态变化。新的同刻外部输入留给下一帧。</text>
 <g><rect x="92" y="856" width="368" height="80" rx="8" class="box "/><text x="276" y="892" class="name" text-anchor="middle">05　派发 Ready 执行</text><text x="276" y="917" class="small" text-anchor="middle">按优先级降序，同级按实例键排序</text></g>
-<text x="604" y="891" class="tag" text-anchor="start">选择在线、标签匹配且有容量的 Worker。</text><text x="604" y="918" class="small" text-anchor="start">沿用执行 ID，冻结依赖证据并预留容量。没有合适的 Worker 时继续排队。</text>
+<text x="604" y="891" class="tag" text-anchor="start">选择在线、标签匹配且有容量的 Worker。</text><text x="604" y="918" class="small" text-anchor="start">预留容量，冻结证据。同一 Worker 的新派发保持帧内顺序。</text>
 <rect x="92" y="960" width="368" height="48" rx="20" class="box"/><text x="276" y="990" class="tag" text-anchor="middle">记录帧结果与下一唤醒时间</text>
 <text x="604" y="971" class="tag" text-anchor="start">分别记录执行结果与实例状态变化，保留依赖证据、派发、容量和诊断。</text><text x="604" y="998" class="small" text-anchor="start">下一时刻可与本帧相同。没有后续事件时，等待新输入。</text>
 <line class="rule" x1="40" y1="1016" x2="1240" y2="1016"/><text x="40" y="1056" class="small" text-anchor="start">实线表示本帧处理顺序，虚线表示同帧内再次求值。例如，09:00 同时收到启动、正常完成和取消，先确定完成结果，再按当前实例状态判断取消。</text>

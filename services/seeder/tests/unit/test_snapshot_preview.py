@@ -119,6 +119,11 @@ def test_check_identity():
             asyncio.run(simulate_group("pricing", text))
     broken = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: False\ntasks.bad.argv: unknown\n'
     assert asyncio.run(simulate_group("pricing", broken)) == {"enabled": False, "parameters": {}}
+    repeated = PRICING + "market: 1\nmarket: 2\n"
+    with pytest.raises(ValueError, match="market.*once"):
+        asyncio.run(simulate_group("pricing", repeated))
+    paused = asyncio.run(simulate_group("pricing", repeated + "enabled: False\n"))
+    assert paused == {"enabled": False, "parameters": {}}
     assert asyncio.run(simulate_group("", PRICING, header_only=True)) == {
         "template": "pricing",
         "enabled": True,

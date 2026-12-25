@@ -1,0 +1,91 @@
+.versionDialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, 94vw);
+  max-width: 94vw;
+  height: min(720px, 88dvh);
+  overflow: hidden;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.versionDialog > header,
+.definitionDiff .diffOptions,
+.versionDialog > .diffOptions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.versionDialog > header {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.versionDialog select {
+  width: auto;
+  min-width: 88px;
+}
+.definitionDiff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+.definitionDiff .diffOptions label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+}
+.definitionDiff input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.diffScroll {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #cbdcd6;
+}
+.definitionDiff table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.definitionDiff th,
+.definitionDiff td {
+  padding: var(--space-1) var(--space-2);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border-bottom: 1px solid #dee9e4;
+}
+.definitionDiff thead th {
+  position: sticky;
+  top: 0;
+  color: #fff;
+  background: #195947;
+}
+.definitionDiff thead th:first-child {
+  width: 18%;
+}
+.definitionDiff th[scope='rowgroup'] {
+  background: #edf4f1;
+  color: #4c695f;
+}
+.definitionDiff td {
+  font:
+    12px/1.45 Consolas,
+    monospace;
+  border-left: 1px solid #dee9e4;
+}
+.definitionDiff .diffChanged td:nth-child(2) {
+  background: #fff0ea;
+}
+.definitionDiff .diffChanged td:nth-child(3) {
+  background: #e5f7ed;
+}
+.definitionDiff p {
+  text-align: center;
+  padding: var(--space-3);
+}

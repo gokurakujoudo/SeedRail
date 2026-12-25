@@ -1,0 +1,197 @@
+"""Check a frozen selection against live reservations and admit every day together."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, datetime
+from hashlib import sha256
+from typing import Any
+
+from seedrail_contracts.dependency_order import iterate_targets
+from seedrail_contracts.historical_seeds import HistoricalRequest, HistoricalWindow
+from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.seed_batches import SeedBatch, encode_batch
+from seedrail_contracts.task_definitions import TaskSpec
+from seedrail_contracts.worker_dispatch import DispatchRequest
+from seedrail_scheduler.domain.execution_records import TaskInstance
+
+from .runtime_access import RuntimeAccess
+from .runtime_views import RuntimeViews
+
+
+def describe_definition(
+    reader: RuntimeAccess, spec: TaskSpec, batch: SeedBatch | None
+) -> dict[str, Any]:
+    """Expose comparable fields without grants, internal commands or hidden dependencies.
+
+    :param reader: Authenticated folder access.
+    :param spec: Existing or proposed version.
+    :param batch: Registration metadata for that version.
+    :returns: Safe definition for the business comparison.
+    """
+    hidden = any(not reader.permits_key(key) for key in iterate_targets(spec.depends))
+    return dict(
+        task_id=spec.task_id,
+        group=batch.task_group_id if batch else None,
+        template=batch.task_group_template_id if batch else None,
+        parameters=dict(batch.parameters) if batch else {},
+        argv=spec.argv if spec.task_id != "seeder" else None,
+        depends=None if hidden else spec.depends,
+        restricted=hidden,
+        tags=sorted(spec.tags),
+        initial_state=spec.initial_state,
+        skip_when=spec.skip_when,
+        priority=spec.priority,
+        retries=spec.retries,
+        retry_delay=spec.retry_delay,
+        timeout=spec.timeout,
+        deadline=spec.deadline,
+        not_before=spec.not_before,
+        expected_exit_codes=spec.expected_exit_codes,
+    )
+
+
+def build_comparison(
+    reader: RuntimeAccess, batch: SeedBatch, spec: TaskSpec, old: TaskInstance | None
+) -> dict[str, Any]:
+    """Describe a candidate and the active attempt it would interrupt.
+
+    :param reader: Scheduler access filter.
+    :param batch: Daily origin.
+    :param spec: One candidate task.
+    :param old: Current definition if registered.
+    :returns: Comparison and an opaque selection key.
+    :raises ProtocolError: Registration is reserved or out of scope.
+    :raises ValueError: The command cannot be delivered.
+    """
+    engine = reader.engine
+    key = spec.key
+    if (
+        reader.is_temporary_task(key)
+        or old
+        and (
+            not reader.permits_task(old, write=True)
+            or (old.spec.task_id == "seeder") != (spec.task_id == "seeder")
+        )
+    ):
+        raise ProtocolError("folder_conflict", 403)
+    if engine.has_pending_key(key):
+        raise ProtocolError("version_pending")
+    DispatchRequest(
+        source=engine.source,
+        execution_id=1,
+        key=key,
+        version=0,
+        attempt=1,
+        worker="validation",
+        argv=spec.argv,
+        env=spec.env,
+        cwd=spec.cwd,
+    )
+    version = old.task_instance_version if old else None
+    active = engine.executions[old.active_id] if old and old.active_id else None
+    return dict(
+        day=str(key.as_of_date),
+        task=key.task_instance_id,
+        key=f"{key.as_of_date}/{key.task_instance_id}",
+        version=version,
+        state=old.state if old else None,
+        updated=engine.state_changed_at.get((key, old.task_instance_version)) if old else None,
+        execution=active.execution_id if active else None,
+        worker=active.worker if active else None,
+        sequence=active.dispatch_seq if active else None,
+        accepted=active.accepted_at if active else None,
+        stopping=active.stop_reason if active else None,
+        same=bool(old and old.spec == spec),
+        before=describe_definition(reader, old.spec, old.source) if old else None,
+        after=describe_definition(reader, spec, batch),
+        downstream=sorted(
+            k.task_instance_id
+            for k in engine.graph.downstream.get(key, ())
+            if reader.permits_key(k)
+        ),
+    )
+
+
+def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str, Any]:
+    """Bind the comparison to the exact runtime and all selected original versions.
+
+    :param view: Single-writer scheduler service.
+    :param command: Private historical request, including proposed dates.
+    :returns: Either a read-only plan or the selected per-date submission identifiers.
+    :raises ProtocolError: Stale, duplicate or unauthorized selection, or empty submission.
+    :raises ValueError: Invalid command or cycle in the selected graph.
+    :raises sqlite3.Error: Commit failed before dispatch.
+    """
+    engine = view.engine
+    at = datetime.now(UTC)
+    if command.confirmation:
+        while (due := engine.get_next_time()) is not None and due < at:
+            engine.step_frame()
+    grants = json.dumps(
+        dict(task_view=command.grants, task_execute=command.grants, read_temporary=[])
+    )
+    reader = RuntimeAccess(view, grants)
+    rows: list[dict[str, Any]] = []
+    selected = set(command.selected)
+    chosen: list[SeedBatch] = []
+    available: set[str] = set()
+    invalid = False
+    if len({b.as_of_date for b in command.days}) != len(command.days):
+        raise ProtocolError("duplicate_business_date", 422)
+    for batch in command.days:
+        if not set(batch.scope).intersection(command.grants):
+            raise ProtocolError("folder_conflict", 403)
+        tasks: list[TaskSpec] = []
+        for spec in batch.tasks:
+            old = engine.tasks.get(spec.key)
+            limit = command.deadline
+            conflict = bool(limit and spec.not_before and limit < spec.not_before)
+            if limit and not conflict:
+                spec = replace(spec, deadline=limit)
+            row = build_comparison(reader, batch, spec, old)
+            row["invalid_window"] = conflict
+            if conflict:
+                row["after"]["deadline"] = limit
+                row["same"] = False
+            rows.append(row)
+            if old:
+                available.add(row["key"])
+            if not old or row["key"] in selected:
+                invalid = invalid or conflict
+                tasks.append(spec)
+        if tasks:
+            chosen.append(replace(batch, tasks=tuple(tasks)))
+    # The local continuation credential is reissued between preview and commit.
+    frozen = [
+        encode_batch(
+            replace(
+                day,
+                tasks=tuple(
+                    replace(
+                        task, env=tuple((k, v) for k, v in task.env if k != "SEEDRAIL_CONTINUATION")
+                    )
+                    if task.task_id == "seeder"
+                    else task
+                    for task in day.tasks
+                ),
+            )
+        )
+        for day in command.days
+    ]
+    token = sha256(
+        json.dumps(
+            [engine.source, command.grants, rows, frozen], default=str, sort_keys=True
+        ).encode()
+    ).hexdigest()
+    if not command.confirmation:
+        return dict(items=rows, confirmation=token, source=engine.source)
+    if token != command.confirmation:
+        raise ProtocolError("history_changed")
+    if invalid:
+        raise ProtocolError("inverted_window", 422)
+    if not chosen or selected - available:
+        raise ProtocolError("invalid_selection", 422)
+    specs = tuple(task for day in chosen for task in day.tasks)
+    engine.graph.plan_changes(specs)
+    engine.commit_inputs(at, HistoricalWindow(tuple(chosen)))
+    return dict(submitted=[d.seed_id for d in chosen])

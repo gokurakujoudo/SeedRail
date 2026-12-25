@@ -5,6 +5,7 @@ from dataclasses import replace
 from scenarios.pricing_scenario import (
     ALERT,
     EXCHANGE,
+    FRIDAY,
     LOCAL_WORKER,
     MINUTE,
     OPEN_TIME,
@@ -12,6 +13,7 @@ from scenarios.pricing_scenario import (
     VENDOR,
     send_events,
 )
+from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.seed_batches import ImportStatus, SeedBatch, encode_batch
 from seedrail_contracts.task_definitions import (
     DependencyGroup,
@@ -29,6 +31,52 @@ from seedrail_scheduler.domain.execution_records import (
     TaskControl,
 )
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
+
+
+def test_protect_each_reserved_business_date():
+    """Protect a new date while a prior price correction drains its Worker.
+
+    :returns: None.
+    :raises AssertionError: Pending or queued replacements inherit a different date's scope.
+    """
+    scheduler = StepScheduler()
+    friday = replace(EXCHANGE, as_of_date=FRIDAY)
+    provider = TaskSpec(friday, task_id="prices", argv=("prices", "emea"))
+    original = SeedBatch(
+        1,
+        "friday",
+        FRIDAY,
+        "pricing",
+        "prices",
+        "prices.lclcfg",
+        (),
+        (provider,),
+        scope=("", "emea"),
+    )
+    monday = replace(
+        original,
+        seed_id="monday",
+        as_of_date=EXCHANGE.as_of_date,
+        scope=("", "london"),
+        tasks=(replace(provider, key=EXCHANGE),),
+    )
+    send_events(scheduler, OPEN_TIME, LOCAL_WORKER, original)
+    correction = replace(original, tasks=(replace(provider, argv=("prices", "revised")),))
+    pending = send_events(scheduler, OPEN_TIME, HistoricalWindow((correction, monday)))
+    assert pending.stop_requests == [1] and EXCHANGE not in scheduler.tasks
+    assert scheduler.conflicts_with_scope(EXCHANGE, original.scope)
+    assert not scheduler.conflicts_with_scope(EXCHANGE, monday.scope)
+    assert not scheduler.conflicts_with_scope(friday, original.scope)
+
+    fallback = replace(monday, tasks=(replace(provider, key=VENDOR),))
+    queued = send_events(scheduler, OPEN_TIME, HistoricalWindow((original, fallback)))
+    assert all(item.status == ImportStatus.QUEUED for item in queued.receipts)
+    assert scheduler.conflicts_with_scope(VENDOR, original.scope)
+    assert not scheduler.conflicts_with_scope(VENDOR, monday.scope)
+    send_events(scheduler, OPEN_TIME + MINUTE, ExecutionSuperseded(1))
+    assert scheduler.tasks[EXCHANGE].source == monday
+    assert scheduler.tasks[VENDOR].source == fallback
+    assert not scheduler.conflicts_with_scope(VENDOR, original.scope)
 
 
 def test_discard_original_window():

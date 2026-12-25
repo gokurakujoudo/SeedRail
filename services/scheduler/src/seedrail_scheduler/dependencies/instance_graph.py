@@ -41,7 +41,7 @@ class InstanceGraph:
         changes = {
             key: spec
             for key, spec in sorted(submitted.items())
-            if key not in self.tasks or self.tasks[key].spec != spec
+            if key not in self.tasks or self.tasks[key].get_registered_spec() != spec
         }
         if changes:
             order_tasks(self.upstream | collect_edges(changes))

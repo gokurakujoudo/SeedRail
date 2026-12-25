@@ -1,6 +1,7 @@
 """Update queryable runtime tables and publish notifications in the frame transaction."""
 
 import sqlite3
+from datetime import UTC
 
 from pydantic import TypeAdapter
 from seedrail_contracts.dependency_order import iterate_targets
@@ -118,8 +119,16 @@ def save_frame(
         ),
     )
     db.executemany(
-        "INSERT INTO assignments VALUES(?,?,?)",
-        [(item.execution_id, item.dispatch_seq, item.worker) for item in frame.dispatches],
+        "INSERT INTO assignments VALUES(?,?,?,?)",
+        [
+            (
+                item.execution_id,
+                item.dispatch_seq,
+                item.worker,
+                frame.at.astimezone(UTC).isoformat(),
+            )
+            for item in frame.dispatches
+        ],
     )
     db.executemany(
         "INSERT OR REPLACE INTO seed_results VALUES(?,?,?)",

@@ -1,12 +1,17 @@
 import React from 'react'
 import { showTime, type TaskKey } from '../desk_client'
 import { getId, orderRows, type GridCell } from './grid_order'
+import { collectLinks } from './grid_links'
 import { placeCells, placeItems } from './grid_geometry'
 
 export type GridForecast = {
   key: TaskKey
   group: string
   seeder: TaskKey
+  official?: number
+  parents?: TaskKey[]
+  restricted?: boolean
+  expandable?: GridCell['expandable']
   expected_at: string | null
   projected?: boolean
   blocked?: string | null
@@ -28,7 +33,7 @@ export function buildAxes(cells: GridCell[], estimates: GridForecast[] = [], sor
   const names = new Set(known.map((t) => t.key.task_instance_id))
   const rows: (GridCell | GridForecast)[] = [...known]
   // A forecast may have no registered counterpart in the requested period.
-  // Keep its coordinates separate from selectable instances and dependency paths.
+  // A forecast can be selected but has no execution record.
   for (const item of forecasts) {
     const id = item.key.task_instance_id
     if (names.has(id)) continue
@@ -43,6 +48,37 @@ export function buildAxes(cells: GridCell[], estimates: GridForecast[] = [], sor
     coords: placeCells(cells, days, rows, edge),
     planned: placeItems(forecasts, days, rows, edge),
   }
+}
+
+export function selectGrid(
+  coords: ReturnType<typeof placeCells>,
+  planned: ForecastPositions,
+  family: string,
+  status: string,
+  focus: string,
+  anchor: string,
+) {
+  const shown = new Map(
+    [...coords].filter(
+      ([, { t }]) =>
+        t.key.task_instance_id === anchor || ((!status || t.state === status) && (!family || family === t.group)),
+    ),
+  )
+  const visible = [...shown.values()].map(({ t }) => t)
+  const plans = new Map(
+    [...planned].filter(
+      ([, { t }]) => t.key.task_instance_id === anchor || (!status && (!family || t.group === family)),
+    ),
+  )
+  const all = new Map<string, { x: number; y: number; t: GridCell | GridForecast }>([...shown, ...plans])
+  const selected = all.get(focus)?.t
+  const links = selected
+    ? collectLinks(
+        [...all.values()].map(({ t }) => t),
+        focus,
+      ).filter((l) => all.has(getId(l.peer)))
+    : []
+  return { visible, shown, all, plans, links, selected }
 }
 
 const reasons: Record<string, string> = {
@@ -62,6 +98,12 @@ export function ForecastTip({ forecast }: { forecast: GridForecast }) {
       <strong>{key.task_instance_id}</strong>
       <div>未登记 · {key.as_of_date}</div>
       <dl>
+        {forecast.official != null && (
+          <>
+            <dt>依据</dt>
+            <dd>main v{forecast.official}</dd>
+          </>
+        )}
         <dt>预计最早</dt>
         <dd>{expected_at ? showTime(expected_at) : '时间未定'}</dd>
         <dt>{projected ? '推算 Seeder' : '来源 Seeder'}</dt>
@@ -70,6 +112,7 @@ export function ForecastTip({ forecast }: { forecast: GridForecast }) {
           <small>业务日 {seeder.as_of_date}</small>
         </dd>
       </dl>
+      {forecast.restricted && <small>部分依赖受限或不在预计范围内</small>}
       {projected && <small>按激活模板推算，来源 Seeder 尚未登记</small>}
       {blocked && (
         <div className="tipRelation">

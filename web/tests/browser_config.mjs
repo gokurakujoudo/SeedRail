@@ -1,4 +1,6 @@
+import { verifyHeader } from './compact_headers.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
+import { inspectFormatting } from './config/editor_journey.mjs'
 import assert from 'node:assert/strict'
 import { inspectReviewLinks } from './config/version_graph.mjs'
 import { chromium } from 'playwright-core'
@@ -82,6 +84,7 @@ async function inspectLanguage(page) {
 }
 try {
   const alice = await signIn('research')
+  await verifyHeader(alice, '.configDesk > .configLine')
   const bob = await signIn('editor')
   const reader = await signIn('reader')
   assert.equal(await button(reader, '新建文件夹').count(), 0)
@@ -100,11 +103,14 @@ try {
   await alice.getByLabel('当前版本').selectOption({ label: '伦敦' })
   await alice.getByText('编辑模式', { exact: true }).waitFor()
   await inspectLanguage(alice)
+  await inspectFormatting(alice)
   for (const page of [bob, reader]) {
     await button(page, '打开 pricing.lclcfg').click()
     await page.getByLabel('当前版本').selectOption({ label: '伦敦' })
     await page.getByText(/支线创建者 research/).waitFor()
     await page.getByText('只读模式', { exact: true }).waitFor()
+    await page.locator('.templateOutline').getByText('prices', { exact: true }).waitFor()
+    assert.equal(await button(page, '格式化').count(), 0)
   }
   assert.equal(await button(reader, '另存为新支线').count(), 0)
   assert.equal(await button(bob, '覆盖保存').count(), 0)

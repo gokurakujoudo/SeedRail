@@ -44,6 +44,18 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
         apply_hold(runtime, task, action)
         return
     active = runtime.executions[task.active_id] if task.active_id is not None else None
+    if guard := event.guarded_binding:
+        if not active or active.execution_id != guard.execution_id:
+            rejected.append(f"Execution {guard.execution_id} ended. Refresh the Worker view.")
+            return
+        if active.worker != guard.worker or active.dispatch_seq != guard.dispatch_seq:
+            rejected.append(
+                f"Execution {guard.execution_id} was reassigned. Refresh the Worker view."
+            )
+            return
+        if active.stop_reason:
+            rejected.append(f"Execution {guard.execution_id} is already stopping.")
+            return
     message = f"Cannot {action} {event.key} during {task.state}."
     if action == ControlAction.ABOLISH:
         if task.state != TaskState.SUCCESS:
@@ -70,4 +82,4 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
         runtime.finish_execution(task, STOP_ACTIONS[action])
         return
 
-    request_run(runtime, task, action)
+    request_run(runtime, task, action, event.priority)

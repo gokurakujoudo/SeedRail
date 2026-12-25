@@ -67,7 +67,7 @@ class CommandFields(TemplateFields):
     expected_exit_codes: list[int] | None = None
     initial_state: Literal["Initialized", "Paused"] = "Initialized"
     tags: list[str] = Field(default_factory=list[str])
-    priority: int = 0
+    priority: int = Field(default=3000, ge=0, le=9999, strict=True)
     not_before: datetime | None = None
     deadline: datetime | None = None
     retries: int = 0

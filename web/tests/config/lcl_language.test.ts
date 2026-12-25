@@ -158,6 +158,19 @@ it('renders comments, LCL literals, field names and f-string placeholders with i
   expect(desk.tokenizeLine('parameters.fund.type: "str"')).toContainEqual([22, 'type'])
   expect(desk.tokenizeLine('ratio: .75')).toContainEqual([7, 'number'])
   expect(desk.tokenizeLine('input: NEED_OVERRIDE')).toContainEqual([7, 'constant'])
+  expect(desk.tokenizeLine('  tasks.行情.argv: ["tasks.行情.argv"]')).toEqual([
+    [2, 'attribute.name'],
+    [8, 'task.name'],
+    [10, 'attribute.name'],
+    [15, 'delimiter'],
+    [17, 'delimiter'],
+    [18, 'string'],
+    [33, 'delimiter'],
+  ])
+  expect(desk.tokenizeLine('alias: tasks.行情.argv')).not.toContainEqual([13, 'task.name'])
+  desk.getSuggestions('seeder.priority: 0')
+  expect(desk.inspectWord(11, 3)).toContain('3000')
+  expect(desk.inspectWord(11, 3)).toContain('9999')
   desk.closeDesk()
 })
 

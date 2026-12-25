@@ -221,10 +221,10 @@ def test_advance_market_calendar(tmp_path):
             ] == 1
             grant = dict(engine.tasks[friday].spec.env)["SEEDRAIL_CONTINUATION"]
             auth = {"Authorization": "Bearer " + grant}
-            body = dict(day="2026-02-09")
+            body = dict(day="2026-02-09", execution=engine.tasks[friday].active_id)
             assert (await desk.post("seeders/advance", json=body)).status_code == 403
             assert (
-                await desk.post("seeders/advance", json=dict(day="2026-02-10"), headers=auth)
+                await desk.post("seeders/advance", json=dict(body, day="2026-02-10"), headers=auth)
             ).status_code == 403
             await send_action(
                 desk,
@@ -276,14 +276,14 @@ def test_advance_market_calendar(tmp_path):
             result = await send_action(
                 desk,
                 "seeders/advance",
-                dict(day="2026-02-10"),
+                dict(day="2026-02-10", execution=engine.tasks[monday].active_id),
                 {"Authorization": "Bearer " + token},
             )
             assert (await desk.get("seeders/preview", params=params)).json()["status"] == "skipped"
             retry = await send_action(
                 desk,
                 "seeders/advance",
-                dict(day="2026-02-10"),
+                dict(day="2026-02-10", execution=engine.tasks[monday].active_id),
                 {"Authorization": "Bearer " + token},
             )
             assert retry == result

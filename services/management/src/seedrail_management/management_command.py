@@ -150,7 +150,7 @@ def run_command(argv: list[str] | None = None) -> int:
         sys.modules[__name__], "seedrail_management", "Manage SeedRail operations."
     )
     return asyncio.run(
-        CliEntrance(group, version="0.0.10").run(
+        CliEntrance(group, version="0.0.11").run(
             [sys.executable, "seedrail-management.py", *(sys.argv[1:] if argv is None else argv)]
         )
     )

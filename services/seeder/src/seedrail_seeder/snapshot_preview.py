@@ -11,13 +11,15 @@ from typing import Any
 
 from lclang.config import ConfigDefinition, FileConfigResolver, load_config, parse_config
 from lclang.lang import define_frame, to_source
+from lclang.utils.calendar import BDCalendar
 from seedrail_contracts.dependency_order import DependencyCycle, iterate_targets
 from seedrail_contracts.seed_batches import DuplicateInstanceKey, encode_batch
 
 from .group_switch import read_switch
 from .task_templates import preview_seed
 from .template_declarations import read_group
-from .template_inputs import PARAMETER_TYPES, SeedRequest
+from .template_formatting import format_template
+from .template_inputs import PARAMETER_TYPES, SeedRequest, bind_template
 
 
 async def simulate_group(
@@ -28,12 +30,14 @@ async def simulate_group(
     header_only: bool = False,
     expressions: dict[str, str] | None = None,
     forecast_end: str = "",
+    history_end: str = "",
 ) -> dict[str, Any]:
     """Inspect a single file and optionally simulate a business day without publication.
 
     :param template: Expected group ID. Only an import may discover it from the file.
     :param source: Exact version or private draft text.
     :param day: ISO business date, empty to inspect parameters only.
+    :param history_end: Last business day for a complete historical comparison.
     :param forecast_end: Optional inclusive cutoff for read-only Grid projections.
     :param parameters: Non-sensitive scalar bindings for the selected day.
     :param expressions: LCL overrides evaluated with the requested business date.
@@ -91,6 +95,32 @@ async def simulate_group(
             parameters=inputs,
             resolver=resolver,
         )
+        if history_end:
+            bound = await bind_template(request)
+            async with bound.config.to_frame(
+                preset={
+                    **bound.values,
+                    "task_group_id": bound.task_group_id,
+                    "task_id": "seeder",
+                    "as_of_date": request.as_of_date,
+                    "calendar_book": bound.calendars,
+                }
+            ) as cal_frame:
+                calendar = await cal_frame.get("seeder.business_calendar")
+            if not isinstance(calendar, BDCalendar):
+                raise ValueError(f"Check seeder.business_calendar in {template!r}.")
+            cursor = await calendar.this_or_next_bd(request.as_of_date)
+            days: list[dict[str, Any]] = []
+            while cursor <= date.fromisoformat(history_end):
+                report = await simulate_group(
+                    template, source, str(cursor), parameters, expressions=expressions
+                )
+                if "error" in report:
+                    return report
+                days.append(report)
+                link = next(t for t in report["preview"]["tasks"] if t["task_id"] == "seeder")
+                cursor = date.fromisoformat(link["argv"][-1])
+            return dict(days=days)
         if forecast_end:
             return await forecast_dates(request, date.fromisoformat(forecast_end))
         batch = await preview_seed(request)
@@ -143,6 +173,13 @@ async def forecast_dates(request: SeedRequest, end: date) -> dict[str, Any]:
                 day=str(request.as_of_date),
                 group=batch.task_group_id,
                 names=[task.key.task_instance_id for task in batch.tasks],
+                parents={
+                    task.key.task_instance_id: [
+                        dict(task_instance_id=key.task_instance_id, as_of_date=str(key.as_of_date))
+                        for key in sorted(set(iterate_targets(task.depends)))
+                    ]
+                    for task in batch.tasks
+                },
                 seeder=seeder.key.task_instance_id,
                 not_before=str(seeder.not_before),
                 paused=seeder.initial_state == "Paused",
@@ -161,7 +198,11 @@ def serve_preview() -> None:
     """
     request = json.loads(sys.stdin.buffer.read())
     try:
-        result = asyncio.run(simulate_group(**request))
+        result = (
+            format_template(request["source"])
+            if request.get("format_only")
+            else asyncio.run(simulate_group(**request))
+        )
     except ValueError as exc:
         if isinstance(exc.__cause__, DependencyCycle):
             result = dict(error="dependency_cycle")

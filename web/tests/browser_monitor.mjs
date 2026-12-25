@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { inspectServiceHeaders, verifyHeader } from './compact_headers.mjs'
 import { verifySeeding } from './browser_seeders.mjs'
 import { createHash } from 'node:crypto'
 import { chromium } from 'playwright-core'
@@ -33,7 +34,9 @@ async function verifyLogo() {
     return image.currentSrc
   })
   const box = await logo.boundingBox()
-  assert.ok(box && box.width >= 120 && Math.abs(box.width - 3 * box.height) < 1)
+  assert.ok(box && Math.abs(box.width - 3 * box.height) < 1)
+  if (await page.locator('.mast').count()) assert.equal(box.width, 108, 'Keep the 3:1 wordmark inside the compact mast')
+  else assert.ok(box.width >= 120, 'Keep the larger sign-in wordmark')
   const response = await context.request.get(source)
   assert.equal(response.headers()['content-type'], 'image/png')
   assert.equal(
@@ -68,6 +71,7 @@ async function publishHoldings() {
   await button('保存并重新登录').click()
   await startSession('ReconcileDaily28')
   await heading('任务监控')
+  await verifyHeader(page, '.taskList > .filters', ':scope > button, .dateRange, select, input[name=group]')
   await verifyLogo()
   await page.locator('.taskRow').filter({ hasText: 'WaitDependency' }).waitFor()
   await checkViewport()
@@ -168,6 +172,7 @@ async function repeatHoldings() {
   await checkViewport()
   assert.ok(!(await page.locator('body').innerText()).includes('组合核对'))
   await verifySeeding(page)
+  await inspectServiceHeaders(page)
   await page.locator('.profile').click()
   await button('退出登录').click()
   await heading('登录 SeedRail')

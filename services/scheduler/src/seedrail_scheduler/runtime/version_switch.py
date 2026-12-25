@@ -21,12 +21,14 @@ class VersionRequest:
 
     :param specs: All submitted tasks, including unchanged keys.
     :param source: Original file, absent for direct event batches.
+    :param days: Explicit historical replacements, grouped by the original date.
     :param changes: Revisions reserved after graph validation.
     :param reported: Whether the host has already received a queue notice.
     """
 
     specs: tuple[TaskSpec, ...]
     source: SeedBatch | None
+    days: tuple[SeedBatch, ...] = ()
     changes: dict[InstanceKey, TaskSpec] = field(default_factory=dict[InstanceKey, TaskSpec])
     reported: bool = False
 
@@ -36,6 +38,14 @@ class VersionRequest:
         :returns: Unique keys in this submission.
         """
         return {spec.key for spec in self.specs}
+
+    def get_source(self, key: InstanceKey) -> SeedBatch | None:
+        """Resolve the exact registration that supplied this task's folder.
+
+        :param key: Logical instance in this submission.
+        :returns: The matching daily or ordinary Seed, absent for direct events.
+        """
+        return next((d for d in self.days if d.as_of_date == key.as_of_date), self.source)
 
     def make_receipt(
         self, key: InstanceKey, status: ImportStatus, version: int | None = None, reason: str = ""
@@ -48,13 +58,14 @@ class VersionRequest:
         :param reason: Explanation for a delay or rejection.
         :returns: Immutable receipt for the frame.
         """
+        source = self.get_source(key)
         return ImportReceipt(
-            self.source.seed_id if self.source else "direct",
+            source.seed_id if source else "direct",
             key,
             status,
             version,
             reason,
-            self.source.submission_id if self.source else None,
+            source.submission_id if source else None,
         )
 
 
@@ -71,6 +82,14 @@ class VersionScheduler(ExecutionLifecycle):
         self._waiting: list[VersionRequest] = []
         self._pending: list[VersionRequest] = []
 
+    def has_pending_key(self, key: InstanceKey) -> bool:
+        """Protect a preview from concurrently staged replacements.
+
+        :param key: Candidate task and date.
+        :returns: Whether any batch has reserved the key.
+        """
+        return any(key in r.get_keys() for r in (*self._waiting, *self._pending))
+
     def conflicts_with_scope(self, key: InstanceKey, scope: tuple[str, ...]) -> bool:
         """Check queued replacements before admitting a competing batch.
 
@@ -79,7 +98,9 @@ class VersionScheduler(ExecutionLifecycle):
         :returns: Whether another scope has a pending definition.
         """
         return any(
-            key in req.get_keys() and req.source is not None and req.source.scope != scope
+            key in req.get_keys()
+            and (source := req.get_source(key)) is not None
+            and source.scope != scope
             for req in (*self._pending, *self._waiting)
         )
 
@@ -138,6 +159,9 @@ class VersionScheduler(ExecutionLifecycle):
                 continue
             try:
                 request.changes = self.graph.plan_changes(request.specs)
+                if request.days:
+                    # A confirmed replacement must create a version even for equal inputs.
+                    request.changes.update((s.key, s) for s in request.specs)
             except ValueError as exc:
                 self.current_frame.rejected.append(str(exc))
                 for key in sorted(keys):
@@ -244,8 +268,12 @@ class VersionScheduler(ExecutionLifecycle):
         """
         self.graph.activate_changes(request.changes, request.source)
         self.switching = self.switching.difference(request.changes)
+        by_date = {d.as_of_date: d for d in request.days}
         for key in request.changes:
             task = self.tasks[key]
+            if request.days:
+                task.source = by_date[key.as_of_date]
+                task.historical = True
             version = task.task_instance_version
             if version:
                 previous = self.versions[key][-2]

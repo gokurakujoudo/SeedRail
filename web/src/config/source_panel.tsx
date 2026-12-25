@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { Eye, PencilLine, Trash2 } from 'lucide-react'
 import { showVersion, getReference, showAuthor } from './config_client'
-import { SourceEditor } from './source_editor'
+import { EditorActions, FormatResult, SourceEditor } from './source_editor'
 import { PreviewPanel } from './preview_panel'
 import type { ConfigDesk } from './use_config_desk'
 import { showTime } from '../desk_client'
@@ -10,6 +10,22 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
   const row = d.opened!
   const disabledGroup = /^enabled\s*:\s*False\s*(?:#.*)?$/m.test(d.text)
   const [load, setLoad] = useState('')
+  const actions = useRef<EditorActions>(null)
+  const [formatting, setFormatting] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  async function formatDraft() {
+    setFormatting(true)
+    try {
+      const notice = await actions.current?.formatSource((source) =>
+        d.callConfig<FormatResult>('format', { ...getReference(row), source }),
+      )
+      setFeedback(notice ?? '')
+    } catch (error) {
+      setFeedback((error as Error).message)
+    } finally {
+      setFormatting(false)
+    }
+  }
   const options = d.rows.map((version) => (
     <option key={version.version} value={version.version}>
       {showVersion(version)}
@@ -57,6 +73,18 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
               <small className={d.dirty || d.stale ? 'unsaved' : ''}>
                 {d.dirty ? '有未保存修改' : d.stale ? '本页副本已过期' : '已保存'}
               </small>
+              {feedback && (
+                <span className="formatNotice" role="status">
+                  {feedback}
+                </span>
+              )}
+              <button
+                disabled={d.busy || d.stale || formatting}
+                onClick={formatDraft}
+                title="由本机解析 LCL，仅调整编辑区内容，按 Ctrl+Z 撤销"
+              >
+                {formatting ? '格式化中…' : '格式化'}
+              </button>
               <button disabled={d.busy || !d.dirty} onClick={() => d.leaveEditor() && d.openVersion(d.template, row)}>
                 放弃修改
               </button>
@@ -79,6 +107,7 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
         </div>
         <SourceEditor
           key={d.generation}
+          actions={actions}
           value={d.text}
           original=""
           mode="编辑"

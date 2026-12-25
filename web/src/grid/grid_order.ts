@@ -1,6 +1,8 @@
 import type { TaskKey, InputFact } from '../desk_client'
 export type GridCell = {
   key: TaskKey
+  task_id?: string
+  created_by?: { key: TaskKey; version: number; execution_number?: number; execution_id?: number }
   state: string
   group: string
   version: number

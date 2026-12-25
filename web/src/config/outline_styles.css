@@ -1,0 +1,81 @@
+.editorBody {
+  display: flex;
+  flex: 1 0 300px;
+  min-height: 0;
+  height: 300px;
+  min-width: 0;
+}
+.editorBody > .codeSurface {
+  height: auto;
+  flex: 1 1 0;
+}
+.templateOutline {
+  flex: none;
+  width: clamp(152px, 17vw, 244px);
+  display: flex;
+  flex-direction: column;
+  background: #fbfdfc;
+  border-right: 1px solid var(--line);
+}
+.templateOutline.narrow {
+  width: 32px;
+}
+.templateOutline button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  width: 100%;
+  gap: var(--space-2);
+  min-height: 25px;
+  border: none;
+  border-radius: 0;
+  padding: var(--space-1) var(--space-2);
+  background: transparent;
+  font-size: 12px;
+  color: #2c4545;
+  text-align: left;
+}
+.templateOutline .outlineTitle {
+  min-height: var(--control-height);
+  padding-left: var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: #f2f7f5;
+}
+.templateOutline.narrow .outlineTitle {
+  justify-content: center;
+  padding-inline: 0;
+}
+.templateOutline .outlineItem {
+  padding-left: 26px;
+  font-weight: 400;
+}
+.templateOutline small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: #566e66;
+}
+.outlineBody {
+  overflow: auto;
+  min-height: 0;
+}
+.outlineItem span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.templateOutline button:hover {
+  background: #edf5f0;
+}
+.templateOutline button[aria-current] {
+  background: #dcf0e6;
+  color: #00543e;
+  box-shadow: inset 3px 0 0 #12735a;
+  font-weight: 600;
+}
+.monaco-editor .outlineTarget {
+  background: #fbe8aa80;
+}
+.configLine .formatNotice {
+  color: #895516;
+  max-width: 42ch;
+}

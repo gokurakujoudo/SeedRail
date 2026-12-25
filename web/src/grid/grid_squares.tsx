@@ -5,19 +5,18 @@ import { showExecution, showEvidence, showTime, TaskKey } from '../desk_client'
 import { placeCells, width, height, square, top } from './grid_geometry'
 import { getId, showStart, GridCell } from './grid_order'
 import { GridLines, GridLink } from './grid_links'
-import { ForecastTip, type ForecastPositions } from './grid_forecast'
+import { ForecastTip, type ForecastPositions, type GridForecast } from './grid_forecast'
 import './grid_squares.css'
 
 type Positions = ReturnType<typeof placeCells>
-type Direction = GridLink['direction']
+type Direction = Exclude<GridLink['direction'], 'creation'>
 type Hover = { id: string; rect: DOMRect; edge: number; forecast: boolean }
 type SquareProps = {
   anchor: string
   positions: Positions
   forecasts: ForecastPositions
-  family: string
-  status: string
   shown: Positions
+  all: ReadonlyMap<string, { x: number; y: number; t: GridCell | GridForecast }>
   focus: string
   links: GridLink[]
   fullWidth: number
@@ -81,14 +80,26 @@ function InstanceTip({ cell, related, absent }: { cell: GridCell; related: GridL
               </>
             )}
           </dl>
+          {cell.created_by && (
+            <div className="tipRelation">
+              创建者 · {cell.created_by.key.task_instance_id} · {cell.created_by.key.as_of_date}
+              {' · v' + cell.created_by.version}
+              {cell.created_by.execution_number && ' #' + cell.created_by.execution_number}
+            </div>
+          )}
           {cell.switching && <div>等待换版</div>}
           {cell.restricted && <div>存在受限依赖</div>}
           {absent && <div>有上游未登记或范围外</div>}
           {cell.more && <div>更多派发依据见执行历史</div>}
           {related.map(({ direction, recorded, restricted, facts }) => (
             <div key={direction} className="tipRelation">
-              {direction === 'upstream' ? '上游' : '下游'} ·{' '}
-              {recorded ? '派发依据' : restricted ? '候选 · 派发依据受限' : '未用候选'}
+              {direction === 'creation'
+                ? recorded
+                  ? 'Seeder · 实际创建'
+                  : 'Seeder · 预计创建'
+                : (direction === 'upstream' ? '上游' : '下游') +
+                  ' · ' +
+                  (recorded ? '派发依据' : restricted ? '候选 · 派发依据受限' : '未用候选')}
               {facts.slice(-1).map(({ run, input, execution_number }) => (
                 <small key={run}>
                   {showExecution(execution_number)} ← {showEvidence(input)}
@@ -108,8 +119,7 @@ export function GridSquares({
   anchor,
   positions,
   forecasts,
-  family,
-  status,
+  all,
   shown,
   focus,
   links,
@@ -129,18 +139,10 @@ export function GridSquares({
       window.removeEventListener('resize', close)
     }
   }, [hover])
-  const current = shown.get(focus)
-  const hot = hover?.forecast ? '' : hover?.id || ''
-  const cell = shown.get(hot)?.t
-  const plans = useMemo(
-    () =>
-      new Map(
-        [...forecasts].filter(
-          ([, { t }]) => t.key.task_instance_id === anchor || (!status && (!family || t.group === family)),
-        ),
-      ),
-    [forecasts, anchor, family, status],
-  )
+  const current = all.get(focus)
+  const hot = hover?.id || ''
+  const cell = hover?.forecast ? undefined : shown.get(hot)?.t
+  const plans = forecasts
   const forecast = hover?.forecast && plans.get(hover.id)?.t
   function events(id: string, forecast: boolean) {
     const reveal = (e: React.SyntheticEvent<HTMLElement>) =>
@@ -193,9 +195,10 @@ export function GridSquares({
     <>
       {nodes}
       {[...plans].map(([id, { x, y, t }]) => (
-        <span
-          role="img"
-          tabIndex={0}
+        <button
+          type="button"
+          aria-pressed={id === focus}
+          onClick={() => onSelect(t.key)}
           key={id}
           className="matrixForecast"
           data-blocked={t.blocked || undefined}
@@ -206,10 +209,10 @@ export function GridSquares({
           {...events(id, true)}
         />
       ))}
-      <GridLines coords={shown} focus={focus} links={links} hot={hot} width={fullWidth} height={fullHeight} />
+      <GridLines coords={all} focus={focus} links={links} hot={hot} width={fullWidth} height={fullHeight} />
       {onExpand &&
         current &&
-        !current.t.masked &&
+        (!('masked' in current.t) || !current.t.masked) &&
         current.t.expandable?.map((direction) => {
           const up = direction === 'upstream'
           const label = up ? '展开直接上游' : '展开直接下游'
@@ -241,7 +244,7 @@ export function GridSquares({
           <InstanceTip
             cell={cell}
             related={links.filter((l) => getId(l.peer) === hot)}
-            absent={cell.parents.some((key) => !positions.has(getId(key)))}
+            absent={cell.parents.some((key) => !all.has(getId(key)))}
           />
         </GridTip>
       )}

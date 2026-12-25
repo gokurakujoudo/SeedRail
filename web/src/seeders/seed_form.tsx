@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
-import { useSnapshot } from '../desk_client'
+import React, { useContext, useState } from 'react'
+import { sendRequest, SessionContext, useSnapshot } from '../desk_client'
+import { HistoryComparison, type HistoryPlan } from './history_comparison'
 import { copySample, parseSamples } from '../config/review_models'
 import { ScenarioFields } from '../config/review_samples'
 export type SeedTemplate = {
@@ -24,6 +25,17 @@ export type SeedRun = {
   reason: string
   count: number
   status: string
+  batch?: string
+  deadline?: string
+  rejection?: string
+  actions?: {
+    task: string
+    version: number | null
+    choice: string
+    target: number
+    execution: number | null
+    worker: string | null
+  }[]
   instance: SeederInstance | null
   seeder: Record<string, unknown>
 }
@@ -64,13 +76,19 @@ export function SeedForm({
   locked?: SeedSeries
   prefill?: { template: string; parameters: Record<string, unknown> }
   busy: boolean
-  submit: (body: Record<string, unknown>) => void
+  submit: (body: Record<string, unknown>, route?: string) => void
   close: () => void
 }) {
   const [name, setName] = useState(locked?.template ?? prefill?.template ?? ''),
     [include, toggle] = useState(!locked),
     [row, change] = useState(copySample({ parameters: prefill?.parameters })),
     [warning, warn] = useState('')
+  const session = useContext(SessionContext)
+  const [range, setRange] = useState(false),
+    [end, changeEnd] = useState(''),
+    [deadline, setDeadline] = useState('')
+  const [preview, setPreview] = useState<{ plan: HistoryPlan; body: Record<string, unknown> }>()
+  const [checking, check] = useState(false)
   const current = templates.find((t) => t.template === name)
   const { data, error } = useSnapshot<SeedSchema>(
     'seeders/fields?' + new URLSearchParams({ template: name, version: current?.version ?? '' }),
@@ -78,64 +96,114 @@ export function SeedForm({
     0,
     !!current?.version,
   )
+  if (preview)
+    return (
+      <HistoryComparison
+        plan={preview.plan}
+        busy={busy}
+        submit={(selected) => submit({ ...preview.body, selected, confirmation: preview.plan.confirmation }, 'history')}
+        back={() => setPreview(undefined)}
+      />
+    )
   return (
     <>
       <header className="line">
         <h2>{locked ? '指定日期重跑' : '手工 Seed'}</h2>
         <button onClick={close}>返回</button>
       </header>
-      <label>
-        Task Group Template
-        <select
-          value={name}
-          disabled={!!locked || busy}
-          onChange={(e) => {
-            setName(e.target.value)
-            change(copySample())
-          }}
-        >
-          <option value="">选择已激活模板</option>
-          {templates.map((t) => (
-            <option key={t.template} value={t.template} disabled={!t.version}>
-              {t.template} · {t.published ? 'v' + t.published : '未激活'}
-            </option>
+      <fieldset disabled={checking || busy} style={{ display: 'contents' }}>
+        <label>
+          Task Group Template
+          <select
+            value={name}
+            disabled={!!locked || busy}
+            onChange={(e) => {
+              setName(e.target.value)
+              change(copySample())
+            }}
+          >
+            <option value="">选择已激活模板</option>
+            {templates.map((t) => (
+              <option key={t.template} value={t.template} disabled={!t.version}>
+                {t.template} · {t.published ? 'v' + t.published : '未激活'}
+              </option>
+            ))}
+          </select>
+        </label>
+        {current?.version &&
+          (data?.enabled ? (
+            <SeedInputs key={current.version} data={data} locked={locked} row={row} change={change} />
+          ) : (
+            <p>{error?.message ?? (data ? '模板已禁用' : '正在读取参数…')}</p>
           ))}
-        </select>
-      </label>
-      {current?.version &&
-        (data?.enabled ? (
-          <SeedInputs key={current.version} data={data} locked={locked} row={row} change={change} />
+        <div className="historyChoice">
+          <label>
+            登记范围
+            <select
+              disabled={checking || busy}
+              value={range ? 'range' : 'day'}
+              onChange={(e) => setRange(e.target.value === 'range')}
+            >
+              <option value="day">单个业务日</option>
+              <option value="range">历史日期段</option>
+            </select>
+          </label>
+          {range && (
+            <label>
+              截至业务日
+              <input type="date" min={row.day} value={end} onChange={(e) => changeEnd(e.target.value)} />
+            </label>
+          )}
+          <label>
+            统一最晚启动时间（选填）
+            <input type="datetime-local" step="1" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+          </label>
+        </div>
+        {range ? (
+          <small>从运行日期起按组日历选择业务日。整段只补普通任务，单日入口可恢复接续。</small>
         ) : (
-          <p>{error?.message ?? (data ? '模板已禁用' : '正在读取参数…')}</p>
-        ))}
-      <label className="line">
-        <input type="checkbox" checked={include} onChange={(e) => toggle(e.target.checked)} />
-        同时生成该业务日的下一日 Seeder
-      </label>
-      <small>只在同组同日已有 Seeder 时询问覆盖。其他日期的接续保持不变。</small>
+          <label className="line">
+            <input type="checkbox" checked={include} onChange={(e) => toggle(e.target.checked)} />
+            同时生成该业务日的下一日 Seeder
+          </label>
+        )}
+        <small>最晚启动按本机时区填写，不改变任务运行时长上限。</small>
+      </fieldset>
       {warning && <p role="alert">{warning}</p>}
       <button
-        disabled={busy || !current?.version || !data?.enabled}
+        disabled={checking || busy || !current?.version || !data?.enabled}
         className="primary"
-        onClick={() => {
+        onClick={async () => {
           try {
             const input = parseSamples([row])[0]
             warn('')
-            submit({
+            const body = {
               ...input,
               series: locked?.series,
               parameters: locked?.parameters ?? input.parameters,
               request_id: crypto.randomUUID(),
               template: name,
               version: current?.version,
-              include,
-            })
+              include: !range && include,
+            }
+            if (!locked && !range && !deadline) return submit(body)
+            if (range && (!end || end < input.day)) throw Error('请选择不早于运行日期的截至业务日。')
+            const selection = {
+              ...body,
+              end: range ? end : undefined,
+              deadline: deadline ? new Date(deadline).toISOString() : undefined,
+            }
+            check(true)
+            const plan = await sendRequest<HistoryPlan>('seeders/history', session, selection)
+            setPreview({ plan, body: selection })
           } catch (e) {
             warn((e as Error).message)
+          } finally {
+            check(false)
           }
         }}
       >
-        执行 Seed
+        {checking ? '正在核对…' : locked || range || deadline ? '预览补登记' : '执行 Seed'}
       </button>
     </>
   )

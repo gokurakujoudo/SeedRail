@@ -7,6 +7,29 @@ from typing import Any
 from seedrail_contracts.rpc_transport import ProtocolError
 
 
+def verify_parent(
+    runtime: dict[str, Any], source: str | None, submission: str, execution: int
+) -> None:
+    """Require the same live Seeder before and after template evaluation.
+
+    :param runtime: Current Scheduler observation.
+    :param source: Database that owns the original grant.
+    :param submission: Initial registration retained across manual priority changes.
+    :param execution: Exact positive execution ID sent by the Worker.
+    :returns: None for a currently dispatched Seeder from the expected database.
+    :raises ProtocolError: The runtime changed or the authorized attempt is no longer current.
+    """
+    if source != runtime["source"] or not any(
+        item["submission"] == "desk." + submission
+        and item["current"]
+        and item["active"] == execution
+        and item["dispatched"]
+        and not item["busy"]
+        for item in runtime["items"]
+    ):
+        raise ProtocolError("seeder_changed")
+
+
 def select_main(
     db: sqlite3.Connection, template: str, version: str, activate: bool, target: str = ""
 ) -> None:

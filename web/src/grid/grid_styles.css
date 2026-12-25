@@ -226,6 +226,9 @@
 .matrixCanvas .matrixCell[data-peer='upstream'] {
   outline: 1px solid var(--upstream);
 }
+.matrixCanvas .matrixCell[data-peer='creation'] {
+  outline: 1px solid #e48222;
+}
 .matrixCanvas .matrixCell[data-peer='downstream'] {
   outline: 1px solid var(--downstream);
 }
@@ -236,8 +239,9 @@
 .matrixCanvas .matrixCell[data-anchor='true'] {
   box-shadow: inset 0 0 0 2px #000;
 }
-.matrixCanvas .matrixCell[aria-pressed='true'] {
-  outline: 3px solid #ff7a00;
+.matrixCanvas :is(.matrixCell, .matrixForecast)[aria-pressed='true'] {
+  outline: 3px solid #000;
+  outline-offset: 1px;
   z-index: 2;
 }
 .matrixCanvas > svg {
@@ -247,7 +251,7 @@
 }
 .matrixCanvas .lineGap {
   stroke: white;
-  stroke-width: 4;
+  stroke-width: 6;
 }
 @media (max-width: 780px) {
   .matrixSplit {

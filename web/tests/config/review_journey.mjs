@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { verifyHeader } from '../compact_headers.mjs'
 
 export async function inspectAnnotations(page) {
   const press = (name) => page.getByRole('button', { name, exact: true }).click()
   const line = (n) => page.getByRole('button', { name: '支线第 ' + n + ' 行添加评论' })
+  await verifyHeader(page, '.reviewDesk > .configLine', ':scope > button', false)
+  await verifyHeader(page, '.reviewTabs', ':scope > button', false)
   await line(5).click()
   await line(7).click({ modifiers: ['Shift'] })
   await page.getByText('支线 · L5–L7').waitFor()

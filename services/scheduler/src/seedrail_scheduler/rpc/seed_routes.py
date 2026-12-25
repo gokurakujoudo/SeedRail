@@ -75,7 +75,7 @@ class SeedRoutes(GridQueries):
                     else "added"
                     if not old
                     else "unchanged"
-                    if old.spec == spec
+                    if old.get_registered_spec() == spec
                     else "replaced",
                     not_before=spec.not_before,
                     depends=None if restricted else spec.depends,

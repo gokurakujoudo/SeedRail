@@ -1,10 +1,10 @@
-# SeedRail 0.0.10 · Management 本机 API
+# SeedRail 0.0.11 · Management 本机 API
 
 操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。主线生效版本在配置页管理，任务详情和跨日查询见[运行监控](runtime-grid.md)。
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.10 另建目录，Scheduler 运行库格式为 3，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.11 另建目录，Scheduler 运行库格式为 4，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 
@@ -30,7 +30,7 @@ $cfg = 'C:/SeedRail/management.json'
 | `task_group_config_view` | 阅读本目录和子目录中的配置、版本、PR 与模拟结果，按需试算 |
 | `task_group_config_edit` | 含配置查看。新建或导入组、创建支线、改删自己的支线、提交和更新自己的 PR，达标后可合并自己的 PR |
 | `task_group_config_approval` | 含配置查看。审批他人 PR、合并已达标的 PR、管理策略、选择任一 main 或停用 |
-| `task_view` | 正式实例、状态和 Grid。根目录授权还可查看全局 Worker |
+| `task_view` | 正式实例、状态、Grid 及所属 Worker。根目录授权还可查看全局 Worker |
 | `task_execute` | 含正式任务查看。查询执行定义、业务 argv、日志和 Seed 记录，执行人工操作和手工 Seed |
 | `one_off_task_execute` | 创建临时任务、查看和操作同一授权范围的临时任务、查看其日志 |
 | `audit` | 全局只读，含账号授权、审计记录、配置、正式命令、临时任务和原始日志 |
@@ -93,12 +93,16 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、最佳结果、候选依赖、实际放行证据和当前可用动作 |
 | `/grid` | `group` 与 `anchor` 二选一，可指定 `start`、`end` 和 `limit`。未指定两端时，`center` 和 `center_id` 一起指定中心实例，前后各取五个业务日。`range_start` 和 `range_end` 返回实际筛选范围。截止日明确时，`forecasts` 单列尚未登记的预计方格，`projected` 区分推算和直接来源，`blocked_by` 标出中断源，`forecasts_truncated` 提示推算不完整。动态查询的 `expand` 是按点击顺序排列的 JSON 数组，每项包含 `key` 和 `direction`（`upstream` 或 `downstream`）。每格的 `parents` 合并当前候选 `candidate_parents` 和实际派发使用的 `evidence_parents`，均按权限过滤。`inputs` 最多列出最近 50 条可查的证据明细，不影响连线。`expandable` 列出可展开的方向，`masked` 标识无权进入详情的相邻任务，`restricted` 提示有受限关系，`truncated` 表示未返回全部格子 |
 | `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例汇总。`execution_number` 是该版本内从 1 开始的执行序号。单次 Failure 可以与实例 Abolished 并存。仅可读旧版本时，旧执行仍保留原结果，当前 `instance_state` 返回空值 |
-| `/workers` | 分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
+| `/workers` | 指定 `name` 查看当前派发和历史，每页 50 条，`offset` 只计可见历史。局部授权只展示相关节点、心跳和可见任务。全局视图分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
 | `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`，后者无需轮询 |
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
 | `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
 
 Management 将授权时的 Scheduler 运行库标识传入日志请求。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
+
+Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/operations` 发送 `cancel`，带上原 `expected_source`、`expected_version` 和 `guarded_binding` 中的 `worker`、`execution_id`、`dispatch_seq`。目标已结束、改派或正在停止时，旧按钮不会取消新的执行。任务详情的取消仍作用于当前版本的实例。授权按每条派发所属的原目录判定，临时任务单独检查。
+
+临时任务优先级默认 2000，可选 1000 至 8000。正式任务和 Seeder 默认 3000，可选 0 至 9999。人工放行或强制重跑时可传入 `priority`。改变数值时换版，不填则沿用当前值。Force Rerun 只执行一次。参见[调度规则](scheduler-runtime.md)和[历史补登记](historical-seeds.md)。
 
 正式 Seed 和离线发布不能覆盖已有临时任务。若模板生成的逻辑键与临时任务重合，接续预览将冲突项标为 `blocked`，提交时拒绝整批。
 

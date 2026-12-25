@@ -42,6 +42,14 @@ export function highlightLine(text: string) {
   const typed = /^parameters\.[^.]+\.type$/.test(tokens[0]?.text)
   for (const { scope, start, text: word } of tokens) {
     colors.push({ startIndex: start, scopes: typed && scope === 'string' ? 'type' : scope })
+    if (
+      start === tokens[0].start &&
+      /^tasks\.[^.]+\./.test(word) &&
+      (tokens[1]?.text === ':' || (tokens[1]?.text === '!' && tokens[2]?.text === ':'))
+    ) {
+      colors.push({ startIndex: start + 6, scopes: 'task.name' })
+      colors.push({ startIndex: start + word.indexOf('.', 6), scopes: scope })
+    }
     if (scope === 'string' && /^(?:f|fr|rf)["']/i.test(word)) {
       for (const match of word.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
         if (!match[1]) continue

@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react'
 import { TaskKey } from '../desk_client'
-import { connectCells, placeCells } from './grid_geometry'
+import { connectCells } from './grid_geometry'
+import type { GridForecast } from './grid_forecast'
 import { getId, GridCell } from './grid_order'
 import './grid_links.css'
 
-type Positions = ReturnType<typeof placeCells>
-const colors = { upstream: '#1d63c8', downstream: '#a43985' }
+type Positions = ReadonlyMap<string, { x: number; y: number }>
+const colors = { upstream: '#1d63c8', downstream: '#a43985', creation: '#e48222' }
 type Direction = keyof typeof colors
 const directions = Object.keys(colors) as Direction[]
 
@@ -19,12 +20,24 @@ export type GridLink = {
   facts: GridCell['inputs']
 }
 
-export function collectLinks(cells: GridCell[], focus: string) {
+export function collectLinks(cells: (GridCell | GridForecast)[], focus: string) {
   const links: GridLink[] = []
   for (const child of cells) {
     const b = getId(child.key)
-    const used = new Set(child.evidence_parents.map(getId))
-    for (const parent of child.parents) {
+    const used = new Set('seeder' in child ? [] : child.evidence_parents.map(getId))
+    const creator = 'seeder' in child ? child.seeder : child.created_by?.key
+    if (creator && (b === focus || getId(creator) === focus)) {
+      links.push({
+        a: getId(creator),
+        b,
+        peer: b === focus ? creator : child.key,
+        direction: 'creation',
+        recorded: !('seeder' in child),
+        restricted: false,
+        facts: [],
+      })
+    }
+    for (const parent of child.parents ?? []) {
       const a = getId(parent)
       if (a !== focus && b !== focus) continue
       links.push({
@@ -33,8 +46,8 @@ export function collectLinks(cells: GridCell[], focus: string) {
         peer: b === focus ? parent : child.key,
         direction: b === focus ? 'upstream' : 'downstream',
         recorded: used.has(a),
-        restricted: child.restricted,
-        facts: (child.inputs ?? []).filter(({ input }) => getId(input.key) === a),
+        restricted: !!child.restricted,
+        facts: ('seeder' in child ? [] : (child.inputs ?? [])).filter(({ input }) => getId(input.key) === a),
       })
     }
   }
@@ -62,6 +75,9 @@ export function GridLegend({ cells, children }: { cells: GridCell[]; children: R
             仅显示状态
           </span>
         )}
+        <span style={{ color: colors.creation }} title="橙色实线为实际登记，虚线为预计创建">
+          Seeder →
+        </span>
         <span style={{ color: colors.upstream }}>上游 →</span>
         <span style={{ color: colors.downstream }}>→ 下游</span>
         <span>
@@ -112,14 +128,14 @@ export function GridLines({ coords, focus, links, hot, width, height }: Selectio
         const active = getId(peer) === hot
         const muted = isolate && !active
         return (
-          <g key={JSON.stringify([a, b])} fill="none" opacity={muted ? 0.17 : 1} strokeLinejoin="round">
+          <g key={JSON.stringify([a, b, direction])} fill="none" opacity={muted ? 0.17 : 1} strokeLinejoin="round">
             <path d={path} className="lineGap" />
             <path
               d={path}
               data-direction={direction}
               data-muted={muted}
               stroke={colors[direction]}
-              strokeWidth={active ? 3 : 2}
+              strokeWidth={active ? 4 : 3}
               strokeDasharray={recorded ? undefined : '4 3'}
               markerEnd={'url(#tip-' + direction + ')'}
             />
