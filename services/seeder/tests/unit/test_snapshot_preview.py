@@ -11,6 +11,31 @@ from scenarios.template_scenario import PRICING, ROLLOVER, VALUATION
 from seedrail_seeder.snapshot_preview import serve_preview, simulate_group
 
 
+def test_project_midweek_chain(monkeypatch):
+    """Project only group business days and stop before an incomplete date.
+
+    :param monkeypatch: Isolated cell limit for a two-date trading simulation.
+    :returns: None.
+    """
+    monkeypatch.setattr("seedrail_seeder.snapshot_preview.MAX_FORECAST_TASKS", 4)
+    template = PRICING.replace("ALL_WEEKDAYS", "WEDNESDAYS")
+    result = asyncio.run(
+        simulate_group(
+            "pricing", template, "2026-12-02", {"portfolio": "EU"}, forecast_end="2026-12-20"
+        )
+    )
+    assert result["truncated"]
+    assert [d["day"] for d in result["days"]] == ["2026-12-02", "2026-12-09"]
+    assert all(d["paused"] and not d["skipped"] for d in result["days"])
+    assert "argv" not in str(result)
+    one = asyncio.run(
+        simulate_group(
+            "pricing", template, "2026-12-02", {"portfolio": "EU"}, forecast_end="2026-12-04"
+        )
+    )
+    assert one == dict(days=result["days"][:1], truncated=False)
+
+
 @pytest.mark.parametrize(
     "expression,rollover",
     [

@@ -40,6 +40,9 @@ def test_reorganize_markets(tmp_path):
         async with open_market(tmp_path) as desk:
             europe = make_change("", name="Europe", parent_id="")
             await reject_change(desk, "create_folder", europe, "permission_denied", desk.read)
+            await reject_change(
+                desk, "create_folder", make_change("", name="Europe"), "unknown_folder"
+            )
             region = await send_action(desk, "create_folder", europe)
             assert await send_action(desk, "create_folder", europe) == region
             await reject_change(desk, "create_folder", europe | dict(name="EU"), "request_changed")
@@ -56,21 +59,32 @@ def test_reorganize_markets(tmp_path):
             await reject_change(
                 desk, "delete_folder", make_change("", **region), "folder_not_empty"
             )
-            for parent in (child, region):
-                move = make_change("", **region, parent_id=parent["folder_id"], name="Europe")
-                await reject_change(desk, "update_folder", move, "folder_cycle")
-            move = make_change("", **child, name="Europe", parent_id="")
-            await reject_change(desk, "update_folder", move, "folder_exists")
-            await reject_change(desk, "update_folder", move | dict(folder_id=""), "unknown_folder")
+            rename = make_change("", **child, name="UK")
+            for parent in ("", region["folder_id"], child["folder_id"]):
+                await reject_change(
+                    desk, "rename_folder", dict(rename, parent_id=parent), "unexpected_parent"
+                )
+            old = await desk.post("update_folder", json=dict(rename, parent_id=""))
+            assert old.status_code == 404
             await reject_change(
-                desk, "update_folder", make_change("", **child, name="UK"), "unknown_folder"
+                desk, "rename_folder", rename | dict(folder_id=""), "unknown_folder"
             )
-            uk = await send_action(
-                desk, "update_folder", make_change("", **child, name="UK", parent_id="")
+            sibling = await send_action(
+                desk, "create_folder", make_change("", name="Rates", parent_id=region["folder_id"])
+            )
+            await reject_change(desk, "rename_folder", dict(rename, name="rates"), "folder_exists")
+            await send_action(desk, "delete_folder", make_change("", **sibling))
+            uk = await send_action(desk, "rename_folder", rename)
+            assert await send_action(desk, "rename_folder", rename) == uk
+            assert (
+                dict(**uk, name="UK", parent_id=region["folder_id"])
+                in (await send_action(desk, "status"))["folders"]
             )
             assert uk["folder_id"] == child["folder_id"] and uk["stamp"] != child["stamp"]
             await reject_change(desk, "delete_folder", make_change("", **child), "folder_changed")
-            await reject_change(desk, "update_folder", move, "folder_changed")
+            await reject_change(
+                desk, "rename_folder", make_change("", **child, name="FX"), "folder_changed"
+            )
             archived = await send_action(desk, "delete_folder", make_change("", **uk))
             assert archived == {"deleted": child["folder_id"]}
             await reject_change(desk, "delete_folder", make_change("", **uk), "unknown_folder")
@@ -98,14 +112,14 @@ def test_reorganize_markets(tmp_path):
     asyncio.run(restore_tree())
 
 
-def test_move_pricing(tmp_path):
-    """Move a template during editing without taking ownership or losing drafts.
+def test_preserve_pricing(tmp_path):
+    """Keep pricing in its original folder while an editor renames the desk.
 
     :param tmp_path: Empty library.
     :returns: None.
     """
 
-    async def move_file():
+    async def rename_desk():
         """Check that version and folder stamps have different scopes.
 
         :returns: None.
@@ -127,26 +141,21 @@ def test_move_pricing(tmp_path):
             file = catalog["files"][0]
             assert file["folder_id"] == folder_id and file["template"] == "pricing"
             assert file["head"] == catalog["versions"][0]["version"] and not file["active"]
-            move = make_change(folder_id="", stamp=file["stamp"])
-            await reject_change(desk, "move_file", move, "permission_denied", desk.read)
-            await reject_change(desk, "move_file", move | dict(template="nav"), "unknown_template")
-            await reject_change(desk, "move_file", move | dict(folder_id="lost"), "unknown_folder")
-            await reject_change(desk, "move_file", move | dict(folder_id=None), "unknown_folder")
-            moved = await send_action(desk, "move_file", move, desk.bob)
-            assert moved["stamp"] != file["stamp"] and moved["folder_id"] == ""
-            assert await send_action(desk, "move_file", move, desk.bob) == moved
-            stale = make_change(folder_id=folder_id, stamp=file["stamp"])
-            await reject_change(desk, "move_file", stale, "file_changed")
-            await send_action(desk, "delete_folder", make_change("", **target))
+            assert "stamp" not in file
+            response = await desk.post(
+                "move_file", json=make_change(folder_id=""), headers=desk.bob
+            )
+            assert response.status_code == 404
+            await send_action(desk, "rename_folder", make_change("", **target, name="东京行情"))
             current = await send_action(desk, "status")
             assert current["versions"] == catalog["versions"]
-            assert current["files"] == [file | moved]
+            assert current["files"] == [file]
             update = make_change(**tokyo, source=PRICING.replace("exchange", "backup"))
             await reject_change(desk, "save", update, "branch_owner_required", desk.bob)
             await send_action(desk, "save", update)
             assert (await send_action(desk, "status"))["files"] == current["files"]
 
-    asyncio.run(move_file())
+    asyncio.run(rename_desk())
 
 
 def test_upgrade_library(tmp_path):
@@ -178,12 +187,13 @@ def test_upgrade_library(tmp_path):
         )
 
     async def open_library():
-        """Verify existing IDs appear once in the root with independent move stamps.
+        """Verify existing IDs appear once in the root without location tokens.
 
         :returns: Folder metadata for comparison after restart.
         """
         async with open_market(tmp_path) as desk:
             assert await send_action(desk, "save_as", json.loads(old_request)) == receipt
+            assert await send_action(desk, "receipt", dict(request_id="march-quote")) == receipt
             saved = await send_action(
                 desk, "read", dict(template="pricing", version="march-prices")
             )
@@ -198,9 +208,7 @@ def test_upgrade_library(tmp_path):
             assert not any(r["version"] == "reference" for r in catalog["versions"])
             files = catalog["files"]
             assert [f["template"] for f in files] == ["nav", "pricing"]
-            assert len({f["stamp"] for f in files}) == 2 and all(
-                f["folder_id"] == "" for f in files
-            )
+            assert all(f["folder_id"] == "" for f in files)
             return files
 
     assert asyncio.run(open_library()) == asyncio.run(open_library())

@@ -6,10 +6,10 @@ import { VersionTools } from './version_tools'
 
 export function VersionShelf({ desk: d }: { desk: ConfigDesk }) {
   const { head } = d.graph!
-  const active = d.file!.active
 
   function renderVersion(row: VersionSummary) {
     const selected = row.version === d.opened?.version
+    const active = d.file!.published === row.version
     const label = showVersion(row)
     const review = d.catalog.reviews?.find(
       (r) => r.merged === row.version || (r.version === row.version && r.state === 'open'),
@@ -29,9 +29,9 @@ export function VersionShelf({ desk: d }: { desk: ConfigDesk }) {
           <div className="versionSummary">
             <div className="versionName">
               <strong>{label}</strong>
-              {row === head && (
+              {(row === head || active) && (
                 <span className="badge" data-state={active ? 'Success' : ''}>
-                  当前主线 · {active ? '已激活' : '未激活'}
+                  {row === head ? '最新主线' : '历史主线'} · {active ? '已激活' : '未激活'}
                 </span>
               )}
               {selected && <small className="currentVersion">当前打开</small>}

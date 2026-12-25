@@ -5,6 +5,8 @@ import {
   canAccess,
   changeView,
   DeskEvent,
+  executionTitle,
+  showExecution,
   DeskReceipt,
   openTask,
   RouteState,
@@ -34,8 +36,8 @@ export function RequestList({ route }: { route: RouteState }) {
           onClick={() => changeView({ page: 'requests', request: r.request_id })}
         >
           <div>
-            <strong>{r.key.task_instance_id}</strong>
-            <small>
+            <strong title={r.key.task_instance_id}>{r.key.task_instance_id}</strong>
+            <small title={r.request_id}>
               {r.key.as_of_date}　{r.request_id}
             </small>
           </div>
@@ -77,16 +79,18 @@ export function ReceiptDetail({ id }: { id: string }) {
             <StatusBadge state={r.status} />　{r.reason}
           </p>
           {r.execution && (
-            <p>
-              执行 #{r.execution_id}　{r.execution.state}
+            <p title={executionTitle(r.execution_id)}>
+              执行 {showExecution(r.execution.execution_number)}　{r.execution.state}
             </p>
           )}
-          {r.status === 'confirmation_required' && !result.error && (
+          {r.status === 'confirmation_required' && r.can_reconfirm && !result.error && (
             <button disabled={busy} onClick={confirmAgain}>
               确认重新发送原请求
             </button>
           )}
-          {r.key && canAccess(session, 'view') && <button onClick={() => openTask(r.key, r.source)}>查看实例</button>}
+          {r.key && canAccess(session, 'view') && (
+            <button onClick={() => openTask(r.key, r.source, {}, r.execution_id)}>查看实例</button>
+          )}
         </>
       )}
     </article>
@@ -102,7 +106,7 @@ export function AuditTrail({ route }: { route: RouteState }) {
     request_id: '请求 ID',
     task_instance_id: '任务 ID',
     as_of_date: '业务日期',
-    execution_id: '执行 ID',
+    execution_number: '执行序号',
   }
   return (
     <section className="card">
@@ -132,7 +136,8 @@ export function AuditTrail({ route }: { route: RouteState }) {
             {showTime(r.at)}　{r.principal || '未认证'}　{actions[r.operation] || r.operation}　{showText(r.result)}
           </summary>
           <p>
-            {r.task_instance_id}　{r.as_of_date}　执行 {r.execution_id || '—'}　{r.request_id}
+            {r.task_instance_id}　{r.as_of_date}　
+            <span title={executionTitle(r.execution_id)}>执行 {showExecution(r.execution_number)}</span>　{r.request_id}
           </p>
           <pre>{r.context}</pre>
         </details>

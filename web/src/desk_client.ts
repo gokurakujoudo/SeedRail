@@ -5,15 +5,42 @@ export type DeskSession = {
   principal: string
   csrf: string
   rights: string[]
+  folders?: Record<string, string[]>
   expires_at: number
   must_change: boolean
 }
 export type FeedNode = { target?: TaskKey; required?: string; rule?: string; n?: number; children?: FeedNode[] }
-export type InputFact = { key: TaskKey; state: string; execution_id: number }
+export type InputFact = {
+  key: TaskKey
+  state: string
+  execution_id: number
+  execution_number?: number
+  required?: string
+  task_instance_version?: number
+}
+export function showExecution(number?: number) {
+  return number ? '#' + number : '—'
+}
+export function executionTitle(id?: number) {
+  return id ? '全局执行 ID：' + id : undefined
+}
+export function showEvidence(fact: InputFact) {
+  const hit = fact.required ? fact.required === fact.state : ['Success', 'Skipped'].includes(fact.state)
+  return [
+    hit ? '命中' : '参与计数',
+    fact.state ?? '未登记',
+    fact.task_instance_version != null ? 'v' + fact.task_instance_version : '',
+    fact.execution_id ? showExecution(fact.execution_number) : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 export type TaskRecord = {
   key: TaskKey
   source: string
   version: number
+  limited?: boolean
+  restricted?: boolean
   owner?: string
   group: string
   active_id: number
@@ -30,7 +57,25 @@ export type TaskRecord = {
   best_result?: { state: string; execution_id: number; task_instance_version: number }
 }
 export type ExecutionFact = {
+  definition?: {
+    depends?: FeedNode
+    expected_exit_codes?: number[] | null
+    parameters: Record<string, unknown>
+    task_id: string
+    argv: string[] | null
+    template: string
+    group: string
+    version: string
+    not_before: string
+    deadline: string
+    scope: string[]
+    submission?: string
+  }
+  manual_action?: string
+  dispatched_at?: string
+  restricted?: boolean
   execution_id: number
+  execution_number?: number
   version: number
   worker: string
   state: string
@@ -56,6 +101,7 @@ export type WorkerRecord = {
 }
 export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
 export type DeskReceipt = {
+  can_reconfirm?: boolean
   key: TaskKey
   request_id: string
   status: string
@@ -63,6 +109,7 @@ export type DeskReceipt = {
   source: string
   action: string
   execution_id: number
+  execution_number?: number
   execution?: ExecutionFact
   definition?: Record<string, unknown>
   preview_id?: string
@@ -75,6 +122,7 @@ export type DeskEvent = {
   seq: number
   request_id: string
   execution_id: number
+  execution_number?: number
   task_instance_id: string
   as_of_date: string
   context: string
@@ -117,6 +165,7 @@ export const meanings: RouteState = {
   not_dispatched: '尚未派发',
   stream_unavailable: '日志文件不存在',
   awaiting_worker_record: '正在等待 Worker 建档',
+  worker_record_missing: '执行已结束，Worker 没有对应的日志记录',
   log_offset_beyond_end: '日志已截断，请从头重读',
   scheduler_unreachable: '无法连接 Scheduler',
   offline: '离线',
@@ -144,17 +193,28 @@ export function showTime(value: string) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
 }
 export function canAccess(s: DeskSession, right: string) {
-  return (
-    s.rights.includes(right) ||
-    (right === 'config_view' && s.rights.some((grant) => grant.startsWith('config_'))) ||
-    (right != 'logs' && s.rights.includes('admin'))
-  )
+  const grants = [...s.rights, ...Object.values(s.folders ?? {}).flat()]
+  const read = ['audit', 'task_execute', 'task_view', 'one_off_task_execute']
+  if (right === 'accounts') return s.principal === 'admin' || s.rights.includes('audit')
+  if (right === 'workers') return s.rights.some((r) => read.slice(0, 3).includes(r))
+  if (right === 'view') return grants.some((r) => read.includes(r))
+  if (right === 'config_view') return grants.some((r) => r.startsWith('task_group_config_') || r === 'audit')
+  if (right === 'seeders') return grants.some((r) => r === 'task_execute' || r === 'audit')
+  return grants.includes(right === 'temporary' ? 'one_off_task_execute' : right)
 }
 export function changeView(route: RouteState) {
   location.hash = new URLSearchParams(route).toString()
 }
-export function openTask(key: TaskKey, source: string, params: RouteState = {}) {
-  changeView({ ...params, page: 'tasks', id: key.task_instance_id, date: key.as_of_date, source, run: '' })
+export function openTask(key: TaskKey, source: string, params: RouteState = {}, execution?: number, version?: number) {
+  changeView({
+    ...params,
+    page: 'tasks',
+    id: key.task_instance_id,
+    date: key.as_of_date,
+    source,
+    run: execution ? String(execution) : '',
+    runVersion: !execution && version != null ? String(version) : '',
+  })
 }
 export function readRoute(): RouteState {
   return Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
@@ -197,7 +257,7 @@ export function useSnapshot<T>(path: string, source?: string, interval = 4000, e
   const session = useContext(SessionContext)
   return useQuery({
     enabled,
-    queryKey: [path, source],
+    queryKey: [path, source, session.principal, session.rights, session.folders],
     queryFn: async ({ signal }) => {
       const data = await sendRequest<T>(path, session, undefined, signal)
       if (source && (data as ViewPage<unknown>).source !== source) throw Error(meanings.runtime_changed)

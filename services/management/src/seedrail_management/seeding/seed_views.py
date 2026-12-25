@@ -1,6 +1,8 @@
 """Expose manual and Worker-initiated seeding through one protected submission path."""
 
 import asyncio
+import json
+from hashlib import sha256
 from typing import Any
 
 import httpx
@@ -11,8 +13,10 @@ from ..config.config_models import ManagementSettings
 from ..config.config_rules import check_source
 from ..config.config_service import ConfigService
 from ..config.preview_runner import run_preview
+from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
 from .seed_delivery import SeedDelivery
 from .seed_inputs import MainSelection
+from .seed_preview import inspect_successor
 from .seed_registry import collect_series, list_templates, read_publication, select_main
 
 
@@ -41,8 +45,26 @@ class SeedViews:
         self.delivery = SeedDelivery(self.db, client, settings.scheduler)
         self.lock = asyncio.Lock()
         app.get("/v1/seeders")(self.list_series)
-        app.post("/v1/seeders/publish")(self.publish_main)
+        app.get("/v1/seeders/preview")(self.preview_successor)
+        app.post("/v1/config/publish")(self.publish_main)
         app.get("/v1/seeders/fields")(self.read_fields)
+
+    async def preview_successor(
+        self, request: Request, execution_id: int, source: str
+    ) -> dict[str, Any]:
+        """Read a forecast or the exact delivery associated with a Seeder attempt.
+
+        :param request: Authenticated observation.
+        :param execution_id: Pinned Scheduler attempt.
+        :param source: Expected runtime identity.
+        :returns: Forecast or historical record.
+        :raises ProtocolError: Attempt unavailable, stale or unauthorized.
+        """
+        user = self.config.sessions.check_request(request)
+        user.require_access("read_formal")
+        result = await inspect_successor(self.delivery, user, execution_id, source)
+        self.config.verify_user(request, user)
+        return result
 
     async def read_fields(self, request: Request, template: str, version: str) -> dict[str, Any]:
         """Read only parameter declarations for the selected active version.
@@ -54,7 +76,7 @@ class SeedViews:
         :raises ProtocolError: The snapshot is unavailable or not allowed.
         """
         user = self.config.sessions.check_request(request)
-        user.require_access("seed")
+        user.require_access(EXECUTE, template_path(self.db, template))
         row = read_publication(self.db, template)
         if not row or row["version"] != version:
             raise ProtocolError("inactive_group")
@@ -62,6 +84,7 @@ class SeedViews:
             run_preview, template=template, source=check_source(row["source"])
         )
         self.config.verify_user(request, user)
+        user.require_access(EXECUTE, template_path(self.db, template))
         return result
 
     async def list_series(self, request: Request) -> dict[str, Any]:
@@ -74,17 +97,26 @@ class SeedViews:
         user = self.config.sessions.check_request(request)
         groups = []
         source = ""
-        if user.allows_access("view") or user.allows_access("seed"):
-            runtime = await self.delivery.read_runtime()
-            source = runtime["source"]
-            groups = collect_series(self.db, runtime["items"])
-            for group in groups:
-                if not read_publication(self.db, group["template"]):
-                    group["status"] = "inactive"
-        else:
-            user.require_access("config_merge")
+        user.require_access("read_formal")
+        runtime = await self.delivery.read_runtime()
+        source = runtime["source"]
+        groups = collect_series(self.db, runtime["items"], user.allowed_folders("read_formal"))
+        templates = [
+            dict(
+                t,
+                can_run=user.allows_access(EXECUTE, folder_path(self.db, t["folder_id"])),
+                can_read=user.allows_access(
+                    "task_group_config_view", folder_path(self.db, t["folder_id"])
+                ),
+            )
+            for t in list_templates(self.db)
+            if user.allows_access("read_formal", folder_path(self.db, t["folder_id"]))
+        ]
+        for group in groups:
+            if not any(t["template"] == group["template"] and t["version"] for t in templates):
+                group["status"] = "inactive"
         self.config.verify_user(request, user)
-        return dict(templates=list_templates(self.db), groups=groups, source=source)
+        return dict(templates=templates, groups=groups, source=source)
 
     async def publish_main(self, request: Request) -> dict[str, Any]:
         """Enable the current main or deactivate all future dates.
@@ -95,16 +127,42 @@ class SeedViews:
         :raises ValueError: Invalid selection.
         """
         user = self.config.sessions.check_request(request)
-        user.require_access("config_merge")
         item = MainSelection.model_validate_json(await request.body())
+        fingerprint = sha256(("publish" + item.model_dump_json()).encode()).hexdigest()
         async with self.lock:
-            self.config.verify_user(request, user)
             with self.db:
-                select_main(self.db, item.template, item.head, item.active)
+                self.db.execute("BEGIN IMMEDIATE")
+                self.config.verify_user(request, user)
+                user.require_access(APPROVE, template_path(self.db, item.template))
+                prior = self.config.library.read_receipt(
+                    user.principal, item.request_id, fingerprint
+                )
+                if prior:
+                    return prior
+                row = self.db.execute(
+                    "SELECT sequence FROM publication_revision WHERE template=?", (item.template,)
+                ).fetchone()
+                if (row[0] if row else 0) != item.sequence:
+                    raise ProtocolError("main_changed")
+                before = read_publication(self.db, item.template)
+                select_main(self.db, item.template, item.head, item.active, item.version)
+                result = dict(active=item.active, sequence=item.sequence + 1)
+                self.db.execute(
+                    "INSERT INTO template_receipts VALUES(?,?,?,?)",
+                    (user.principal, item.request_id, fingerprint, json.dumps(result)),
+                )
+                self.config.library.bind_receipt(
+                    user.principal,
+                    item.request_id,
+                    template_path(self.db, item.template),
+                )
                 self.store.write_event(
                     user.principal,
                     "seed_publish",
                     "active" if item.active else "inactive",
-                    context=item.model_dump_json(),
+                    item.request_id,
+                    context=json.dumps(
+                        dict(item.model_dump(), previous=before["version"] if before else None)
+                    ),
                 )
-        return dict(active=item.active)
+        return result

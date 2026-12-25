@@ -38,12 +38,15 @@ const market = {
     },
   ],
 }
-function openDesk(rights = ['admin'], groups = [market]) {
+function openDesk(rights = profile.rights, groups = [market], link = '') {
   const net = makeNetwork()
   net.data.session = { ...profile, rights }
   net.data.seeders = {
     source: 'run-a',
-    templates: [template, { template: 'nav', head: 'nav1', version: null, official: 1 }],
+    templates: [
+      { ...template, can_read: rights.includes('task_group_config_edit'), can_run: rights.includes('task_execute') },
+      { template: 'nav', head: 'nav1', version: null, official: 1 },
+    ],
     groups,
   }
   net.data['seeders/fields'] = {
@@ -53,7 +56,7 @@ function openDesk(rights = ['admin'], groups = [market]) {
       source: { display_title: '行情源', type: 'str', default: 'exchange' },
     },
   }
-  history.replaceState({}, '', '/#page=seeders')
+  history.replaceState({}, '', '/#page=seeders' + link)
   render(<SessionGate />)
   return net
 }
@@ -64,8 +67,24 @@ afterEach(() => {
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 const fill = async (name: string | RegExp, value: string) =>
   fireEvent.change(await screen.findByLabelText(name), { target: { value } })
+it('chooses the parameter series behind a linked execution even when two feeds share a rendered group ID', async () => {
+  const alternate = { ...market, series: 'secondary', parameters: { ...market.parameters, size: 1 } }
+  const net = openDesk(
+    profile.rights,
+    [alternate, market],
+    '&execution=31&source=run-a&template=pricing&group=pricing.UK',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    definition: { template: 'pricing', group: 'pricing.UK', parameters: { size: 2, portfolio: 'UK' } },
+  }
+  await screen.findByText('Seed 历史 · 2')
+  const chosen = screen.getByRole('button', { name: /size=2/ })
+  expect(chosen.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: /size=1/ }).getAttribute('aria-pressed')).toBe('false')
+})
 it('shows live dates, effective inputs and automatic preservation to a read-only operator', async () => {
-  openDesk(['view'])
+  openDesk(['audit'])
   await click(/portfolio=UK/)
   expect(screen.queryByRole('button', { name: '手工 Seed' })).toBeNull()
   await click('2026-02-05')
@@ -74,17 +93,8 @@ it('shows live dates, effective inputs and automatic preservation to a read-only
   await click('查看任务实例')
   expect(location.hash).toContain('seeder.pricing.UK')
 })
-it('allows the merger to publish or stop a group with an observed head', async () => {
-  const net = openDesk(['config_merge'], [])
-  net.data['seeders/publish'] = {}
-  await click(/主线激活管理/)
-  await click('激活 v2')
-  await screen.findByText('已激活主线版本')
-  await click('停用模板')
-  await screen.findByText('已停用模板')
-})
 it('binds a manual date to parameters, then confirms exactly one collision', async () => {
-  const net = openDesk(['seed'])
+  const net = openDesk(['task_execute'])
   await click('手工 Seed')
   await screen.findByRole('option', { name: 'pricing · v1' })
   await fill(/Task Group Template/, 'pricing')

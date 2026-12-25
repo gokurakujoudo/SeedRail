@@ -1,0 +1,126 @@
+.matrix {
+  --upstream: #1d63c8;
+  --downstream: #a43985;
+}
+.matrix :is(.matrixCell, .stateSwatch) {
+  --state-color: #96a6b3;
+}
+.matrix [data-state='Success'] {
+  --state-color: #219368;
+}
+.matrix [data-state='Running'] {
+  --state-color: #196cce;
+}
+.matrix [data-state='Ready'] {
+  --state-color: #52b6d5;
+}
+.matrix [data-state='WaitTime'] {
+  --state-color: #f1ba3d;
+}
+.matrix [data-state='WaitDependency'] {
+  --state-color: #dc861e;
+}
+.matrix [data-state='Paused'] {
+  --state-color: #9161c5;
+}
+.matrix [data-state='Failure'] {
+  --state-color: #dc4346;
+}
+.matrix [data-state='Error'] {
+  --state-color: #a91d54;
+}
+.matrix [data-state='Overdue'] {
+  --state-color: #c05622;
+}
+.matrix [data-state='Skipped'] {
+  --state-color: #6c949f;
+}
+.matrix [data-state='Cancelled'] {
+  --state-color: #59687b;
+}
+.matrix [data-state='Abolished'] {
+  --state-color: #584351;
+}
+.stateSwatch {
+  display: inline-block;
+  background: var(--state-color);
+  width: 11px;
+  height: 11px;
+  border-radius: 1px;
+}
+.matrixLegend,
+.matrixLegend div,
+.matrixLegend span,
+.relationTitle {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.matrixLegend {
+  padding: 0;
+  gap: var(--space-3);
+  min-height: 20px;
+  white-space: nowrap;
+  font-size: 12px;
+  overflow: auto;
+  flex: none;
+}
+.matrixLegend div {
+  gap: var(--space-4);
+}
+.matrixLegend div:first-child {
+  padding-right: var(--space-3);
+}
+.matrixLegend b {
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+.matrixLegend small {
+  font-size: 12px;
+}
+.matrixLegend div:last-child {
+  margin-left: auto;
+  font-weight: 600;
+}
+.linkSample {
+  width: 21px;
+  height: 0;
+  border-top: 2px solid currentColor;
+  flex: none;
+}
+.linkSample.unused {
+  border-top-style: dashed;
+}
+.matrix footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  min-height: 32px;
+  flex: none;
+  white-space: nowrap;
+  overflow: auto;
+}
+.matrix footer button {
+  font-size: 13px;
+  min-height: var(--control-height);
+  padding: var(--space-2) var(--space-3);
+}
+.matrix footer .instanceName {
+  border: 0;
+  padding: var(--space-2);
+  color: var(--pine);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.stateSwatch.faded,
+.matrixCell[data-masked='true'] {
+  opacity: 0.38;
+}
+.matrixCanvas .matrixCell[data-masked='true'] {
+  cursor: default;
+}
+.matrix footer b {
+  font-weight: 600;
+}

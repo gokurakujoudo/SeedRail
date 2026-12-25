@@ -111,7 +111,7 @@ function SignIn({
               退出登录
             </button>
           )}
-          <footer>SeedRail　/　0.0.9　·　本机服务</footer>
+          <footer>SeedRail　/　0.0.10　·　本机服务</footer>
         </form>
       </section>
     </main>
@@ -175,7 +175,7 @@ export function SessionGate() {
     const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('seedrail') : null
     if (channel)
       channel.onmessage = (e) => {
-        if (e.data === 'session') listener()
+        if (e.data === 'session' || e.data === 'accounts') listener()
       }
     window.addEventListener('verify-session', listener)
     document.addEventListener('visibilitychange', listener)
@@ -212,10 +212,12 @@ export function SessionGate() {
   }
   if (session === undefined) return <main className="loading">正在核验会话…</main>
   if (!session || editing || session.must_change)
-    return <SignIn key={session?.csrf || 'login'} session={session} finishLogin={installSession} leaveDesk={leaveDesk} />
+    return (
+      <SignIn key={session?.csrf || 'login'} session={session} finishLogin={installSession} leaveDesk={leaveDesk} />
+    )
   return (
     <SignedDesk
-      key={session.csrf + session.rights.join(',')}
+      key={session.csrf + JSON.stringify([session.rights, session.folders])}
       session={session}
       leaveDesk={leaveDesk}
       changePassword={() => setEditing(true)}

@@ -5,19 +5,20 @@ export const logTime = '2026-02-09T09:00:00Z'
 export const profile = {
   principal: 'Alice',
   csrf: 's77',
-  rights: ['admin', 'logs'],
+  rights: ['task_execute', 'one_off_task_execute', 'audit', 'task_group_config_edit', 'task_group_config_approval'],
   expires_at: Date.now() / 1000 + 3200,
   must_change: false,
 }
 export const initialRun = {
   execution_id: 1,
+  execution_number: 1,
   version: 0,
   worker: 'market',
   state: 'Failure',
   started_at: logTime,
   finished_at: logTime,
   exit_code: 2,
-  inputs: [{ key: fridayKey, state: 'Success', execution_id: 44 }],
+  inputs: [{ key: fridayKey, state: 'Success', execution_id: 44, execution_number: 3 }],
   assignments: [{ worker: 'market', dispatch_seq: 1 }],
 }
 export const workerRow = {
@@ -37,6 +38,10 @@ export const taskRow = {
   ...observed,
   key: taskKey,
   group: 'prices.A',
+  template: 'pricing',
+  configurable: true,
+  total_attempts: 2,
+  state_changed_at: logTime,
   version: 0,
   owner: null,
   active_id: 2,
@@ -61,16 +66,17 @@ export const receipt = {
 }
 export function makeNetwork() {
   const data: Record<string, unknown> = {
+    'one-off-folders': { '': 'Task Group Root' },
     session: profile,
     'session/login': profile,
     'session/activity': profile,
     'session/logout': {},
     'account/password': {},
-    instances: { ...observed, total: 33, items: [taskRow] },
+    instances: { ...observed, total: 33, group_total: 33, items: [taskRow] },
     'instances/detail': taskRow,
     executions: {
       ...observed,
-      items: [initialRun, { ...initialRun, execution_id: 2, state: 'Ready', stop_pending: false }],
+      items: [initialRun, { ...initialRun, execution_id: 2, execution_number: 2, state: 'Ready', stop_pending: false }],
     },
     workers: { ...observed, items: [workerRow] },
     operations: { items: [receipt] },

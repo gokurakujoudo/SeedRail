@@ -1,6 +1,8 @@
-# SeedRail 0.0.9 · 本机 Web 监控台
+# SeedRail 0.0.10 · 本机 Web 监控台
 
-Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置权限独立授予，当前版本不提供生产发布或全局依赖图。
+Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置与运行独立授权。参阅[两种 Grid 和执行预览](runtime-grid.md)。
+
+桌面监控台的顶部导航高 44 像素。任务、Worker、配置、Seeder 和请求页面共用 2、4、8、12、16 像素的间距。任务列表每行高 30 像素，Grid 的日期列宽 48 像素，任务行高 36 像素。列表、Grid 和详情可独立滚动，切换选中项时保留工作区。
 
 ## 安装和开通账号
 
@@ -10,27 +12,27 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.9-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.10-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password
-& $desk account -o config $cfg -o principal alice -o action grant -o rights 'view,logs,temporary,operate,rerun'
+& $desk account -o config $cfg -o principal alice -o action grant -o rights 'task_execute,one_off_task_execute'
 & $desk serve -o config $cfg
 ```
 
 如果同版本的纯 API 包已经安装，先用 `pip install --force-reinstall --no-deps` 安装构建出的 Management wheel。浏览器访问 `http://127.0.0.1:8402/`，端口以配置为准。只在受信任的本机使用。Cookie 不按端口隔离，不要把这个 HTTP 服务代理到公网。数据库包含确认所需的命令和环境变量，须限制操作系统文件访问权限。
 
-管理员交互输入初始密码两次，长度 12 至 256 个字符。账号名沿用原 `principal`，保留任务归属和审计。新用户初始权限为空，已有用户开通登录时可跳过授权命令以保留原权限。首次登录和管理员重置后须先改密，改密成功后重新登录。
+管理员交互输入初始密码两次，长度 12 至 256 个字符。账号名沿用原 `principal`，保留任务归属和审计。新用户初始权限为空，已有用户开通登录时可跳过授权命令以保留原权限。普通用户首次登录和管理员重置后须先改密，改密成功后重新登录。网页中新建用户名和选择已有账号是两项独立操作。例如已有 Ann 时，输入 Anna 不会选中 Ann 或重置其密码。
 
 | 管理动作 | 效果 |
 | --- | --- |
 | `account -o action password` | 设置或重置密码，注销该用户所有 Web 会话，保留个人令牌 |
-| `account -o action grant -o rights 'view,operate'` | 替换整组权限，保留现有凭据。用 `none` 清空授权 |
+| `account -o action grant -o rights 'task_execute'` | 替换整组权限，保留现有凭据。用 `none` 清空授权 |
 | `access -o rights revoke` | 只撤销个人令牌。发放新令牌时指定的权限会同时用于 Web |
 | `account -o action disable` | 禁止登录，注销所有会话，撤销个人令牌，保留历史 |
 | `account -o action enable` | 允许使用账号密码重新登录，旧令牌和会话仍然失效 |
 
-表中各命令均需提供 `-o config` 和 `-o principal`。不要把用户名重新分配给另一人。只向可以操作 Worker 账户的人授予 `temporary`。管理员也要单独获得 `logs` 才能查看原始输出。完整权限表见[Management API](management-api.md)。
+表中各命令均需提供 `-o config` 和 `-o principal`。不要把用户名重新分配给另一人。只向可以操作 Worker 账户的人授予 `one_off_task_execute`。正式和临时日志分别归相应执行权。内建账号 `admin` 通过本机命令设置密码，登录后仅管理其他账号，不能修改自己的权限或密码。完整权限表见[Management API](management-api.md)。
 
 ## 登录、锁定与换班
 
@@ -40,9 +42,9 @@ Management 使用 Argon2id 存储密码验证信息。一个用户名在 60 秒�
 
 ## 从等待原因查到原始日志
 
-1. 在“任务”中按业务日期、任务组和实例状态筛选，每页 25 条。点击任务，核对业务日、版本、活动执行、最近执行与最佳结果。列表显示观测时间和帧号。失联时旧数据标明过时并禁用操作。
+1. 在“任务”中按业务日期段、任务组和实例状态筛选，每页 25 组。逐层展开任务组和任务 ID，按日期查看状态、更新时间、运行次数和版本。组行按权限提供模板、Seeder 配置和任务组 Grid 入口。实例行可打开详情、DAG 和依赖 Grid。列表显示观测时间和帧号。失联时旧数据标明过时并禁用操作。
 2. 周一的估值若依赖周五行情，点击“候选上游”会定位到周五。未登记时保留原键并说明缺失。候选列表不代表实际使用的结果，实际证据请看选中执行的“首次放行证据”。
-3. 在执行历史中固定执行编号。自动重试只提示新执行，切换编号后再看新日志。页面按运行库、执行 ID 和输出流读取原 Worker 的字节偏移，增量解码 UTF-8，保留最近 131072 个 UTF-16 代码单元。文件截断后点击“从头重读”。命令自行打印的秘密仍可能出现在日志中。
+3. 在执行历史中固定执行编号。自动重试只提示新执行，切换编号后再看新日志。页面按运行库、执行 ID 和输出流读取原 Worker 的字节偏移，增量解码 UTF-8，保留最近 131072 个 UTF-16 代码单元。文件截断后点击“从头重读”。未派发的执行没有命令日志，页面不会向 Worker 轮询。执行详情分别说明进程丢失、运行超时、启动失败、日志写入失败和错过最晚启动时间。Worker 尚未建档时，只有仍在途的执行会继续轮询。已结束的执行若缺少 Worker 记录，页面会明确提示缺失。命令自行打印的秘密仍可能出现在日志中。
 4. 在“Worker”分别看心跳、实际占用、预约和可新派容量。实际占用可能已包含在预约中。刷新页面不会解除存储故障。
 
 ## 临时任务、人工操作和恢复

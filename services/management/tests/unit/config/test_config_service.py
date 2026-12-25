@@ -22,7 +22,7 @@ def test_import_market(tmp_path):
         async with open_market(tmp_path) as desk:
             raw = ROLLOVER.replace("exchange", "feed8")
             imported = make_change("", source=raw, folder_id="")
-            assert (await desk.post("import", json=imported)).status_code == 403
+            assert (await desk.post("import", json=imported, headers=desk.read)).status_code == 403
             result = await send_action(desk, "import", imported, desk.admin)
             assert result == await send_action(desk, "import", imported, desk.admin)
             assert result["template"] == "pricing"
@@ -43,7 +43,7 @@ def test_import_market(tmp_path):
                 assert (await desk.post("import", json=msg, headers=desk.admin)).status_code == 422
             wrong = make_change("nav", source=raw)
             assert (await desk.post("import", json=wrong, headers=desk.admin)).status_code == 422
-            assert await send_action(desk, "status") == catalog
+            assert await send_action(desk, "status", headers=desk.read) == catalog
             copied = await send_action(desk, "save_as", make_change(**record, branch="伦敦"))
             assert (await send_action(desk, "read", dict(template="pricing", **copied)))[
                 "source"
@@ -134,7 +134,7 @@ def test_revoke_during_preview(tmp_path, monkeypatch):
                     if revoke:
                         with desk.store.db:
                             desk.store.db.execute(
-                                """UPDATE principals SET rights='{"principal":"alice","rights":["view"]}' WHERE name='alice'"""
+                                """UPDATE principals SET rights='{"principal":"alice","rights":["task_view"]}' WHERE name='alice'"""
                             )
                     else:
                         await send_action(

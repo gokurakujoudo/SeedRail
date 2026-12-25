@@ -8,9 +8,9 @@ def test_grant_research_access():
 
     :returns: None.
     """
-    editor = DeskIdentity(principal="alice", rights=frozenset({"config_edit"}))
-    assert editor.allows_access("config_view")
-    assert not editor.allows_access("view")
-    assert not DeskIdentity(principal="ops", rights=frozenset({"view"})).allows_access(
-        "config_view"
+    editor = DeskIdentity(principal="alice", rights=frozenset({"task_group_config_edit"}))
+    assert editor.allows_access("task_group_config_view")
+    assert not editor.allows_access("task_view")
+    assert not DeskIdentity(principal="ops", rights=frozenset({"task_view"})).allows_access(
+        "task_group_config_view"
     )

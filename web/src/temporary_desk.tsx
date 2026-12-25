@@ -42,6 +42,7 @@ export function buildTask(data: FormData, argv: string[]) {
 
 export function TemporaryDesk({ route }: { route: RouteState }) {
   const session = useContext(SessionContext)
+  const folders = useSnapshot<Record<string, string>>('one-off-folders')
   const [args, setArgs] = useState(['']),
     [issue, setIssue] = useState(''),
     [busy, setBusy] = useState(false)
@@ -50,6 +51,7 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
     setBusy(true)
     setIssue('')
     try {
+      if (!folders.data || folders.error) throw Error('请先确认运行目录')
       const task = buildTask(new FormData(e.currentTarget), args)
       const preview = await sendRequest<DeskReceipt>('temporary-tasks/preview', session, task)
       setArgs([''])
@@ -64,7 +66,17 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
   return (
     <form className="card taskForm" onSubmit={createPreview}>
       <h2>运行命令</h2>
-      <p>独立执行一次，与正式任务共用 Worker。预览不会占用槽位。</p>
+      <label>
+        运行目录
+        <select name="folder_id">
+          {Object.entries(folders.data ?? {}).map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {folders.error && <p role="alert">{folders.error.message}</p>}
       <div className="fields">
         <label>
           业务日期
@@ -217,7 +229,7 @@ function PreviewPanel({ id }: { id: string }) {
             {showText(r.status)}　{r.key?.task_instance_id}
           </p>
           {r.key && canAccess(session, 'view') && (
-            <button className="primary" onClick={() => openTask(r.key, r.source)}>
+            <button className="primary" onClick={() => openTask(r.key, r.source, {}, r.execution_id)}>
               查看任务实例
             </button>
           )}

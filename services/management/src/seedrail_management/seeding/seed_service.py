@@ -18,6 +18,7 @@ from ..config.config_rules import check_content, check_source
 from ..config.config_service import ConfigService
 from ..config.preview_runner import run_preview
 from ..identity.access_store import DeskIdentity
+from ..identity.folder_access import EXECUTE, template_path
 from .seed_delivery import build_document
 from .seed_inputs import SeedSelection
 from .seed_registry import read_publication
@@ -57,7 +58,7 @@ class SeedService(SeedViews):
         :raises ValueError: Invalid date, parameters or ambiguous fields.
         """
         user = self.config.sessions.check_request(request)
-        user.require_access("seed")
+        user.require_access(EXECUTE)
         body = check_source((await request.body()).decode())
         item = SeedSelection.model_validate(json.loads(body, object_pairs_hook=collect_fields))
         async with self.lock:
@@ -116,11 +117,21 @@ class SeedService(SeedViews):
         :raises sqlite3.Error: Cannot persist the submission intent.
         :raises ValueError: Invalid evaluated task definitions.
         """
+        path = template_path(self.db, item.template)
+        if user:
+            user.require_access(EXECUTE, path)
         actor = user.principal if user else None
         key = sha256(json.dumps([actor, parent, item.request_id]).encode()).hexdigest()
         fingerprint = sha256(item.model_dump_json().encode()).hexdigest()
+        if (
+            not user
+            and self.db.execute("SELECT 1 FROM continuation_skips WHERE id=?", (key,)).fetchone()
+        ):
+            return dict(status="disabled")
         previous = self.db.execute("SELECT * FROM seed_runs WHERE id=?", (key,)).fetchone()
         if previous:
+            if user:
+                user.require_access(EXECUTE, tuple(json.loads(previous["info"])["scope"]))
             if user and previous["fingerprint"] != fingerprint:
                 raise ProtocolError("request_changed")
             return dict(status=previous["status"], series=previous["series"])
@@ -143,6 +154,17 @@ class SeedService(SeedViews):
             if user:
                 raise ProtocolError("inactive_group")
             with self.db:
+                skipped = dict(
+                    template=item.template,
+                    scope=path,
+                    day=str(item.day),
+                    parent_execution=int(item.request_id),
+                    reason="inactive_group",
+                    official=version["official"] if version else None,
+                )
+                self.db.execute(
+                    "INSERT INTO continuation_skips VALUES(?,?)", (key, json.dumps(skipped))
+                )
                 self.db.execute(
                     "UPDATE seed_runs SET info=json_set(info,'$.reason','inactive_group') WHERE id=?",
                     (parent,),
@@ -176,7 +198,9 @@ class SeedService(SeedViews):
             for i in runtime["items"]
         ):
             raise ProtocolError("seeder_changed")
-        if version != read_publication(self.db, item.template):
+        if version != read_publication(self.db, item.template) or path != template_path(
+            self.db, item.template
+        ):
             raise ProtocolError("main_changed")
         same = next(
             (
@@ -194,6 +218,8 @@ class SeedService(SeedViews):
             include = False
             reason = "existing_seeder"
         elif same and include:
+            assert user
+            user.require_access(EXECUTE, tuple(same["scope"]))
             expected = same["version"]
             confirmation = sha256(
                 json.dumps([runtime["source"], group, day, expected, series, item.version]).encode()
@@ -218,6 +244,9 @@ class SeedService(SeedViews):
             group=group,
             day=day,
             actor=actor,
+            scope=path,
+            business_offsets=result["business_offsets"],
+            parent_execution=None if user else int(item.request_id),
             created=datetime.now(UTC).isoformat(),
             include=include,
             target=date.fromisoformat(spec["argv"][-1]).isoformat(),
@@ -250,6 +279,10 @@ class SeedService(SeedViews):
                 context=json.dumps([group, include, reason]),
             )
         status = await self.delivery.send_batch(
-            key, document, expected=expected, source=runtime["source"]
+            key,
+            document,
+            expected=expected,
+            source=runtime["source"],
+            grants=json.dumps(sorted(user.allowed_folders(EXECUTE)) if user else []),
         )
         return dict(status=status, series=series, reason=reason)

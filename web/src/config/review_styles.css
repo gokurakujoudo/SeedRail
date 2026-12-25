@@ -1,21 +1,7 @@
 @import './comparison_styles.css';
 @import './scenario_styles.css';
-#root:has(.reviewDesk) {
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
+#root:has(.reviewDesk) .configDesk {
   overflow: hidden;
-}
-#root:has(.reviewDesk) .mast {
-  padding: 0 16px;
-  gap: 24px;
-}
-#root:has(.reviewDesk) .mast nav a {
-  min-height: 44px;
-  font-size: 13px;
-}
-#root:has(.reviewDesk) .brand {
-  width: 115px;
 }
 #root:has(.reviewDesk) .pageTitle {
   display: none;
@@ -57,7 +43,7 @@
   margin: 0;
 }
 .reviewDesk .reviewHeader h2 {
-  font-size: 17px;
+  font-size: 15px;
   margin-right: auto;
 }
 .reviewDesk > .configLine,
@@ -65,25 +51,19 @@
 .reviewPolicy {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2) var(--space-3);
   flex-wrap: wrap;
 }
 .reviewDesk > .configLine {
-  padding: 4px 14px;
+  padding: var(--space-2) var(--space-3);
   background: #f4f7f6;
   border-bottom: 1px solid var(--line);
 }
-.reviewDesk :is(button, input, select, textarea):not(.monaco-editor *) {
-  min-height: 29px;
-  font: inherit;
-  border-radius: 5px;
-  padding: 4px 9px;
+.reviewDesk :is(button, input, select, textarea):not(:where(.monaco-editor *)) {
   margin: 0;
-  gap: 5px;
   min-width: 0;
 }
 .reviewDesk button:not(.monaco-editor *) {
-  font-weight: 550;
   justify-self: start;
 }
 .reviewDesk textarea {
@@ -100,7 +80,13 @@
 .reviewDesk label {
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-2);
+}
+.reviewDesk label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  min-height: var(--control-height);
 }
 .reviewDesk small {
   font-size: 12px;
@@ -108,7 +94,7 @@
   font-weight: 400;
 }
 .reviewDesk details {
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   border: none;
 }
 .reviewDesk summary {
@@ -125,12 +111,12 @@
 .sampleRows,
 .decisionBar section {
   display: grid;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
   align-content: start;
 }
 .reviewSection {
-  padding: 14px 18px;
+  padding: var(--space-3) var(--space-4);
   border: none;
   box-shadow: none;
   overflow: auto;
@@ -139,47 +125,47 @@
   width: 100%;
   text-align: left;
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  padding: 9px 14px;
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-3);
 }
 .proposalRow small {
   display: block;
 }
 .reviewPolicy {
   background: #f4f7f6;
-  padding: 8px;
-  gap: 20px;
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2) var(--space-4);
 }
 .reviewPolicy small {
   display: block;
 }
 .reviewHeader {
-  padding: 8px 16px 2px;
+  padding: var(--space-2) var(--space-3) var(--space-1);
   max-height: 29%;
   overflow: auto;
   flex: none;
 }
 .metaBar {
   color: #526860;
-  padding: 3px 0;
+  padding: var(--space-1) 0;
 }
 .metaBar span {
   border-left: 1px solid #c2cec8;
-  padding-left: 10px;
+  padding-left: var(--space-3);
   white-space: pre-wrap;
 }
 .reviewTabs {
   border-bottom: 1px solid #cbdad2;
-  padding: 0 12px;
-  gap: 3px;
+  padding: 0 var(--space-3);
+  gap: var(--space-2);
 }
 .reviewDesk .reviewTabs > button {
   background: none;
   border: 0;
   border-radius: 0;
   border-bottom: 3px solid transparent;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   color: #4d615b;
 }
 .reviewDesk .reviewTabs > button[aria-pressed='true'] {
@@ -188,14 +174,14 @@
 }
 .splitModes {
   margin-left: auto;
-  gap: 4px;
+  gap: var(--space-2);
 }
 .reviewDesk .splitModes button {
   font-size: 12px;
-  min-height: 24px;
-  padding: 3px 10px;
+  padding: var(--space-1) var(--space-3);
 }
 .reviewDesk .codeSurface {
+  flex: 1;
   height: 100%;
   min-height: 0;
 }
@@ -206,7 +192,7 @@
 }
 .reviewTimeline,
 .decisionBar {
-  padding: 14px 18px;
+  padding: var(--space-3) var(--space-4);
   overflow: auto;
   min-width: 0;
 }
@@ -214,7 +200,7 @@
   flex: 1;
 }
 .reviewTimeline article {
-  padding: 10px 0;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--line);
 }
 .reviewTimeline article .prBar {
@@ -222,39 +208,29 @@
 }
 .noteText {
   white-space: pre-wrap;
-  margin: 5px 0;
+  margin: var(--space-2) 0;
   overflow-wrap: anywhere;
 }
 .decisionBar {
-  width: min(45%, 490px);
+  width: clamp(340px, 36%, 440px);
   border-left: 1px solid var(--line);
   background: #f9fbfa;
 }
 .decisionBar section + section {
   border-top: 1px solid var(--line);
-  margin-top: 15px;
-  padding-top: 15px;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
 }
 @media (max-width: 740px) {
-  #root:has(.reviewDesk) .mast {
-    padding: 4px 10px 0;
-    gap: 0;
-  }
-  #root:has(.reviewDesk) .mast nav a {
-    min-height: 32px;
-  }
   .reviewDesk .reviewTabs > button {
-    padding: 6px 5px;
+    padding: var(--space-2);
   }
   .reviewDesk .reviewTabs svg {
     display: none;
   }
-  .reviewHeader {
-    padding: 6px 9px;
-  }
   .reviewDesk > .configLine {
-    padding: 4px;
-    gap: 3px;
+    padding: var(--space-2);
+    gap: var(--space-2);
   }
   .reviewDesk .configLine h2 {
     display: none;

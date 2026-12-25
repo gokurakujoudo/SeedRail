@@ -26,9 +26,9 @@ async def open_prices(desk):
     source = PRICING.replace("seeder.initial_state", "tasks.prices.initial_state")
     source += 'seeder.initial_state: "Paused" if source == "manual" else "Initialized"\n'
     main = await send_action(desk, "config/import", make_change(source=source), desk.admin)
-    return dict(template="pricing", head=main["version"], active=True), make_change(
-        version=main["version"], day="2026-02-06", parameters=dict(portfolio="UK")
-    )
+    return dict(
+        template="pricing", head=main["version"], active=True, sequence=0, request_id="activate"
+    ), make_change(version=main["version"], day="2026-02-06", parameters=dict(portfolio="UK"))
 
 
 def test_protect_market_dates(tmp_path):
@@ -49,23 +49,21 @@ def test_protect_market_dates(tmp_path):
         :raises AssertionError: The desk loses the exact confirmed version.
         """
         async with open_monitor(wire) as desk:
-            publisher = issue_header(desk.service.store, "release", ["config_merge"])
-            rights = issue_header(desk.service.store, "seed-op", ["seed"])
+            publisher = issue_header(desk.service.store, "release", ["task_group_config_approval"])
+            rights = issue_header(desk.service.store, "seed-op", ["task_execute"])
             publish, first = await open_prices(desk)
-            assert (await desk.get("seeders", headers=publisher)).json()["groups"] == []
+            assert (await desk.get("seeders", headers=publisher)).status_code == 403
             assert (
-                await desk.post("seeders/publish", json=publish, headers=rights)
+                await desk.post("config/publish", json=publish, headers=rights)
             ).status_code == 403
             assert (
                 await desk.post("seeders/run", json=first, headers=desk.viewer)
             ).status_code == 403
             assert (await desk.post("seeders/run", json=first, headers=rights)).status_code == 409
             assert (
-                await desk.post(
-                    "seeders/publish", json=dict(publish, head="old"), headers=publisher
-                )
+                await desk.post("config/publish", json=dict(publish, head="old"), headers=publisher)
             ).status_code == 409
-            await send_action(desk, "seeders/publish", publish, publisher)
+            await send_action(desk, "config/publish", publish, publisher)
             for change in [
                 dict(version="old"),
                 dict(confirmation="old"),
@@ -111,7 +109,15 @@ def test_protect_market_dates(tmp_path):
             await send_action(desk, "seeders/run", backfill, rights)
             current = InstanceKey("seeder.pricing.UK", date(2026, 2, 6))
             assert len(engine.tasks) == 4 and engine.tasks[current].active_id
-            snapshot = (await desk.get("seeders", headers=desk.viewer)).json()
+            from seedrail_management.management_command import parse_grants
+
+            hidden = {
+                "Authorization": "Bearer "
+                + desk.service.store.set_access(parse_grants("uk", "task_execute@uk"))
+            }
+            assert not (await desk.get("seeders", headers=hidden)).json()["groups"]
+            assert (await desk.get("seeders", headers=desk.viewer)).status_code == 403
+            snapshot = (await desk.get("seeders", headers=rights)).json()
             assert len(snapshot["groups"]) == 1 and snapshot["groups"][0]["status"] == "active"
             assert snapshot["groups"][0]["link"]["day"] == first["day"]
             assert "SEEDRAIL_CONTINUATION" not in str(snapshot)
@@ -126,6 +132,10 @@ def test_protect_market_dates(tmp_path):
                 desk, "seeders/run", dict(replacement, confirmation=prompt["confirmation"]), rights
             )
             assert current in engine.switching
+            selection = dict(execution_id=old.active_id, source=engine.source)
+            assert (await desk.get("seeders/preview", params=selection)).json()[
+                "status"
+            ] == "no_receipt"
             assert (await desk.get("seeders")).json()["groups"][0]["status"] == "waiting"
             from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
 
@@ -138,6 +148,8 @@ def test_protect_market_dates(tmp_path):
             assert len(updated["groups"]) == 2 and updated["groups"][0]["status"] == "active"
             wire.drop.add("/v1/management/seeders")
             assert (await desk.get("seeders", headers=rights)).status_code == 503
+            desk.service.db.execute("DELETE FROM seed_runs")
+            assert (await desk.get("seeders/preview", params=selection)).status_code == 404
 
     asyncio.run(run_scenario(tmp_path, register_days))
 
@@ -161,10 +173,52 @@ def test_advance_market_calendar(tmp_path):
         """
         async with open_monitor(wire) as desk:
             publish, first = await open_prices(desk)
-            await send_action(desk, "seeders/publish", publish, desk.admin)
+            await send_action(desk, "config/publish", publish, desk.admin)
             await send_action(desk, "seeders/run", first, desk.admin)
             friday = InstanceKey("seeder.pricing.UK", date(2026, 2, 6))
             monday = InstanceKey("seeder.pricing.UK", date(2026, 2, 9))
+            params = dict(source=engine.source, execution_id=engine.tasks[friday].active_id)
+            assert (
+                await desk.get("seeders/preview", params=params, headers=desk.viewer)
+            ).status_code == 403
+            assert (
+                await desk.get("seeders/preview", params=dict(params, source="stale"))
+            ).status_code == 409
+            assert (
+                await desk.get("seeders/preview", params=dict(params, execution_id=999))
+            ).status_code == 404
+            wire.drop.add("/v1/management/forecast")
+            assert (await desk.get("seeders/preview", params=params)).status_code == 503
+            from unittest.mock import patch
+
+            import httpx
+
+            with patch(
+                "seedrail_management.seeding.seed_preview.send_message",
+                return_value=httpx.Response(200, json=dict(source="other")),
+            ):
+                assert (await desk.get("seeders/preview", params=params)).status_code == 409
+            for _ in range(2):
+                plan = (await desk.get("seeders/preview", params=params)).json()
+                assert (
+                    plan["kind"] == "forecast"
+                    and len(plan["items"]) == 2
+                    and plan["day"] == "2026-02-09"
+                )
+                assert (
+                    len(engine.tasks) == 2
+                    and desk.service.db.execute("SELECT count(*) FROM seed_runs").fetchone()[0] == 1
+                )
+            grid = (await desk.get("grid", params=dict(group="pricing.UK"))).json()
+            assert (
+                grid["total"] == 2
+                and grid["items"][1]["offset"] is not None
+                and grid["items"][0]["not_before"] is None
+            )
+            assert (await desk.get("grid")).status_code == 422
+            assert (await desk.get("grid", params=dict(anchor="pricing.UK.prices"))).json()[
+                "total"
+            ] == 1
             grant = dict(engine.tasks[friday].spec.env)["SEEDRAIL_CONTINUATION"]
             auth = {"Authorization": "Bearer " + grant}
             body = dict(day="2026-02-09")
@@ -185,7 +239,14 @@ def test_advance_market_calendar(tmp_path):
             )
 
             assert (await desk.get("seeders")).json()["groups"][0]["status"] == "paused"
+            plan = (await desk.get("seeders/preview", params=params)).json()
+            assert plan["status"] == "existing_seeder" and len(plan["items"]) == 1
             result = await send_action(desk, "seeders/advance", body, auth)
+            actual = (await desk.get("seeders/preview", params=params)).json()
+            assert (
+                actual["kind"] == "actual"
+                and actual["items"][0]["key"]["task_instance_id"] == "pricing.UK.prices"
+            )
             assert result["reason"] == "existing_seeder" and result["status"] == "registered"
             assert engine.tasks[monday].task_instance_version == 0
             assert (
@@ -201,7 +262,16 @@ def test_advance_market_calendar(tmp_path):
             )
             assert (await desk.post("seeders/advance", json=body, headers=auth)).status_code == 409
             engine.commit_inputs(datetime.now(UTC), TaskControl(monday, ControlAction.RESUME))
-            await send_action(desk, "seeders/publish", dict(publish, active=False), desk.admin)
+            await send_action(
+                desk,
+                "config/publish",
+                dict(publish, active=False, sequence=1, request_id="deactivate"),
+                desk.admin,
+            )
+            params.update(execution_id=engine.tasks[monday].active_id)
+            assert (await desk.get("seeders/preview", params=params)).json()[
+                "status"
+            ] == "inactive_group"
             token = dict(engine.tasks[monday].spec.env)["SEEDRAIL_CONTINUATION"]
             result = await send_action(
                 desk,
@@ -209,6 +279,14 @@ def test_advance_market_calendar(tmp_path):
                 dict(day="2026-02-10"),
                 {"Authorization": "Bearer " + token},
             )
+            assert (await desk.get("seeders/preview", params=params)).json()["status"] == "skipped"
+            retry = await send_action(
+                desk,
+                "seeders/advance",
+                dict(day="2026-02-10"),
+                {"Authorization": "Bearer " + token},
+            )
+            assert retry == result
             assert result["status"] == "disabled" and len(engine.tasks) == 4
             eid = engine.tasks[monday].active_id
             engine.commit_inputs(

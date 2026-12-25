@@ -21,6 +21,13 @@ def test_edit_parallel_groups(tmp_path):
         async with open_market(tmp_path) as desk:
             assert await send_action(desk, "status") == {
                 "templates": [],
+                "capabilities": {
+                    "": [
+                        "task_group_config_view",
+                        "task_group_config_edit",
+                        "task_group_config_approval",
+                    ]
+                },
                 "reviews": [],
                 "versions": [],
                 "files": [],

@@ -32,6 +32,10 @@ class BrowserRequests(DeskActions):
         items: list[dict[str, object]] = []
         for row in rows:
             cmd = OperatorCommand.model_validate_json(row["command"])
+            if not user.allows_access(
+                "read_temporary" if cmd.one_off else "read_formal", cmd.scope
+            ):
+                continue
             result = json.loads(row["receipt"] or "{}")
             status = result.get("status", "pending_lookup")
             if status == "stopping" and not row["watching"]:
@@ -56,19 +60,21 @@ class BrowserRequests(DeskActions):
         :returns: Unsubmitted definition or the existing submission summary.
         :raises ProtocolError: Ownership or current grants do not permit reading.
         """
-        user.require_access("temporary")
-        task = self.read_preview(user, preview)
+        user.require_access("one_off_task_execute")
         claim = self.db.execute(
-            """SELECT r.id,r.receipt FROM preview_claims p JOIN requests r
+            """SELECT r.id,r.receipt,r.command FROM preview_claims p JOIN requests r
         ON r.actor=p.owner AND r.id=p.request_id WHERE p.owner=? AND p.preview=?""",
             (user.principal, preview),
         ).fetchone()
         if claim:
+            command = OperatorCommand.model_validate_json(claim["command"])
+            user.require_access("one_off_task_execute", command.scope)
             return (
                 dict(json.loads(claim["receipt"]))
                 if claim["receipt"]
                 else dict(request_id=claim["id"], status="pending_lookup")
             )
+        task = self.read_preview(user, preview)
         spec = task.freeze_task("preview")
         return dict(
             status="preview",

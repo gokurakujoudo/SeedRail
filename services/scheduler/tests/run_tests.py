@@ -38,10 +38,13 @@ def run_module(root: Path, module: str, *arguments: str) -> None:
     )
 
 
-def prepare_workspace(root: Path, wheel: bool, browser: bool = False) -> None:
+def prepare_workspace(
+    root: Path, wheel: bool, browser: bool = False, focused: bool = False
+) -> None:
     """Copy local scenarios and supply either source modules or an installed wheel.
 
     :param root: Empty workspace for this suite.
+    :param focused: Build the monitor for a selected browser scenario without running Vitest.
     :param browser: Compile the monitor and copy browser scenarios.
     :param wheel: Build and install the five packages from a disposable source copy.
     :returns: None.
@@ -80,7 +83,9 @@ def prepare_workspace(root: Path, wheel: bool, browser: bool = False) -> None:
         from build_monitor import prepare_browser
 
         module = (root / "management" if wheel else root) / "src/seedrail_management"
-        prepare_browser(root, module, True)
+        prepare_browser(root, module, not focused)
+        if focused:
+            shutil.copytree(location / "tests", root / "browser/tests")
         # Run both sides of each browser scenario from the same staged snapshot.
         shutil.copytree(root / "browser/tests", root / "tests/web")
     if wheel:
@@ -105,9 +110,10 @@ def prepare_workspace(root: Path, wheel: bool, browser: bool = False) -> None:
             )
 
 
-def run_suite(suite: str, wheel: bool) -> None:
+def run_suite(suite: str, wheel: bool, match: str = "") -> None:
     """Run a single suite and clean up its inputs, outputs and coverage data on exit.
 
+    :param match: Optional test-name filter for a focused diagnostic run.
     :param suite: Unit, integration, structural or browser checks.
     :param wheel: Test the installed package instead of copied source.
     :returns: None.
@@ -118,10 +124,12 @@ def run_suite(suite: str, wheel: bool) -> None:
     with TemporaryDirectory(prefix=f"seedrail-{suite}-") as folder:
         root = Path(folder).resolve()
         print(f"Running {suite} in {root}", flush=True)
-        prepare_workspace(root, wheel, suite == "web")
+        prepare_workspace(root, wheel, suite == "web", bool(match))
         config = "tests/pyproject.toml"
         args = ("-c", config, "-q", f"tests/{suite}")
-        if suite == "unit":
+        if match:
+            run_module(root, "pytest", *args, "-k", match)
+        elif suite == "unit":
             run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
             run_module(root, "coverage", "report", "--rcfile", config)
         else:
@@ -135,6 +143,12 @@ def run_suite(suite: str, wheel: bool) -> None:
     "test",
     "Run SeedRail suites inside disposable Python workspaces.",
     parameter_docs=(
+        ParameterDoc(
+            "match",
+            str,
+            False,
+            "Filter a diagnostic test run by name. Omit for full coverage verification.",
+        ),
         ParameterDoc(
             "suite", str, False, "Choose unit, integration, quality or web. Omit to run all four."
         ),
@@ -158,7 +172,8 @@ async def run_tests(context: CliContext) -> CliResult:
     """
     suite = await context.frame.get("suite", None)
     wheel = await context.frame.get("wheel", False)
-    unknown = context.raw_params.overrides.keys() - {"suite", "wheel"}
+    match = await context.frame.get("match", "")
+    unknown = context.raw_params.overrides.keys() - {"suite", "wheel", "match"}
     if (
         unknown
         or (suite is not None and suite not in SUITES)
@@ -170,7 +185,7 @@ async def run_tests(context: CliContext) -> CliResult:
     if context.dryrun:
         return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")
     for name in (suite,) if suite else SUITES:
-        run_suite(name, wheel in (True, "true"))
+        run_suite(name, wheel in (True, "true"), match)
     return CliResult.success("")
 
 

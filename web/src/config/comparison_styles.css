@@ -4,18 +4,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .diffTitle {
-  padding: 6px 0;
+  grid-template-columns: 50% minmax(0, 1fr) auto;
+  padding: var(--space-2) 0;
   background: #f4f7f6;
-  position: relative;
   border-bottom: 1px solid var(--line);
 }
 .diffTitle b {
-  padding-left: 12px;
+  padding-left: var(--space-3);
 }
 .diffTitle small {
-  position: absolute;
-  right: 12px;
-  top: 6px;
+  padding-inline: var(--space-3);
 }
 .diffScroll {
   overflow: auto;
@@ -25,7 +23,7 @@
 .sourceLine {
   display: flex;
   font:
-    13px/21px Consolas,
+    13px/20px Consolas,
     monospace;
   min-width: 0;
 }
@@ -42,14 +40,14 @@
   min-width: 0;
   flex: 1;
   display: block;
-  padding: 0 6px 0 21px;
+  padding: 0 var(--space-2) 0 var(--space-5);
   position: relative;
   font: inherit;
   color: #243540;
 }
 .sourceLine i {
   position: absolute;
-  left: 4px;
+  left: var(--space-2);
   user-select: none;
   font-style: normal;
 }
@@ -83,23 +81,23 @@
 }
 .lineIndex,
 .reviewDesk .sourceLine .commentHandle {
-  min-width: 53px;
+  min-width: 48px;
   align-self: stretch;
   background: #20453c08;
   text-align: right;
   justify-content: end;
   display: flex;
   align-items: start;
-  gap: 3px;
+  gap: var(--space-1);
   color: #65777b;
-  padding: 0 6px 0 2px;
+  padding: 0 var(--space-2) 0 var(--space-1);
   user-select: none;
   border-radius: 0;
   border: 0;
   font:
-    12px/21px Consolas,
+    12px/20px Consolas,
     monospace;
-  min-height: 21px;
+  min-height: 20px;
   position: relative;
 }
 .commentHandle svg {
@@ -117,25 +115,34 @@
   height: 18px;
   border-radius: 3px;
 }
+@media (pointer: coarse) {
+  .reviewDesk .sourceLine .commentHandle {
+    min-height: var(--control-height);
+    align-items: center;
+  }
+  .reviewDesk .sourceLine:has(.commentHandle) code {
+    line-height: var(--control-height);
+  }
+}
 .threadLane {
   grid-column: 1/-1;
   background: #f6f8fa;
   border-block: 1px solid #dce4eb;
-  padding: 8px;
+  padding: var(--space-2) var(--space-3);
 }
 .threadLane > article,
 .threadLane > section {
   border: 1px solid #cad9e4;
   background: white;
   border-radius: 6px;
-  width: calc(50% - 4px);
-  padding: 8px 12px;
+  width: calc(50% - var(--space-2));
+  padding: var(--space-2) var(--space-3);
 }
 .threadLane[data-side='after'] > * {
   margin-left: auto;
 }
-.threadLane textarea {
-  margin: 5px 0;
+.reviewDesk .threadLane textarea {
+  margin: var(--space-2) 0;
 }
 .threadLane .quiet {
   margin-left: auto;
@@ -149,7 +156,7 @@
   }
   .threadLane > article,
   .threadLane > section {
-    padding: 6px;
+    padding: var(--space-2);
   }
 }
 .omittedLines {
@@ -157,9 +164,9 @@
   background: #f2f7fb;
   color: #44708b;
   line-height: 17px;
-  padding-left: 22px;
+  padding-left: var(--space-5);
 }
 .equalDefinitions {
   text-align: center;
-  padding: 16px;
+  padding: var(--space-3);
 }

@@ -8,24 +8,29 @@ from management_examples import issue_header
 from review_examples import grant_reviewer, propose_prices, reject_action
 
 
-def test_move_london_prices(tmp_path):
-    """Recompute approvals after moving a desk or changing an inherited field.
+def test_review_london_prices(tmp_path):
+    """Preserve votes during renames and apply current inherited rules.
 
     :param tmp_path: Test-only library.
     :returns: None.
     """
 
-    async def move_desk():
+    async def rename_desk():
         """Check two-person control and the distinction between override and inheritance.
 
         :returns: None.
         """
         async with open_market(tmp_path) as desk:
+            europe = await send_action(desk, "create_folder", make_change(name="EU", parent_id=""))
+            eu = europe["folder_id"]
+            london = await send_action(desk, "create_folder", make_change(name="UK", parent_id=eu))
+            uk = london["folder_id"]
+            await send_action(desk, "create_template", make_change(folder_id=uk))
             _, ref = await propose_prices(desk)
-            author = issue_header(desk.store, "alice", ["config_edit"])
+            author = issue_header(desk.store, "alice", ["task_group_config_edit"])
             reviewer = grant_reviewer(desk)
             second = grant_reviewer(desk, "treasury")
-            policy = issue_header(desk.store, "risk", ["config_policy"])
+            policy = issue_header(desk.store, "risk", ["task_group_config_approval"])
             archived = await send_action(
                 desk, "create_folder", make_change(name="Old desk", parent_id=""), author
             )
@@ -54,32 +59,21 @@ def test_move_london_prices(tmp_path):
             await send_action(desk, "withdraw", make_change(**ref), second)
             assert not (await send_action(desk, "review", ref, policy))["blockers"]
             await send_action(desk, "request_changes", make_change(**ref), second)
-            europe = await send_action(
-                desk, "create_folder", make_change(name="EU", parent_id=""), author
-            )
-            london = await send_action(
-                desk, "create_folder", make_change(name="UK", parent_id=""), author
-            )
-            eu, uk = europe["folder_id"], london["folder_id"]
-            await send_action(desk, "set_policy", make_change(folder_id=eu, minimum=2), policy)
             await send_action(desk, "set_policy", make_change(folder_id=uk, blocking=False), policy)
-            file = (await send_action(desk, "status", headers=author))["files"][0]
-            move = make_change(folder_id=uk, stamp=file["stamp"])
-            await reject_action(desk, "move_file", move, "permission_denied", author)
-            await send_action(desk, "move_file", move, desk.bob)
             assert not (await send_action(desk, "review", ref, policy))["blockers"]
-            nest = make_change(**london, parent_id=eu, name="London")
-            await reject_action(desk, "update_folder", nest, "permission_denied", author)
-            await send_action(desk, "update_folder", nest, desk.bob)
+            await send_action(desk, "set_policy", make_change(folder_id=eu, minimum=2), policy)
+            rename = make_change(**london, name="London")
+            await send_action(desk, "rename_folder", rename, author)
             event = desk.store.db.execute(
-                "SELECT context FROM audit_events WHERE operation='config_move' AND request_id=?",
-                (nest["request_id"],),
+                "SELECT context FROM audit_events WHERE operation='config_rename_folder' AND request_id=?",
+                (rename["request_id"],),
             ).fetchone()
             history = json.loads(event[0])
-            assert history["before"]["impact"][0]["policy"]["minimum"] == 1
-            assert history["after"]["impact"][0]["policy"]["minimum"] == 2
-            assert history["after"]["policy"]["blocking"] is False
+            assert history["folder_id"] == uk and history["name"] == "London"
+            assert history["parent_id"] == eu
+            assert len((await send_action(desk, "review", ref, policy))["approvals"]) == 1
             rule = await send_action(desk, "folder_policy", dict(folder_id=uk), policy)
+            assert rule["path"] == "Task Group Root / EU / London" and rule["minimum"] == 2
             assert rule["minimum_from"] == "Task Group Root / EU" and rule["blocking"] is False
             assert rule["impact"][0]["reviews"] == [ref["pr"]]
             await reject_action(
@@ -88,7 +82,7 @@ def test_move_london_prices(tmp_path):
             await send_action(desk, "approve", make_change(**ref), second)
             await send_action(desk, "approve", make_change(**ref), second)
             assert len((await send_action(desk, "review", ref, policy))["approvals"]) == 2
-            issue_header(desk.store, "treasury", ["config_view"])
+            issue_header(desk.store, "treasury", ["task_group_config_view"])
             await reject_action(
                 desk, "merge_review", make_change(**ref), "merge_blocked", desk.admin
             )
@@ -100,4 +94,4 @@ def test_move_london_prices(tmp_path):
             )
             assert (await send_action(desk, "review", ref, policy))["policy"]["blocking"] is True
 
-    asyncio.run(move_desk())
+    asyncio.run(rename_desk())

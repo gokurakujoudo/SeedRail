@@ -1,6 +1,6 @@
 .scenarioDesk {
   display: grid;
-  grid-template-columns: clamp(195px, 19vw, 285px) minmax(0, 1fr);
+  grid-template-columns: clamp(176px, 17vw, 248px) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -10,7 +10,7 @@
   border-right: 1px solid var(--line);
 }
 .scenarioList h3 {
-  padding: 9px 12px;
+  padding: var(--space-2) var(--space-3);
   color: #445650;
   font-size: 12px;
 }
@@ -18,14 +18,14 @@
   display: flex;
   align-items: stretch;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-1);
   text-align: left;
   border: 0;
   border-top: 1px solid #e1e8e4;
   background: none;
   border-radius: 0;
   width: 100%;
-  padding: 9px 14px;
+  padding: var(--space-2) var(--space-3);
 }
 .reviewDesk .scenarioList button:is(:hover, [aria-pressed='true']) {
   background: #e6f3ee;
@@ -38,14 +38,15 @@
   justify-content: start;
   align-items: center;
   flex-direction: row;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .scenarioHeading {
-  padding: 7px 12px;
+  padding: var(--space-2) var(--space-3);
+  min-height: 32px;
   border-bottom: 1px solid var(--line);
 }
 .scenarioHeading b {
-  font-size: 15px;
+  font-size: 14px;
 }
 .scenarioHeading span:last-of-type {
   margin-right: auto;
@@ -55,7 +56,7 @@
   background: #fff3de;
   border-radius: 4px;
   font-size: 12px;
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-2);
 }
 .scenarioContent {
   overflow: auto;
@@ -64,36 +65,40 @@
 }
 .checkStamp {
   display: block;
-  padding: 6px 12px 0;
+  padding: var(--space-2) var(--space-3) 0;
 }
 .scenarioForm {
-  padding: 9px 12px;
+  padding: var(--space-3);
   display: grid;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .scenarioForm label:first-child {
   flex: 1 1 140px;
 }
 .sampleRows section {
   border: 1px solid var(--line);
-  padding: 8px;
+  padding: var(--space-3);
   border-radius: 5px;
+}
+.sampleRows .scenarioForm {
+  padding: var(--space-2) 0 0;
 }
 .inputGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 117px minmax(0, 3fr) auto;
-  gap: 5px;
+  grid-template-columns: minmax(0, 1fr) 105px minmax(0, 3fr) auto;
+  gap: var(--space-2);
 }
 .valueGrid {
   display: grid;
   grid-template-columns: 1fr 1.6fr 1fr 1fr;
-  margin: 7px 12px;
+  margin: var(--space-2) var(--space-3);
   border: 1px solid var(--line);
   border-bottom: none;
 }
 .valueGrid > * {
   border-bottom: 1px solid var(--line);
-  padding: 4px 8px;
+  min-height: 28px;
+  padding: var(--space-2) var(--space-3);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -112,7 +117,7 @@
   grid-template-columns: 1fr 1fr;
 }
 .caseSides > div {
-  padding: 6px 12px;
+  padding: var(--space-2) var(--space-3);
 }
 .caseSides summary {
   font-weight: 500;
@@ -123,7 +128,7 @@
   top: 0;
   z-index: 1;
   border-block: 1px solid var(--line);
-  padding: 4px 12px;
+  padding: var(--space-2) var(--space-3);
 }
 .definitionBar small {
   margin-left: auto;
@@ -144,33 +149,32 @@
   .reviewDesk .scenarioList button {
     width: max-content;
     max-width: 180px;
-    padding: 5px 10px;
+    padding: var(--space-2) var(--space-3);
     flex-shrink: 0;
   }
   .inputGrid {
     grid-template-columns: minmax(0, 1fr) 85px minmax(0, 1.4fr) auto;
   }
   .valueGrid {
-    margin: 4px;
+    margin: var(--space-2);
   }
   .valueGrid > * {
-    padding: 3px;
+    padding: var(--space-2);
   }
 }
 .scenarioEntry > .entryTools {
   background: #e6f3ee;
   box-shadow: inset 3px 0 #127558;
-  padding: 0 10px 8px;
-  gap: 5px;
+  padding: 0 var(--space-3) var(--space-2);
+  gap: var(--space-2);
 }
 .reviewDesk .scenarioList .entryTools button {
   align-items: center;
   width: auto;
-  min-height: 25px;
   background: white;
   border: 1px solid #b7d1c6;
   border-radius: 4px;
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-3);
   font-size: 12px;
 }
 .reviewDesk .scenarioList .entryTools button:hover {
@@ -189,7 +193,7 @@
   font:
     600 13px/24px Consolas,
     monospace;
-  padding: 1px 12px;
+  padding: var(--space-1) var(--space-3);
   background: #f3f6f8;
   color: #284659;
   border-top: 1px solid #dee7ed;
@@ -200,5 +204,5 @@
     sans-serif;
 }
 .caseSides small {
-  margin-left: 8px;
+  margin-left: var(--space-2);
 }

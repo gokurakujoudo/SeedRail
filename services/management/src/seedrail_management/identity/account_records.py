@@ -40,6 +40,10 @@ class AccountRecords:
         :raises ValueError: The account name is invalid.
         :raises ProtocolError: The password is outside the length limits or was replaced during verification.
         """
+        if name == "admin":
+            if previous is not None:
+                raise ProtocolError("protected_account", 403)
+            reset = False
         if not 12 <= len(password) <= 256:
             raise ProtocolError("password_length", 422)
         user = DeskIdentity(principal=name, rights=frozenset())
@@ -100,7 +104,7 @@ class AccountRecords:
             ).rowcount:
                 raise ProtocolError("unknown_principal", 404)
             self.store.write_event(
-                user.principal, "grants", "updated", context=",".join(sorted(user.rights))
+                user.principal, "grants", "updated", context=user.model_dump_json()
             )
 
     def verify_password(self, name: str, password: str) -> str:

@@ -1,0 +1,72 @@
+import React, { useState } from 'react'
+import { GitFork } from 'lucide-react'
+import { useSnapshot, ViewPage } from '../desk_client'
+import { getQuery, getId, GridCell } from './grid_order'
+import { TaskDag } from './task_dag'
+
+type InspectorProps = {
+  selected: Pick<GridCell, 'key'>
+  source: string
+  expand?: string
+  onClose: () => void
+}
+
+export function InstanceDag({ selected, source, expand = '', onClose }: InspectorProps) {
+  const { task_instance_id: target, as_of_date: day } = selected.key
+  const query = getQuery({ grid: 'anchor', target, start: day, end: day, limit: '2000', expand })
+  const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean }>('grid?' + query, source)
+  const current = data?.items.find((t) => getId(t.key) === getId(selected.key) && !t.masked)
+  if (!error && current && data)
+    return <TaskDag cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+  return (
+    <>
+      <span role={error || data ? 'alert' : 'status'}>
+        {error?.message || (data ? '当前实例不可见' : '正在读取上下游…')}
+      </span>
+      <button onClick={onClose}>关闭</button>
+    </>
+  )
+}
+
+export function GridInspector({
+  selected,
+  source,
+  expand,
+  onInspect,
+}: {
+  selected?: GridCell
+  source: string
+  expand: string
+  onInspect: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  if (!selected) return <footer>选择一个任务实例</footer>
+  return (
+    <footer aria-label="当前实例">
+      <i className="stateSwatch" data-state={selected.state} />
+      <b>{selected.state}</b>
+      <span>{selected.key.as_of_date}</span>
+      {selected.masked ? (
+        <span>{selected.key.task_instance_id}</span>
+      ) : (
+        <>
+          <button
+            type="button"
+            aria-label="查看实例详情"
+            title="查看实例详情"
+            className="instanceName"
+            onClick={onInspect}
+          >
+            {selected.key.task_instance_id}
+          </button>
+          <span>v{selected.version}</span>
+          <button type="button" onClick={() => setOpen(true)}>
+            <GitFork size={15} />
+            DAG
+          </button>
+          {open && <InstanceDag selected={selected} source={source} expand={expand} onClose={() => setOpen(false)} />}
+        </>
+      )}
+    </footer>
+  )
+}

@@ -10,6 +10,32 @@ from seedrail_contracts.task_definitions import DependencyRule, InstanceKey, Tas
 from seedrail_seeder.task_templates import preview_seed
 
 
+def test_count_settlement_days(tmp_path):
+    """Keep the same T+1 for Monday after Friday and Tuesday after Monday.
+
+    :param tmp_path: Private configuration folder.
+    :returns: None.
+    """
+    source = (
+        PRICING
+        + 'tasks.prices.not_before: at_time(calendars.ALL_WEEKDAYS.next_bd(as_of_date),"10:00+00:00")\n'
+    )
+    for day, target in ((FRIDAY, MONDAY), (MONDAY, MONDAY + timedelta(days=1))):
+        request = make_request(tmp_path, source, day, portfolio="UK")
+        batch = asyncio.run(preview_seed(request))
+        assert (str(target), 1, False) in batch.business_offsets
+        assert (str(day - timedelta(days=7)), -5, False) in batch.business_offsets
+        assert (str(day + timedelta(days=7)), 5, False) in batch.business_offsets
+        if day == FRIDAY:
+            assert ("2026-12-19", 0, True) in batch.business_offsets
+    invalid = source.replace("{task_group_id}.{task_id}", "{task_group_id}.{as_of_date}")
+    with pytest.raises(ValueError):
+        asyncio.run(preview_seed(make_request(tmp_path, invalid, FRIDAY, portfolio="UK")))
+    far = source.replace("calendars.ALL_WEEKDAYS.next_bd(as_of_date)", 'parse_ymd("20421218")')
+    batch = asyncio.run(preview_seed(make_request(tmp_path, far, FRIDAY, portfolio="UK")))
+    assert not any(day.startswith("2042") for day, _, _ in batch.business_offsets)
+
+
 def test_render_market_calendars(tmp_path):
     """Use Friday for equities and Thursday for bonds after the bond-market holiday.
 

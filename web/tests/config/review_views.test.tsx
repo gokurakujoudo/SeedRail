@@ -21,6 +21,7 @@ const main = {
 }
 const draft = { ...main, version: 'draft', official: null, branch: 'London', owner: 'Alice', source: '09:30' }
 const status = {
+  capabilities: { '': ['task_group_config_edit', 'task_group_config_approval'] },
   templates: ['pricing'],
   folders: [],
   files: [{ template: 'pricing', folder_id: '', head: 'main1' }],
@@ -76,7 +77,7 @@ const round = {
   before: '09:00',
   source: '09:30',
   samples: [sample],
-  checks: [{ attempt: 1, checker: '0.0.9', status: 'partial', results: [paired] }],
+  checks: [{ attempt: 1, checker: '0.0.10', status: 'partial', results: [paired] }],
   events: [
     {
       id: 1,

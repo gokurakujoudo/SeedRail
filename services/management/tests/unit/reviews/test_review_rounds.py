@@ -111,9 +111,14 @@ def test_merge_transaction(tmp_path):
         async with open_market(tmp_path) as desk:
             submit, ref = await propose_prices(desk)
             alice = issue_header(
-                desk.store, "alice", ["config_edit", "config_approve", "config_merge"]
+                desk.store,
+                "alice",
+                [
+                    "task_group_config_edit",
+                    "task_group_config_approval",
+                ],
             )
-            stale = DeskIdentity(principal="alice", rights=frozenset({"admin"}))
+            stale = DeskIdentity(principal="alice", rights=frozenset({"audit"}))
             with pytest.raises(ProtocolError, match="grants_changed"):
                 apply_review(
                     desk.service.config_service.library,
@@ -130,7 +135,7 @@ def test_merge_transaction(tmp_path):
                 == ref
             )
             await reject_action(
-                desk, "merge_review", make_change(**ref), "permission_denied", voter
+                desk, "merge_review", make_change(**ref), "permission_denied", desk.read
             )
             db = desk.store.db
             db.execute(
@@ -187,9 +192,7 @@ def test_recheck_competing_proposals(tmp_path):
                 "save",
                 make_change(version=dirty["version"], stamp=dirty["stamp"], source="unfinished"),
             )
-            await send_action(
-                desk, "merge_review", make_change(**first, activate=False), desk.admin
-            )
+            await send_action(desk, "merge_review", make_change(**first), desk.admin)
             report = await send_action(desk, "review", peer)
             assert report["revision"] == 2 and not report["approvals"]
             assert report["checks"] == "passed" and report["official"] == 2

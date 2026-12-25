@@ -45,4 +45,4 @@ def grant_reviewer(desk, name="rates"):
     :param name: Reviewer.
     :returns: Bearer header.
     """
-    return issue_header(desk.store, name, ["config_approve"])
+    return issue_header(desk.store, name, ["task_group_config_approval"])

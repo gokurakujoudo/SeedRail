@@ -26,12 +26,18 @@ async def open_market(root):
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=service.app),
                 base_url="http://market/v1/config/",
-                headers=issue_header(store, "alice", ["config_edit", "config_policy"]),
+                headers=issue_header(
+                    store, "alice", ["task_group_config_edit", "task_group_config_approval"]
+                ),
             ) as desk:
-                desk.bob = issue_header(store, "bob", ["config_edit", "config_policy"])
-                desk.read = issue_header(store, "reader", ["config_view"])
-                desk.ops = issue_header(store, "ops", ["view"])
-                desk.admin = issue_header(store, "supervisor", ["admin"])
+                desk.bob = issue_header(
+                    store, "bob", ["task_group_config_edit", "task_group_config_approval"]
+                )
+                desk.read = issue_header(store, "reader", ["task_group_config_view"])
+                desk.ops = issue_header(store, "ops", ["task_view"])
+                desk.admin = issue_header(
+                    store, "supervisor", ["task_group_config_edit", "task_group_config_approval"]
+                )
                 desk.store = store
                 desk.service = service
                 yield desk
@@ -44,6 +50,8 @@ def make_change(template="pricing", **values):
     :param values: Operation-specific fields.
     :returns: Request body.
     """
+    if "base" in values:
+        values.setdefault("activate", True)
     return dict(template=template, request_id=uuid4().hex, **values)
 
 

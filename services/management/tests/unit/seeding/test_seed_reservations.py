@@ -32,8 +32,14 @@ def test_reserve_queued_continuation(tmp_path):
             main = await send_action(desk, "config/import", make_change(source=PRICING), desk.admin)
             await send_action(
                 desk,
-                "seeders/publish",
-                dict(template="pricing", head=main["version"], active=True),
+                "config/publish",
+                dict(
+                    template="pricing",
+                    head=main["version"],
+                    active=True,
+                    sequence=0,
+                    request_id="activate",
+                ),
                 desk.admin,
             )
 

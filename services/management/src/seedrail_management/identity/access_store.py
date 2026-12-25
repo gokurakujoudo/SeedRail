@@ -9,49 +9,12 @@ from pathlib import Path
 from typing import Self
 
 from seedrail_contracts.management_messages import (
-    AccessRight,
     OperatorCommand,
-    RequestKey,
 )
-from seedrail_contracts.rpc_messages import WireRecord
 from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..config.config_models import ManagementSettings as ManagementSettings
-
-
-class DeskIdentity(WireRecord):
-    """Bind an authenticated principal to independently granted rights.
-
-    :param principal: Persistent user identity.
-    :param rights: Current grants.
-    """
-
-    principal: RequestKey
-    rights: frozenset[AccessRight]
-
-    def allows_access(self, right: str) -> bool:
-        """Require a separate grant for raw output, even for administrators.
-
-        :param right: Permission under consideration.
-        :returns: Whether this identity can perform the action.
-        """
-        return (
-            right in self.rights
-            or (
-                right == "config_view" and any(grant.startswith("config_") for grant in self.rights)
-            )
-            or (right != "logs" and "admin" in self.rights)
-        )
-
-    def require_access(self, right: str) -> None:
-        """Reject actions before any Scheduler mutation.
-
-        :param right: Permission being requested.
-        :returns: None.
-        :raises ProtocolError: This principal lacks the required grant.
-        """
-        if not self.allows_access(right):
-            raise ProtocolError("permission_denied", 403)
+from .folder_access import DeskIdentity as DeskIdentity
 
 
 class AccessStore:
@@ -114,7 +77,7 @@ class AccessStore:
         :raises ProtocolError: A disabled account cannot receive a fresh token.
         :raises sqlite3.Error: The previous grant remains effective on rollback.
         """
-        token = secrets.token_urlsafe(32) if user.rights else ""
+        token = secrets.token_urlsafe(32) if user.rights or user.folders else ""
         with self.db:
             # A concurrent disable must not slip between the account check and token issuance.
             if not self.db.execute(
@@ -134,7 +97,7 @@ class AccessStore:
                 user.principal,
                 "local_access",
                 "rotated" if token else "revoked",
-                context=",".join(sorted(user.rights)),
+                context=user.model_dump_json(),
             )
         return token
 

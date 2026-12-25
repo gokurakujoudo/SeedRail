@@ -29,6 +29,8 @@ class SeedBatch:
     :param template: Configuration reference used for evaluation.
     :param parameters: Supplied and defaulted request arguments.
     :param submission_id: Optional transport receipt key assigned by the receiving service.
+    :param scope: Immutable registration ancestry supplied by Management.
+    :param business_offsets: Local-date offsets from the original group calendar.
     :param tasks: Fully resolved definitions, sorted by logical key.
     """
 
@@ -41,6 +43,8 @@ class SeedBatch:
     parameters: tuple[tuple[str, ParameterValue], ...]
     tasks: tuple[TaskSpec, ...]
     submission_id: str | None = None
+    scope: tuple[str, ...] = ("",)
+    business_offsets: tuple[tuple[str, int, bool], ...] = ()
 
     def __post_init__(self) -> None:
         """Check provenance, commands and every logical key before publication.

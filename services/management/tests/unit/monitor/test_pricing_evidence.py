@@ -51,6 +51,7 @@ async def exercise_pricing(wire, engine, host):
         approved = days["2026-02-09"]
         assert len(approved["dependencies"]["children"]) == 2
         assert approved["inputs"] == first["inputs"]
+        assert approved["inputs"][0]["execution_number"] == 1
         assert days["2026-02-10"]["state"] == "WaitDependency"
         assert days["2026-02-10"]["decision"]["verdict"] == "IMPOSSIBLE"
         engine.commit_inputs(

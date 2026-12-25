@@ -99,27 +99,62 @@ it('locks a different session and clears the previous selection', async () => {
   await screen.findByText('登录 SeedRail')
   expect(location.hash).toBe('')
 })
-it('follows a Friday upstream while keeping the filtered list and pinned execution', async () => {
+it('marks a failed rerun as latest while retaining the earlier successful result', async () => {
+  net.data['instances/detail'] = { ...taskRow, active_id: null, latest_id: 127, state: 'Success' }
+  net.data.executions = {
+    ...observed,
+    items: [
+      { ...initialRun, state: 'Success', exit_code: 0 },
+      { ...initialRun, execution_id: 127, execution_number: 2 },
+    ],
+  }
+  showPage()
+  const latest = await screen.findByRole('button', { name: /#2 · v0.*Failure.*最近执行/ })
+  const best = screen.getByRole('button', { name: /#1 · v0.*Success.*最佳结果/ })
+  expect(document.querySelector('.runs button')).toBe(latest)
+  expect(latest.title).toContain('127')
+  expect(document.querySelector('.detail')?.textContent).not.toContain('#127')
+  expect(screen.queryByText('活动执行')).toBeNull()
+  expect(screen.getByText(/有效结果 #1/)).toBeTruthy()
+  fireEvent.click(best)
+  await waitFor(() => expect(best.getAttribute('aria-pressed')).toBe('true'))
+})
+it('keeps the filtered business dates across group pages and clears the filters', async () => {
   showPage()
   await screen.findByText('ABC')
-  fill('业务日期', '2026-02-09')
+  expect(screen.getByRole('button', { name: /#2 · v0.*活动执行.*最近执行/ })).toBeTruthy()
+  expect(document.querySelector('.detail .facts')).toBeNull()
+  fill('起始日', '2026-02-06')
+  fill('截至', '2026-02-09')
   fill('任务组', 'prices.A')
   fill('实例状态', 'Ready')
   await click('应用筛选')
   await waitFor(() => expect(net.handle.mock.calls.some(([p]) => p.includes('group=prices.A&state=Ready'))).toBe(true))
   await click('下一页')
   await waitFor(() => expect(location.hash).toContain('offset=25'))
+  expect(location.hash).toContain('start=2026-02-06')
+  expect(location.hash).toContain('end=2026-02-09')
   await click('上一页')
   await click('清空筛选')
-  await click(/valuation.A/)
+  await waitFor(() => expect(location.hash).toBe('#page=tasks'))
+  expect((screen.getByLabelText('起始日') as HTMLInputElement).value).toBe('')
+})
+it('follows a Friday upstream while keeping the filtered list and pinned execution', async () => {
+  showPage('page=tasks&group=prices.A&start=2026-02-06&end=2026-02-09')
+  await screen.findByText('ABC')
+  await click('任务详情 valuation.A 2026-02-09')
   await click(/#1 · v0/)
   await screen.findByText(/已有新执行/)
   await click('stderr')
   await click('从头重读')
-  await waitFor(() => expect(net.handle.mock.calls.some(([p]) => p.includes('executions/1/logs?stream=stderr'))).toBe(true))
+  await waitFor(() =>
+    expect(net.handle.mock.calls.some(([p]) => p.includes('executions/1/logs?stream=stderr'))).toBe(true),
+  )
   await screen.findByText('返回列表')
-  await click(/quotes .*#44/)
+  await click(/quotes .*#3/)
   await waitFor(() => expect(location.hash).toContain('date=2026-02-06'))
+  expect(location.hash).toContain('run=44')
+  expect(location.hash).toContain('group=prices.A')
   await click('返回列表')
   await waitFor(() => expect(screen.queryByText('返回列表')).toBeNull())
   await click(/quotes .*要求/)
@@ -135,7 +170,12 @@ it('sends the task version and source displayed before the retry, never the sele
   await screen.findByText('已受理')
   const call = net.handle.mock.calls.find(([p]) => p === '/v1/operations')!
   const sent = JSON.parse(String(call[1].body))
-  expect(sent).toMatchObject({ action: 'cancel', expected_version: 0, expected_source: 'run-a', reason: 'duplicate trade' })
+  expect(sent).toMatchObject({
+    action: 'cancel',
+    expected_version: 0,
+    expected_source: 'run-a',
+    reason: 'duplicate trade',
+  })
   expect(sent.execution_id).toBeUndefined()
   net.data.control = new Error()
   await click('跳过')
@@ -145,7 +185,7 @@ it('sends the task version and source displayed before the retry, never the sele
   await screen.findByText('最近提交与待处理请求')
 })
 it('separates an explicit reconfirmation from checking the original receipt', async () => {
-  net.data['operations/retry'] = { ...receipt, status: 'confirmation_required' }
+  net.data['operations/retry'] = { ...receipt, status: 'confirmation_required', can_reconfirm: true }
   net.data['operations/retry/reconfirm'] = failRequest('permission_denied')
   showPage('page=requests')
   await click(/valuation.A/)
@@ -238,11 +278,12 @@ it('decodes split Chinese bytes and rejects a changed stream or truncated offset
   await screen.findByText(/原 Worker 已离线/)
 })
 it('does not fetch logs without grants or send another stop while waiting for Worker', async () => {
-  net.data.session = { ...profile, rights: ['admin'] }
-  net.data.executions = { ...observed, items: [{ ...initialRun, stop_pending: true }] }
+  net.data.session = { ...profile, rights: ['task_view'] }
+  net.data['instances/detail'] = { ...taskRow, limited: true, actions: [] }
+  net.data.executions = { ...observed, items: [] }
   showPage()
-  await screen.findByText(/等待 Worker 确认停止/)
-  await screen.findByText(/未授权/)
+  await screen.findByText('依赖 Grid')
+  expect(screen.queryByText('执行历史')).toBeNull()
   expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
   net.data['instances/detail'] = { ...taskRow, source: 'other' }
   await click('刷新视图')

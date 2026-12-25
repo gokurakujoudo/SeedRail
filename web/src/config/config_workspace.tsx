@@ -1,3 +1,4 @@
+import { PublicationControl } from './publication_control'
 import React from 'react'
 import { ArrowLeft, FileCode2, History } from 'lucide-react'
 import { useConfigDesk } from './use_config_desk'
@@ -27,7 +28,7 @@ export function ConfigWorkspace() {
       )}
       {d.reviewPage !== undefined ? (
         <ReviewWorkspace desk={d} />
-      ) : d.page === 'files' ? (
+      ) : d.page === 'files' || !d.file ? (
         <FileBrowser desk={d} />
       ) : (
         <>
@@ -37,6 +38,9 @@ export function ConfigWorkspace() {
               模板文件
             </button>
             <h2>{d.template}.lclcfg</h2>
+            {d.file && d.graph && (
+              <PublicationControl key={[d.template, d.file.sequence, d.file.head].join('/')} desk={d} />
+            )}
             {d.page === 'source' ? (
               <>
                 <button

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -9,16 +10,18 @@ from uuid import uuid4
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
-from ..identity.access_store import AccessStore
-from ..reviews.folder_policy import capture_scope, guard_move
+from ..identity.access_store import AccessStore, DeskIdentity
+from ..identity.folder_access import folder_path, template_path
 from ..reviews.review_schema import confirm_deletion, install_reviews
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
 from .folder_store import FOLDER_ACTIONS, FolderStore
+from .library_access import check_target
 from .main_versions import initialize_main, restore_main
+from .mutation_receipts import MutationReceipts
 
 
-class TemplateStore:
+class TemplateStore(MutationReceipts):
     """Use short SQLite transactions shared with the local Management audit trail."""
 
     def __init__(self, store: AccessStore):
@@ -32,6 +35,7 @@ class TemplateStore:
         self.db = store.db
         self.folders = FolderStore(self.db)
         self.db.executescript("""
+        CREATE TABLE IF NOT EXISTS publication_revision(template TEXT PRIMARY KEY,sequence INTEGER);
         CREATE TABLE IF NOT EXISTS seed_publications(template TEXT PRIMARY KEY, version TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS template_versions(
             version TEXT PRIMARY KEY, template TEXT NOT NULL, branch TEXT, name_key TEXT,
@@ -40,6 +44,7 @@ class TemplateStore:
             CHECK ((official IS NULL AND branch IS NOT NULL AND name_key IS NOT NULL)
                 OR (official>0 AND branch IS NULL AND name_key IS NULL)),
             UNIQUE(template,name_key), UNIQUE(template,official));
+        CREATE TABLE IF NOT EXISTS receipt_targets(owner TEXT,request TEXT,scope TEXT,PRIMARY KEY(owner,request));
         CREATE TABLE IF NOT EXISTS template_receipts(
             owner TEXT, request TEXT, fingerprint TEXT, result TEXT, PRIMARY KEY(owner,request));
         """)
@@ -47,19 +52,23 @@ class TemplateStore:
         install_reviews(self.db)
 
     def list_versions(self) -> dict[str, Any]:
-        """List public metadata without loading every template's contents.
+        """Return current publication flags without exposing source text.
 
         :returns: One snapshot of folders, main pointers and named drafts.
         :raises sqlite3.Error: Database read failed.
         """
         with self.db:
             self.db.execute("BEGIN")
-            files = [
-                dict(row, active=bool(row["active"]))
-                for row in self.db.execute(
-                    "SELECT template,folder_id,stamp,head,active FROM template_groups ORDER BY template"
+            files: list[dict[str, Any]] = []
+            for row in self.db.execute("""SELECT g.template,g.folder_id,g.head,g.active,p.version AS published,
+                v.source,COALESCE(x.sequence,0) AS sequence FROM template_groups g LEFT JOIN seed_publications p USING(template)
+                LEFT JOIN template_versions v ON v.version=p.version LEFT JOIN publication_revision x USING(template) ORDER BY g.template"""):
+                metadata = dict(row, active=bool(row["active"]))
+                raw = str(metadata.pop("source") or "")
+                metadata["disabled"] = bool(
+                    re.search(r"^enabled\s*:\s*False\s*(?:#.*)?$", raw, re.MULTILINE)
                 )
-            ]
+                files.append(metadata)
             return dict(
                 reviews=[
                     dict(row)
@@ -98,30 +107,12 @@ class TemplateStore:
             raise ProtocolError("version_changed")
         return cast(sqlite3.Row, row)
 
-    def read_receipt(
-        self, owner: str, request_id: str, fingerprint: str = ""
-    ) -> dict[str, str] | None:
-        """Look up the original result without replaying a save or deletion.
-
-        :param owner: Authenticated editor.
-        :param request_id: Client-generated request identifier.
-        :param fingerprint: Expected operation identity, empty for lookup only.
-        :returns: Recorded version metadata or None if never committed.
-        :raises ProtocolError: The same key identifies a different mutation.
-        """
-        row = self.db.execute(
-            "SELECT * FROM template_receipts WHERE owner=? AND request=?", (owner, request_id)
-        ).fetchone()
-        if row is None:
-            return None
-        if fingerprint and fingerprint != row["fingerprint"]:
-            raise ProtocolError("request_changed")
-        result: dict[str, str] = json.loads(row["result"])
-        return result
-
-    def apply_change(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:
+    def apply_change(
+        self, owner: str, action: str, item: ConfigRequest, user: DeskIdentity | None = None
+    ) -> dict[str, str]:
         """Commit a library change with its receipt and audit event.
 
+        :param user: Authenticated grants for an HTTP request.
         :param owner: Verified editor identity.
         :param action: Authorized mutation route.
         :param item: Single-file input and idempotency key.
@@ -138,15 +129,13 @@ class TemplateStore:
         ).hexdigest()
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if user:
+                check_target(self.db, user, action, item)
             receipt = self.read_receipt(owner, item.request_id, fingerprint)
             if receipt:
                 return receipt
-            before = None
-            if action in ("move_file", "update_folder"):
-                before = guard_move(self.store, owner, action, item)
-            if action == "move_file":
-                result = self.folders.move_file(item)
-            elif action in FOLDER_ACTIONS:
+            old = folder_path(self.db, item.folder_id or "") if action == "delete_folder" else ()
+            if action in FOLDER_ACTIONS:
                 result = self.folders.change_folder(action, item)
             else:
                 check_name(item.template)
@@ -158,21 +147,15 @@ class TemplateStore:
                 "INSERT INTO template_receipts VALUES(?,?,?,?)",
                 (owner, item.request_id, fingerprint, json.dumps(result)),
             )
-            if before:
-                self.store.write_event(
-                    owner,
-                    "config_move",
-                    "changed",
-                    item.request_id,
-                    context=json.dumps(
-                        dict(before=before, after=capture_scope(self.db, action, item))
-                    ),
-                )
             context = result.copy()
-            if action in {"create_folder", "update_folder"}:
-                context.update(name=item.name, parent_id=item.parent_id or "")
-            elif action != "delete_folder":
+            if action in FOLDER_ACTIONS:
+                scope = old or folder_path(self.db, result["folder_id"])
+                if action != "delete_folder":
+                    context.update(name=item.name, parent_id=scope[-2])
+            else:
+                scope = template_path(self.db, item.template)
                 context["template"] = item.template
+            self.bind_receipt(owner, item.request_id, scope)
             self.store.write_event(
                 owner,
                 "config_" + action,
@@ -185,7 +168,7 @@ class TemplateStore:
     def create_version(self, owner: str, action: str, item: ConfigRequest) -> dict[str, str]:
         """Create a named draft or initialize a new group with an inactive main.
 
-        :param owner: Editor or importing administrator.
+        :param owner: Editor of the target directory.
         :param action: Save a branch or import the first main version.
         :param item: Draft name and source copy, or the uploaded group text.
         :returns: Opaque identity and current write token.

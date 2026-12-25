@@ -9,6 +9,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..config.template_store import TemplateStore
 from ..identity.access_store import DeskIdentity
+from ..identity.folder_access import APPROVE, EDIT, folder_path, template_path
 from .folder_policy import read_principal, save_policy
 from .review_checks import queue_attempt
 from .review_comments import record_comment
@@ -18,13 +19,13 @@ from .review_rounds import merge_review, submit_review
 from .review_schema import append_event
 
 RIGHTS = {
-    "submit_review": "config_edit",
-    "close_review": "config_edit",
-    "approve": "config_approve",
-    "withdraw": "config_approve",
-    "request_changes": "config_approve",
-    "merge_review": "config_merge",
-    "set_policy": "config_policy",
+    "submit_review": EDIT,
+    "close_review": EDIT,
+    "approve": APPROVE,
+    "withdraw": APPROVE,
+    "request_changes": APPROVE,
+    "merge_review": APPROVE,
+    "set_policy": APPROVE,
 }
 
 
@@ -154,12 +155,29 @@ def apply_review(
         db.execute("BEGIN IMMEDIATE")
         if read_principal(db, owner) != user:
             raise ProtocolError("grants_changed", 403)
-        if action in RIGHTS:
-            user.require_access(RIGHTS[action])
-        elif not any(
-            user.allows_access(r) for r in ("config_edit", "config_approve", "config_merge")
-        ):
+        path = (
+            folder_path(db, item.folder_id)
+            if action == "set_policy"
+            else template_path(db, item.template)
+        )
+        if action == "merge_review" and not user.allows_access(APPROVE, path):
+            user.require_access(EDIT, path)
+            if (
+                db.execute(
+                    "SELECT 1 FROM config_reviews WHERE pr=? AND owner=? AND template=?",
+                    (item.pr, owner, item.template),
+                ).fetchone()
+                is None
+            ):
+                raise ProtocolError("permission_denied", 403)
+        elif action in RIGHTS:
+            user.require_access(RIGHTS[action], path)
+        elif not (user.allows_access(EDIT, path) or user.allows_access(APPROVE, path)):
             raise ProtocolError("permission_denied", 403)
+        if action == "merge_review" and "activate" in item.model_fields_set:
+            raise ProtocolError("activation_frozen", 422)
+        if action == "submit_review" and "activate" not in item.model_fields_set:
+            raise ProtocolError("activation_required", 422)
         receipt = library.read_receipt(owner, item.request_id, fingerprint)
         if receipt:
             return receipt
@@ -168,6 +186,7 @@ def apply_review(
             "INSERT INTO template_receipts VALUES(?,?,?,?)",
             (owner, item.request_id, fingerprint, json.dumps(result)),
         )
+        library.bind_receipt(owner, item.request_id, path)
         library.store.write_event(
             owner,
             "config_" + action,

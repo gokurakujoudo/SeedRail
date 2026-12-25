@@ -50,7 +50,7 @@ class OperatorRecords:
         ).fetchone()
         if not row:
             return None
-        if command and json.loads(row[0]) != command.model_dump(mode="json", exclude={"admin"}):
+        if command and json.loads(row[0]) != command.model_dump(mode="json"):
             raise ProtocolError("operation_conflict")
         return dict(json.loads(row[1]))
 
@@ -108,6 +108,7 @@ class OperatorRecords:
             expected_version=control.expected_version if control else None,
             version=task.task_instance_version if task else None,
             execution_id=eid,
+            execution_number=len(task.attempts) if task and eid else None,
             state=task.state if task else None,
             frame=revision,
             processed_at=frame.at.isoformat(),
@@ -117,7 +118,7 @@ class OperatorRecords:
             (
                 command.principal,
                 command.request_id,
-                command.model_dump_json(exclude={"admin"}),
+                command.model_dump_json(),
                 json.dumps(result),
             ),
         )

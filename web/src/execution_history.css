@@ -1,0 +1,41 @@
+.detail .executionSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  color: var(--pine);
+  font-weight: 600;
+}
+.executionSummary span {
+  color: var(--sub);
+  font-weight: 400;
+}
+.detail .buttons.runs {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 210px;
+  overflow: auto;
+}
+.detail .runs button {
+  font-size: 13px;
+  justify-content: flex-start;
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.detail .runs button span {
+  margin-right: auto;
+}
+.detail .runs button[aria-pressed='true'] {
+  color: var(--pine);
+  background: var(--wash);
+  border-color: var(--pine);
+}
+.detail .runs button small {
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 4px;
+  background: #e6efec;
+  color: #185848;
+  padding: var(--space-1) var(--space-2);
+}

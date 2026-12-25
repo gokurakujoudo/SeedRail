@@ -38,6 +38,7 @@ class ExecutionLifecycle:
         self.graph = InstanceGraph()
         self.tasks = self.graph.tasks
         self.executions: dict[int, TaskExecution] = {}
+        self.state_changed_at: dict[tuple[InstanceKey, int], datetime] = {}
         self.workers: dict[str, WorkerSnapshot] = {}
         self._slots: dict[str, set[int]] = defaultdict(set)
         self._ready: set[InstanceKey] = set()

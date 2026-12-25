@@ -7,11 +7,18 @@ import { makeNetwork, profile } from '../monitor_fixture'
 const files = ['pricing', 'nav'].map((template) => ({
   template,
   folder_id: '',
-  stamp: 'file-' + template,
   head: null,
   active: false,
 }))
-const status = { templates: ['pricing', 'nav'], folders: [], files, versions: [] }
+const status = {
+  capabilities: Object.fromEntries(
+    ['', 'lon', 'uk', 'asia'].map((key) => [key, ['task_group_config_edit', 'task_group_config_approval']]),
+  ),
+  templates: ['pricing', 'nav'],
+  folders: [],
+  files,
+  versions: [],
+}
 const click = async (name: string | RegExp) =>
   fireEvent.click(await screen.findByRole('button', { name }, { timeout: 3000 }))
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -22,7 +29,7 @@ beforeEach(() => {
     this.open = true
   }
   net = makeNetwork()
-  net.data.session = { ...profile, rights: ['config_edit', 'config_policy'] }
+  net.data.session = { ...profile, rights: ['task_group_config_edit', 'task_group_config_approval'] }
   vi.stubGlobal(
     'confirm',
     vi.fn(() => true),
@@ -33,14 +40,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('organizes market folders and excludes descendants when moving', async () => {
+it('renames a market folder without sending a new parent', async () => {
   const london = { folder_id: 'lon', name: '伦敦', parent_id: '', stamp: 'l' }
   const uk = { folder_id: 'uk', name: '英国', parent_id: '', stamp: 'e' }
   const listing = { ...status, folders: [uk] }
   Object.assign(net.data, {
     'config/status': listing,
     'config/create_folder': { folder_id: 'lon' },
-    'config/update_folder': { folder_id: 'lon' },
+    'config/rename_folder': { folder_id: 'lon' },
     'config/delete_folder': { deleted: 'lon' },
   })
   render(<SessionGate />)
@@ -56,17 +63,15 @@ it('organizes market folders and excludes descendants when moving', async () => 
   await click('确认新建文件夹')
   await screen.findByText('已新建文件夹 · 伦敦')
   await screen.findByRole('heading', { name: '英国 / 伦敦' })
-  await click('移动文件夹')
-  expect(screen.queryByRole('option', { name: '英国 / 伦敦' })).toBeNull()
-  change('目标文件夹', '')
-  net.data['config/status'] = { ...listing, folders: [uk, london] }
-  await click('确认移动文件夹')
-  await screen.findByText('已移动文件夹 · 伦敦')
+  expect(screen.queryByRole('button', { name: /移动/ })).toBeNull()
   await click('重命名文件夹')
   change('文件夹名称', '交易所')
-  net.data['config/status'] = { ...listing, folders: [uk, { ...london, name: '交易所', stamp: 'l2' }] }
+  net.data['config/status'] = { ...listing, folders: [uk, { ...nested, name: '交易所', stamp: 'l2' }] }
   await click('确认重命名文件夹')
   await screen.findByText('文件夹已更名为 交易所')
+  await screen.findByRole('heading', { name: '英国 / 交易所' })
+  const rename = net.handle.mock.calls.find(([path]) => path.endsWith('/rename_folder'))!
+  expect(JSON.parse(String(rename[1].body))).not.toHaveProperty('parent_id')
   net.data['config/status'] = listing
   await click('删除文件夹')
   await screen.findByText('已删除文件夹 · 交易所')
@@ -74,38 +79,22 @@ it('organizes market folders and excludes descendants when moving', async () => 
   expect(JSON.parse(String(removed[1].body))).toMatchObject({ folder_id: 'lon', stamp: 'l2' })
 }, 15000)
 
-it('moves a quote template without modifying or reading its source', async () => {
+it('keeps a quote template in its original folder even for an approver', async () => {
   const uk = { folder_id: 'uk', name: '英国', parent_id: '', stamp: 'e' }
-  const listing = { ...status, folders: [uk] }
-  net.data['config/status'] = listing
-  net.data['config/move_file'] = { template: 'pricing' }
+  net.data['config/status'] = { ...status, folders: [uk], files: [{ ...files[0], folder_id: 'uk' }, files[1]] }
   render(<SessionGate />)
-  await click('移动 pricing.lclcfg')
-  change('目标文件夹', 'uk')
-  net.data['config/status'] = {
-    ...listing,
-    folders: [uk],
-    files: [{ ...files[0], folder_id: 'uk' }, files[1]],
-  }
-  await click('确认移动文件')
-  await screen.findByText('已移动 pricing.lclcfg')
-  const move = net.handle.mock.calls.find(([path]) => path.endsWith('/move_file'))!
-  expect(JSON.parse(String(move[1].body))).toMatchObject({
-    folder_id: 'uk',
-    template: 'pricing',
-    stamp: 'file-pricing',
-  })
-  expect(screen.queryByRole('button', { name: '查看 pricing.lclcfg' })).toBeNull()
   await click('英国')
+  await screen.findByRole('button', { name: '查看 pricing.lclcfg' })
+  expect(screen.queryByRole('button', { name: /移动/ })).toBeNull()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '删除文件夹' }).disabled).toBe(true)
   await click(/全部模板/)
   expect(net.handle.mock.calls.every(([path]) => !path.endsWith('/read') && !path.includes('/save'))).toBe(true)
 })
 
-it('rejects a stale edit and leaves the tree intact when another editor moves the folder', async () => {
+it('rejects a stale edit and leaves the tree intact when another editor renames the folder', async () => {
   const east = { folder_id: 'asia', parent_id: '', name: '亚洲', stamp: 'old' }
   net.data['config/status'] = { ...status, folders: [east] }
-  net.data['config/update_folder'] = Response.json({ code: 'folder_changed' }, { status: 409 })
+  net.data['config/rename_folder'] = Response.json({ code: 'folder_changed' }, { status: 409 })
   render(<SessionGate />)
   await click('打开文件夹 亚洲')
   await click('重命名文件夹')

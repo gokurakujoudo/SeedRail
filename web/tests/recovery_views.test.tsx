@@ -58,13 +58,23 @@ it('does not clear a storage fault while refreshing a Worker that subsequently d
   await refreshView()
   await screen.findByText(/连接中断/)
   expect(screen.getByText('disk full')).toBeTruthy()
-  data.workers = { ...observed, items: [{ ...workerRow, reason: 'offline', tags: [], connected: false, capacity: null }] }
+  data.workers = {
+    ...observed,
+    items: [{ ...workerRow, reason: 'offline', tags: [], connected: false, capacity: null }],
+  }
   await refreshView()
   await screen.findByText(/已断开.*无标签/)
   data.workers = { ...observed, items: [] }
   await refreshView()
   await screen.findByText('尚未配置 Worker')
 })
+it('keeps an audit-only receipt readable without offering to resend a trade', async () => {
+  const data = startDesk('requests&request=lost')
+  data['operations/lost'] = { status: 'confirmation_required', request_id: 'lost', can_reconfirm: false }
+  await screen.findByText('未受理，等待人工确认')
+  expect(screen.queryByText('确认重新发送原请求')).toBeNull()
+})
+
 it('distinguishes old pending receipts from an unavailable request list and empty audit', async () => {
   const data = startDesk('requests&request=lost')
   data.operations = { items: [] }
@@ -103,7 +113,10 @@ it('keeps the original task until the new version invalidates an open dialog', a
   }
   data.instances = { ...observed, items: [paused], total: 1 }
   data['instances/detail'] = paused
-  data.executions = { ...observed, items: [{ ...initialRun, worker: null, exit_code: null, inputs: [], assignments: [] }] }
+  data.executions = {
+    ...observed,
+    items: [{ ...initialRun, worker: null, exit_code: null, inputs: [], assignments: [] }],
+  }
   await screen.findByText(/未登记/)
   fireEvent.click(await screen.findByRole('button', { name: '强制重跑' }))
   await screen.findByText(/重复写入/)

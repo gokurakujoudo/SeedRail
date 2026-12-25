@@ -58,11 +58,11 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
                     f"Declare {path} once as seeder.<field> in {config.root_origin.name}."
                 )
             continue
-        if root != "tasks":
+        if root != "tasks" or path.endswith(".task_instance_id_template"):
             for reference in analyze_dependencies(declaration.expression):
                 if reference.name in {"business_calendar", "as_of_date", "next_seeder_date"}:
                     raise ValueError(
-                        f"{path} in {config.root_origin.name} cannot read {reference.name} outside a task field. "
+                        f"{path} in {config.root_origin.name} cannot read {reference.name} outside a task field that accepts dates. "
                         "Pass dates and calendars as function arguments, for example (cal, d) -> cal.next_bd(d)."
                     )
         if path == "task_instance_id_template":

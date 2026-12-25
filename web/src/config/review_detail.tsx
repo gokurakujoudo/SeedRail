@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { GitCompare, ClipboardCheck, MessagesSquare } from 'lucide-react'
-import { canAccess } from '../desk_client'
+
 import type { ConfigDesk } from './use_config_desk'
 import { PolicySummary } from './policy_panel'
 import { ProposalForm } from './proposal_form'
@@ -39,9 +39,12 @@ function RoundPanel({
   const current = round.revision === r.revision
   const open = current && r.state === 'open'
   const mine = d.session.principal === r.owner
-  const voter = open && !r.pending_update && canAccess(d.session, 'config_approve') && !mine
-  const merger = open && canAccess(d.session, 'config_merge')
-  const participant = d.editor || canAccess(d.session, 'config_approve') || merger
+  const key = d.catalog.files.find((f) => f.template === r.template)?.folder_id
+  const approve = key != null && d.permits(key, 'approval'),
+    edit = key != null && d.permits(key, 'edit')
+  const voter = open && !r.pending_update && approve && !mine
+  const merger = open && (approve || (mine && edit))
+  const participant = edit || approve
   const act: ReviewAction = (action, body = {}, done) =>
     d.runAction(async () => {
       await save(action, { template: r.template, pr: r.pr, revision: round.revision, ...body })
@@ -66,7 +69,7 @@ function RoundPanel({
               </option>
             ))}
           </select>
-          {open && mine && d.editor && (
+          {open && mine && edit && (
             <>
               <button onClick={() => selectTab('重新提交')}>更新提交</button>
               <button onClick={() => confirm('关闭此 PR 并保留支线？') && act('close_review')}>关闭 PR</button>
@@ -80,6 +83,7 @@ function RoundPanel({
           <b>{r.template}.lclcfg</b> {r.owner} / {r.branch} → main v{round.official}
           <span>{r.reason}</span>
           {round.cause !== 'open' && <small>{describeStatus(round.cause)}</small>}
+          <b>{round.activate ? '合并即激活' : '保留原激活版本'}</b>
           {!current && <b className="errorText">旧轮次只读 · 最新第 {r.revision} 轮</b>}
         </div>
         {open && (

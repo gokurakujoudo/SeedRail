@@ -21,8 +21,8 @@ def test_merge_parallel_feeds(tmp_path):
         """
         async with open_market(tmp_path) as desk:
             main = await send_action(desk, "import", make_change(source=PRICING), desk.admin)
-            voter = issue_header(desk.store, "ops-review", ["config_approve"])
-            merger = issue_header(desk.store, "publisher", ["config_merge"])
+            voter = issue_header(desk.store, "ops-review", ["task_group_config_approval"])
+            merger = issue_header(desk.store, "publisher", ["task_group_config_approval"])
             refs = []
             for branch, source in [
                 (
@@ -38,6 +38,7 @@ def test_merge_parallel_feeds(tmp_path):
                     **draft,
                     base=main["version"],
                     title=branch,
+                    activate=branch == "close",
                     reason="London close",
                     samples=[dict(day="2026-02-06", parameters=dict(portfolio="A"))],
                 )
@@ -62,9 +63,7 @@ def test_merge_parallel_feeds(tmp_path):
             assert not check["after"]["preview"]["tasks"][0]["not_before"]
             ref = report["reference"]
             await send_action(desk, "approve", make_change(**ref), voter)
-            merged = await send_action(
-                desk, "merge_review", make_change(**ref, activate=False), merger
-            )
+            merged = await send_action(desk, "merge_review", make_change(**ref), merger)
             assert merged["official"] == 3
             catalog = await send_action(desk, "status")
             assert not catalog["files"][0]["active"]

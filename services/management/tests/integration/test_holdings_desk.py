@@ -59,7 +59,7 @@ def test_operate_holdings(tmp_path):
     )
     for module, settings in [(sm, scheduler), (wm, worker), (mm, config)]:
         (tmp_path / (module + ".json")).write_text(settings.model_dump_json(), encoding="utf8")
-    rights = ["view", "logs", "temporary", "operate", "rerun", "audit"]
+    rights = ["task_execute", "one_off_task_execute", "audit"]
     with AccessStore(config.database) as store:
         headers = issue_header(store, "operator", rights)
     with ExitStack() as stack:

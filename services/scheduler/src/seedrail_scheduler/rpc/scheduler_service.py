@@ -13,6 +13,7 @@ from seedrail_contracts.rpc_messages import (
 )
 from seedrail_contracts.rpc_transport import ProtocolError, make_server, send_message, verify_peer
 from seedrail_contracts.seed_batches import parse_batch
+from seedrail_contracts.task_definitions import TERMINAL_STATES
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 from .dispatch_driver import DispatchDriver
@@ -102,7 +103,21 @@ class SchedulerService:
         verify_peer(request, self.config.token)
         if not submission_id.strip():
             raise ProtocolError("missing_submission", 422)
-        return self.driver.engine.submit_batch(submission_id, parse_batch(await request.body()))
+        batch = parse_batch(await request.body())
+        if (
+            submission_id.startswith("desk.")
+            or batch.scope != ("",)
+            or any(
+                self.driver.engine.operations.find_owner(t.key) is not None
+                or self.driver.engine.conflicts_with_scope(t.key, batch.scope)
+                or (old := self.driver.engine.tasks.get(t.key))
+                and old.source
+                and old.source.scope != ("",)
+                for t in batch.tasks
+            )
+        ):
+            raise ProtocolError("folder_conflict", 403)
+        return self.driver.engine.submit_batch(submission_id, batch)
 
     async def lookup_seed(self, request: Request, submission_id: str) -> list[object]:
         """Query queued, waiting and final import outcomes.
@@ -160,6 +175,8 @@ class SchedulerService:
         if not private:
             verify_peer(request, self.config.token)
         engine = self.driver.engine
+        if private and request.query_params.get("source") != engine.source:
+            raise ProtocolError("runtime_changed")
         item = engine.executions.get(eid)
         if not item:
             raise ProtocolError("unknown_execution", 404)
@@ -180,6 +197,8 @@ class SchedulerService:
         except httpx.HTTPStatusError as error:
             code = error.response.json()["code"]
             if code == "unknown_execution":
+                if item.state in TERMINAL_STATES:
+                    raise ProtocolError("worker_record_missing", 404) from error
                 raise ProtocolError("awaiting_worker_record", 409) from error
             raise ProtocolError(code, error.response.status_code) from error
         except httpx.HTTPError as error:

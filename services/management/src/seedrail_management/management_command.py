@@ -29,6 +29,27 @@ async def read_settings(context: CliContext) -> ManagementSettings:
     )
 
 
+def parse_grants(name: str, rights: str) -> DeskIdentity:
+    """Decode root rights and right@folder entries from a CLI option.
+
+    :param name: Account identifier.
+    :param rights: Comma-separated permission names.
+    :returns: Validated grants.
+    :raises ValueError: A global permission was scoped or a grant was invalid.
+    """
+    folders: dict[str, list[str]] = {}
+    for entry in rights.split(",") if rights else []:
+        right, sep, key = entry.partition("@")
+        if sep and (not key or right in {"admin", "audit"}):
+            raise ValueError(
+                f"Invalid folder grant {entry!r} for {name}. Grant audit globally. The built-in admin account cannot hold business grants."
+            )
+        folders.setdefault(key, []).append(right)
+    return DeskIdentity.model_validate(
+        dict(principal=name, rights=folders.pop("", []), folders=folders)
+    )
+
+
 @cli.command(
     "access",
     "Rotate or revoke a personal credential.",
@@ -47,11 +68,8 @@ async def set_access(context: CliContext) -> CliResult:
     """
     settings = await read_settings(context)
     rights = str(await context.frame.get("rights"))
-    user = DeskIdentity.model_validate(
-        dict(
-            principal=await context.frame.get("principal"),
-            rights=[] if rights == "revoke" else rights.split(","),
-        )
+    user = parse_grants(
+        str(await context.frame.get("principal")), "" if rights == "revoke" else rights
     )
     if context.dryrun:
         return CliResult.success(f"Would update access for {user.principal}.")
@@ -87,11 +105,7 @@ async def update_account(context: CliContext) -> CliResult:
         return CliResult.fail(
             "Choose password, enable, disable or grant. Only grant requires rights."
         )
-    user = DeskIdentity.model_validate(
-        dict(
-            principal=name, rights=[] if not rights or rights == "none" else str(rights).split(",")
-        )
-    )
+    user = parse_grants(str(name), str(rights) if rights and rights != "none" else "")
     if context.dryrun:
         return CliResult.success(f"Would apply {action} to {name}.")
     with AccessStore(config.database) as store:
@@ -136,7 +150,7 @@ def run_command(argv: list[str] | None = None) -> int:
         sys.modules[__name__], "seedrail_management", "Manage SeedRail operations."
     )
     return asyncio.run(
-        CliEntrance(group, version="0.0.9").run(
+        CliEntrance(group, version="0.0.10").run(
             [sys.executable, "seedrail-management.py", *(sys.argv[1:] if argv is None else argv)]
         )
     )

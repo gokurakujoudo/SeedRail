@@ -28,6 +28,7 @@ import {
 import { SeedWorkspace } from './seeders/seed_workspace'
 import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
+import { AccountDesk } from './account_desk'
 import { TemporaryDesk } from './temporary_desk'
 
 export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => void; changePassword: () => void }) {
@@ -52,15 +53,16 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
   }, [])
   const pages = [
     { name: 'tasks', title: '任务', icon: ListChecks, allow: 'view' },
-    { name: 'workers', title: 'Worker', icon: Server, allow: 'view' },
+    { name: 'workers', title: 'Worker', icon: Server, allow: 'workers' },
     { name: 'config', title: '配置', icon: FileCode2, allow: 'config_view' },
     {
       name: 'seeders',
       title: 'Seeder',
       icon: Sprout,
-      allow: canAccess(session, 'seed') || canAccess(session, 'config_merge') ? '' : 'view',
+      allow: 'seeders',
     },
-    { name: 'requests', title: '我的请求', icon: ClipboardList, allow: '' },
+    { name: 'accounts', title: '账号授权', icon: KeyRound, allow: 'accounts' },
+    { name: 'requests', title: '我的请求', icon: ClipboardList, allow: session.principal === 'admin' ? 'hidden' : '' },
     { name: 'audit', title: '审计', icon: History, allow: 'audit' },
     { name: 'new', title: '新建临时任务', icon: Plus, allow: 'temporary' },
   ].filter((p) => !p.allow || canAccess(session, p.allow))
@@ -81,15 +83,17 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         </nav>
         <button className="profile" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <b>{session.principal[0].toUpperCase()}</b>
-          {session.principal}
+          <span title={session.principal}>{session.principal}</span>
           <ChevronDown size={15} />
         </button>
         {menu && (
           <div className="profileMenu">
-            <button onClick={changePassword}>
-              <KeyRound size={16} />
-              修改密码
-            </button>
+            {session.principal !== 'admin' && (
+              <button onClick={changePassword}>
+                <KeyRound size={16} />
+                修改密码
+              </button>
+            )}
             <button onClick={() => leaveDesk()}>
               <LogOut size={16} />
               退出登录
@@ -98,43 +102,48 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         )}
       </header>
       <main className="workspace">
-        <div className="pageTitle">
-          <h1>
-            {
+        {!(active.name === 'tasks' && route.grid && route.target) && (
+          <div className="pageTitle">
+            <h1>
               {
-                seeders: 'Seeder 任务',
-                config: '配置管理',
-                tasks: '任务监控',
-                workers: 'Worker 状态',
-                requests: '我的请求',
-                audit: '操作审计',
-                new: '新建临时任务',
-              }[active.name]
-            }
-          </h1>
-          <div className="buttons">
-            <button
-              aria-label="刷新视图"
-              onClick={() =>
-                active.name === 'config'
-                  ? window.dispatchEvent(new Event('refresh-config'))
-                  : client.invalidateQueries()
+                {
+                  accounts: '账号授权',
+                  seeders: 'Seeder 任务',
+                  config: '配置管理',
+                  tasks: '任务监控',
+                  workers: 'Worker 状态',
+                  requests: '我的请求',
+                  audit: '操作审计',
+                  new: '新建临时任务',
+                }[active.name]
               }
-            >
-              <RefreshCw size={16} />
-            </button>
-            {active.name !== 'seeders' &&
-              active.name !== 'config' &&
-              active.name !== 'new' &&
-              canAccess(session, 'temporary') && (
-                <button className="primary" onClick={() => changeView({ page: 'new' })}>
-                  <Plus size={17} />
-                  新建临时任务
-                </button>
-              )}
+            </h1>
+            <div className="buttons">
+              <button
+                aria-label="刷新视图"
+                onClick={() =>
+                  active.name === 'config'
+                    ? window.dispatchEvent(new Event('refresh-config'))
+                    : client.invalidateQueries()
+                }
+              >
+                <RefreshCw size={16} />
+              </button>
+              {active.name !== 'seeders' &&
+                active.name !== 'config' &&
+                active.name !== 'new' &&
+                canAccess(session, 'temporary') && (
+                  <button className="primary" onClick={() => changeView({ page: 'new' })}>
+                    <Plus size={17} />
+                    新建临时任务
+                  </button>
+                )}
+            </div>
           </div>
-        </div>
-        {active.name === 'seeders' ? (
+        )}
+        {active.name === 'accounts' ? (
+          <AccountDesk />
+        ) : active.name === 'seeders' ? (
           <SeedWorkspace />
         ) : active.name === 'config' ? (
           <ConfigWorkspace />

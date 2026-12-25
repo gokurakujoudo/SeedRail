@@ -1,4 +1,4 @@
-# SeedRail 0.0.9 · 从任务模板到 Scheduler
+# SeedRail 0.0.10 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -58,7 +58,7 @@ seeder.argv: seed_next(next_seeder_date)
 
 保留 `parameters.default`，禁止设置公共类型或公共默认值。固定命令可以完全省略参数声明。表达式直接使用参数名，例如 `source` 和 `portfolio`，运行时传值优先于各自的默认值。
 
-每个任务的 `tasks.<name>.task_instance_id_template` 独立决定哪些参数参与 ID。即使两个任务使用相同的表达式，也要分别声明。本例生成 `pricing.A.prices` 和 `seeder.pricing.A`。逻辑键始终是 `(task_instance_id, as_of_date)`。任务 ID 表达式若省略组 ID，Scheduler 不会替它补上前缀。此例切换 portfolio 会产生不同逻辑任务。同一日期把 source 从 exchange 改为 backup 会改变命令，产生新版本。普通任务未引用的参数变化不会单独触发换版。Seeder 按组 ID 和业务日期识别，手工确认覆盖会新建版本。
+每个任务的 `tasks.<name>.task_instance_id_template` 独立决定哪些参数参与 ID。任务 ID 必须跨日稳定，不能引用 `as_of_date`，日期由逻辑键单独保存。即使两个任务使用相同的表达式，也要分别声明。本例生成 `pricing.A.prices` 和 `seeder.pricing.A`。逻辑键始终是 `(task_instance_id, as_of_date)`。任务 ID 表达式若省略组 ID，Scheduler 不会替它补上前缀。此例切换 portfolio 会产生不同逻辑任务。同一日期把 source 从 exchange 改为 backup 会改变命令，产生新版本。普通任务未引用的参数变化不会单独触发换版。Seeder 按组 ID 和业务日期识别，手工确认覆盖会新建版本。
 
 - 命令行用 `-o parameters.<name> VALUE` 传参。对同一键传值多次时，lclang 采用最后一个值。值优先解析为 JSON 标量，普通文本保持字符串。数字形态的字符串需保留 JSON 双引号。不要把凭据直接写入参数，它们会出现在 Seed 文件中。
 - 普通任务直接在表达式中引用日历。使用 LCL 原生对象，例如 `calendars.ALL_WEEKDAYS`（周一至周五）、`calendars.ALL_DAYS`（每天）或 `calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)`（周二至周五）。表达式不要加引号。休市日可以作为请求日期，具体取哪一天由表达式确定。
@@ -82,14 +82,14 @@ tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_
 
 ## Seeder 任务管理
 
-1. 由持有 `config_merge` 的用户进入 **Seeder → 主线激活管理**，激活已导入的 main v1。合并配置 PR 时默认立即激活新版本，取消勾选则保留原激活版本。初始未发布、已停用或 `enabled: False` 的模板不能手工 Seed。
-2. 持有 `seed` 的用户点 **手工 Seed**，选择模板、日期并用参数表填写键值或 LCL 表达式。按模板 ID 和填入默认值后的完整参数归组。相同有效值只追加历史。点 **指定日期重跑** 会锁定这组参数，默认只补普通任务。重跑请求携带原编排的 `series`，若新版模板改变了有效参数则拒绝提交。勾选下一日 Seeder 时，额外登记该业务日负责接续的实例。
+1. 由持有 `task_group_config_approval` 的用户进入 **配置 → 模板文件 → 生效主线**，激活已导入的 main v1。作者提交 PR 时默认选择合并后立即激活新版本，取消勾选则保留原激活版本。初始未发布、已停用或 `enabled: False` 的模板不能手工 Seed。
+2. 持有 `task_execute` 的用户点 **手工 Seed**，选择模板、日期并用参数表填写键值或 LCL 表达式。按模板 ID 和填入默认值后的完整参数归组。相同有效值只追加历史。点 **指定日期重跑** 会锁定这组参数，默认只补普通任务。重跑请求携带原编排的 `series`，若新版模板改变了有效参数则拒绝提交。勾选下一日 Seeder 时，额外登记该业务日负责接续的实例。
 3. 以周五为例，Seeder 按 `business_calendar.next_bd(as_of_date)` 算出下周一，绑定为 `next_seeder_date`。命令只能写 `seed_next(next_seeder_date)`。必填的 `not_before` 使用带偏移的时间，按当地日期最多提前 30 天。接续命令由平台提供，固定以 0 为成功，不允许替换工作目录或环境。
 4. Worker 执行接续命令时，凭仅限该实例和目标日的授权请求本机 Management。服务重新读取当前激活版本，用已确定的参数求值并向 Scheduler 提交。模板未激活或已禁用时，命令退出码为 3，Scheduler 将本次执行记为 Skipped，历史说明原因。其他业务程序的退出码 3 仍按各自策略处理。
 5. 仅当同一 `task_group_id + as_of_date` 已有 Seeder 且手工选择生成接续时需要确认。确认后旧活动执行取消，已派发时先等停止回报，再创建新版本。自动接续保留已有 Seeder 并记录原因，仍然登记当日普通任务。补上周五不会取消未来周二的 Seeder，需要取消时从该日记录打开任务实例单独操作。
-6. `view` 可查看历史。编排状态取业务日期最晚的接续，同日取最新版本。等待时间、依赖、重试及执行中显示激活，Paused 显示已暂停，终态无后继显示断链。仅补普通任务和登记被拒的请求不改变接续。同组同日的 Seeder 即使还在等其他任务完成换版，也已占用该日期。此时新的人工登记不能覆盖它，待换版完成后再刷新确认。自动接续仍会登记普通任务。登记和执行结果分别展示。网络回执丢失后，服务按原请求 ID 查询，不盲目重发。
+6. `task_execute` 和全局 `audit` 可查看历史。编排状态取业务日期最晚的接续，同日取最新版本。等待时间、依赖、重试及执行中显示激活，Paused 显示已暂停，终态无后继显示断链。仅补普通任务和登记被拒的请求不改变接续。同组同日的 Seeder 即使还在等其他任务完成换版，也已占用该日期。此时新的人工登记不能覆盖它，待换版完成后再刷新确认。自动接续仍会登记普通任务。登记和执行结果分别展示。网络回执丢失后，服务按原请求 ID 查询，不盲目重发。
 
-本机部署需在 Management 所用的 Python 环境安装 Seeder，Worker 能访问该解释器和回环端口。管理页通过 `GET /v1/seeders` 读取编排、`GET /v1/seeders/fields` 读取参数声明，写入使用 `POST /v1/seeders/publish` 或 `POST /v1/seeders/run`。运行请求包含 `template`、激活版本标识 `version`、`day`、`parameters`、可选 `expressions`、`include` 和 `request_id`。收到 confirm 时，核对目标后以同一请求附上 `confirmation`。Worker 使用专用的 `advance` 端点。
+本机部署需在 Management 所用的 Python 环境安装 Seeder，Worker 能访问该解释器和回环端口。管理页通过 `GET /v1/seeders` 读取编排、`GET /v1/seeders/fields` 读取参数声明，写入使用 `POST /v1/config/publish` 或 `POST /v1/seeders/run`。运行请求包含 `template`、激活版本标识 `version`、`day`、`parameters`、可选 `expressions`、`include` 和 `request_id`。收到 confirm 时，核对目标后以同一请求附上 `confirmation`。Worker 使用专用的 `advance` 端点。
 
 ## 预览与导出
 

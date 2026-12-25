@@ -1,6 +1,15 @@
 import React, { useContext, useState } from 'react'
-import { CalendarPlus, GitCommitHorizontal, Play, Sprout } from 'lucide-react'
-import { canAccess, SessionContext, sendRequest, showTime, useSnapshot, openTask } from '../desk_client'
+import { CalendarPlus, Play, Sprout } from 'lucide-react'
+import {
+  canAccess,
+  SessionContext,
+  sendRequest,
+  showTime,
+  useSnapshot,
+  openTask,
+  readRoute,
+  type ExecutionFact,
+} from '../desk_client'
 import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries, type SeederInstance } from './seed_form'
 import { TemplateSource } from './template_source'
 import './seed_styles.css'
@@ -35,19 +44,38 @@ function showValues(parameters: Record<string, unknown>) {
 }
 
 export function SeedWorkspace() {
-  const session = useContext(SessionContext),
-    canRun = canAccess(session, 'seed'),
-    canPublish = canAccess(session, 'config_merge')
+  const session = useContext(SessionContext)
+  const [target] = useState(readRoute)
   const { data, error, refetch } = useSnapshot<{ templates: SeedTemplate[]; groups: SeedSeries[]; source: string }>(
     'seeders',
   )
   const [choice, choose] = useState(''),
-    [mode, setMode] = useState('info'),
+    [mode, setMode] = useState(
+      /^[1-9]\d*$/.test(target.execution) && target.source && target.template ? 'linked' : 'info',
+    ),
     [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
   const groups = data?.groups ?? [],
     templates = data?.templates ?? []
-  const selected = groups.find((g) => g.series === choice) ?? groups[0]
+  const linked = mode === 'linked'
+  const record = useSnapshot<ExecutionFact>('executions/' + target.execution, target.source, 0, linked)
+  const definition = !record.error && linked ? record.data?.definition : undefined
+  const match = definition?.template === target.template && definition?.group === target.group ? definition : undefined
+  const selected = linked
+    ? match &&
+      groups.find(
+        (g) =>
+          g.template === match.template &&
+          g.history.some((run) => run.group === match.group) &&
+          Object.keys(g.parameters).length === Object.keys(match.parameters).length &&
+          Object.entries(g.parameters).every(([key, value]) => match.parameters[key] === value),
+      )
+    : (groups.find((g) => g.series === choice) ?? groups[0])
+  const canRun = templates.some((t) => t.can_run)
+  const prefill =
+    linked && !selected && match && templates.some((t) => t.template === match.template && t.can_run)
+      ? match
+      : undefined
   const source = templates.find((t) => t.template === selected?.template)
   const show = (page: string) => {
     setMode(page)
@@ -75,11 +103,9 @@ export function SeedWorkspace() {
       }
       if (result.status === 'confirm') throw Error('同日实例已变化，请刷新后重新确认。')
       await refetch()
-      if (action === 'run') {
-        choose(result.series)
-        show('info')
-        report(labels[result.status])
-      } else report(body.active ? '已激活主线版本' : '已停用模板')
+      choose(result.series)
+      show('info')
+      report(labels[result.status])
     } catch (e) {
       report((e as Error).message)
     } finally {
@@ -98,16 +124,10 @@ export function SeedWorkspace() {
             </button>
           )}
         </header>
-        {canPublish && (
-          <button className="seedChoice" aria-pressed={mode === 'templates'} onClick={() => show('templates')}>
-            <GitCommitHorizontal size={16} />
-            主线激活管理 · {templates.length}
-          </button>
-        )}
         {groups.map((g) => (
           <button
             key={g.series}
-            aria-pressed={selected === g && mode === 'info'}
+            aria-pressed={selected === g && (mode === 'info' || linked)}
             className="seedChoice"
             onClick={() => {
               choose(g.series)
@@ -123,48 +143,13 @@ export function SeedWorkspace() {
       </aside>
       <article>
         {(notice || error) && <p role="status">{error?.message || notice}</p>}
-        {mode === 'templates' ? (
-          <>
-            <h2>主线激活管理</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>组模板</th>
-                  <th>最新主线</th>
-                  <th>当前激活</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {templates.map((t) => (
-                  <tr key={t.template}>
-                    <td>{t.template}</td>
-                    <td>v{t.official}</td>
-                    <td>{t.published ? 'v' + t.published : '未激活'}</td>
-                    <td className="buttons">
-                      {[true, false].map(
-                        (active) =>
-                          (active ? t.head !== t.version : !!t.version) && (
-                            <button
-                              disabled={busy}
-                              key={String(active)}
-                              onClick={() => perform('publish', { template: t.template, head: t.head, active })}
-                            >
-                              {active ? '激活 v' + t.official : '停用模板'}
-                            </button>
-                          ),
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        ) : mode === 'new' || mode === 'rerun' ? (
+        {prefill && <p>该参数组合尚无编排记录。已载入实例参数，请选择业务日期。</p>}
+        {mode === 'new' || mode === 'rerun' || prefill ? (
           <SeedForm
             key={mode}
-            templates={templates}
+            templates={templates.filter((t) => t.can_run)}
             locked={mode === 'rerun' ? selected : undefined}
+            prefill={prefill}
             busy={busy}
             submit={(body) => perform('run', body)}
             close={() => show('info')}
@@ -177,7 +162,7 @@ export function SeedWorkspace() {
               </h2>
               {canRun && data && (
                 <button
-                  disabled={!source?.version}
+                  disabled={!source?.version || !source.can_run}
                   onClick={() => {
                     choose(selected.series)
                     show('rerun')
@@ -190,8 +175,13 @@ export function SeedWorkspace() {
             </header>
             <h3>运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
             <ValueGrid values={selected.parameters} />
-            <SeedHistory key={selected.series} group={selected} source={data!.source} />
+            <SeedHistory canRead={!!source?.can_read} key={selected.series} group={selected} source={data!.source} />
           </>
+        ) : linked ? (
+          <p role="status">
+            {record.error?.message ??
+              (data && record.data ? '没有对应的可见编排，或当前账号无法创建编排。' : '正在查找编排…')}
+          </p>
         ) : (
           <div className="seedEmpty">
             <Sprout size={30} />
@@ -204,7 +194,7 @@ export function SeedWorkspace() {
   )
 }
 
-function SeedHistory({ group, source }: { group: SeedSeries; source: string }) {
+function SeedHistory({ group, source, canRead }: { group: SeedSeries; source: string; canRead: boolean }) {
   const [id, setId] = useState('')
   const run = group.history.find((h) => h.created === id) ?? group.link ?? group.history[0]
   const canView = canAccess(useContext(SessionContext), 'view')
@@ -214,7 +204,7 @@ function SeedHistory({ group, source }: { group: SeedSeries; source: string }) {
         <h3>
           Seeder 参数 · {run.day} · main v{run.official}
         </h3>
-        <TemplateSource key={run.version} template={group.template} version={run.version} />
+        {canRead && <TemplateSource key={run.version} template={group.template} version={run.version} />}
         {run.instance?.current && canView && (
           <button onClick={() => openTask({ task_instance_id: 'seeder.' + run.group, as_of_date: run.day }, source)}>
             查看任务实例
