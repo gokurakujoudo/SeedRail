@@ -169,6 +169,14 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
           {visible.length}/{cells.length} 实例 · {showTime(data?.observed_at || '')}
         </small>
         {data?.truncated && <strong role="alert">部分结果 · 请提高上限或缩小日期范围</strong>}
+        <span>
+          <i className="stateSwatch" />
+          历史
+        </span>
+        <span>
+          <i className="futureSample" />
+          未来
+        </span>
         {planned.size > 0 && (
           <span>
             <i className="forecastSample" />待 Seed

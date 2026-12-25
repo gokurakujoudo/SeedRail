@@ -39,7 +39,15 @@ async def exercise_pricing(wire, engine, host):
         waiting = (await desk.get("instances/detail", params=receipt["key"])).json()
         assert waiting["state"] == "Ready" and waiting["workers"][0]["reason"] == "full"
         key = dict(task_instance_id="quotes", as_of_date="2026-02-06")
-        revoke = dict(key=key, expected_version=0, action="abolish", request_id="revoke")
+        revoke = dict(
+            key=key,
+            expected_version=0,
+            action="abolish",
+            request_id="revoke",
+            expected_execution_id=1,
+            expected_state="Success",
+            expected_correction=0,
+        )
         assert (await desk.post("operations", json=revoke)).json()["state"] == "Abolished"
         engine.submit_batch("tuesday", make_seed(wire.root, 10))
         records = (await desk.get("instances?group=prices.A")).json()["items"]

@@ -1,3 +1,4 @@
+import { DateControl } from './date_control'
 import React, { useContext, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import {
@@ -18,37 +19,6 @@ import {
   ViewPage,
 } from './desk_client'
 import { StatusBadge } from './desk_labels'
-
-export function RequestList({ route }: { route: RouteState }) {
-  const records = useSnapshot<ViewPage<DeskReceipt>>('operations')
-  return (
-    <section className="card">
-      <div className="cardTitle">
-        <h2>最近提交与待处理请求</h2>
-      </div>
-      {route.request && <ReceiptDetail key={route.request} id={route.request} />}
-      {records.error && <p role="alert">{records.error.message}</p>}
-      {records.data && !records.data.items.length && <p className="empty">尚未提交请求</p>}
-      {records.data?.items.map((r) => (
-        <button
-          className="dataRow"
-          key={r.request_id}
-          onClick={() => changeView({ page: 'requests', request: r.request_id })}
-        >
-          <div>
-            <strong title={r.key.task_instance_id}>{r.key.task_instance_id}</strong>
-            <small title={r.request_id}>
-              {r.key.as_of_date}　{r.request_id}
-            </small>
-          </div>
-          {actions[r.action]}
-          <StatusBadge state={r.status} />
-          <ChevronRight size={16} />
-        </button>
-      ))}
-    </section>
-  )
-}
 
 export function ReceiptDetail({ id }: { id: string }) {
   const session = useContext(SessionContext)
@@ -72,12 +42,20 @@ export function ReceiptDetail({ id }: { id: string }) {
     <article className="notice">
       <strong>请求　{id}</strong>
       {(error || result.error) && <p role="alert">{error || result.error?.message}</p>}
-      {r && (
+      {r && !result.error && (
         <>
           <p>
             原回执　
             <StatusBadge state={r.status} />　{r.reason}
           </p>
+          {r.processed_at && (
+            <p>
+              处理于 {showTime(r.processed_at)}　
+              {r.expected_version != null && r.version !== r.expected_version && 'v' + r.expected_version + ' → '}
+              {r.version != null && 'v' + r.version}　{r.previous_state && r.previous_state + ' → '}
+              {r.state}
+            </p>
+          )}
           {r.priority != null && (
             <p>
               派发优先级　
@@ -87,7 +65,8 @@ export function ReceiptDetail({ id }: { id: string }) {
           )}
           {r.execution && (
             <p title={executionTitle(r.execution_id)}>
-              执行 {showExecution(r.execution.execution_number)}　{r.execution.state}
+              执行 {showExecution(r.execution.execution_number)}　{r.execution.state}　{r.execution.worker}　
+              {r.execution.reason}
             </p>
           )}
           {r.status === 'confirmation_required' && r.can_reconfirm && !result.error && (
@@ -95,7 +74,7 @@ export function ReceiptDetail({ id }: { id: string }) {
               确认重新发送原请求
             </button>
           )}
-          {r.key && canAccess(session, 'view') && (
+          {r.key && r.execution_id && canAccess(session, 'view') && (
             <button onClick={() => openTask(r.key, r.source, {}, r.execution_id)}>查看实例</button>
           )}
         </>
@@ -128,12 +107,16 @@ export function AuditTrail({ route }: { route: RouteState }) {
           })
         }}
       >
-        {Object.entries(filters).map(([k, t]) => (
-          <label key={k}>
-            {t}
-            <input name={k} type={k === 'as_of_date' ? 'date' : 'text'} defaultValue={route[k]} />
-          </label>
-        ))}
+        {Object.entries(filters).map(([k, t]) =>
+          k === 'as_of_date' ? (
+            <DateControl key={k} name={k} value={route[k]} title={t} />
+          ) : (
+            <label key={k}>
+              {t}
+              <input name={k} type="text" defaultValue={route[k]} />
+            </label>
+          ),
+        )}
         <button>筛选</button>
       </form>
       {error && <p role="alert">{error.message}</p>}

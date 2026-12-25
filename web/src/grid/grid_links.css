@@ -5,6 +5,12 @@
 .matrix :is(.matrixCell, .stateSwatch) {
   --state-color: #96a6b3;
 }
+.matrix [data-state='Interrupted'] {
+  --state-color: #7a60b1;
+}
+.matrix [data-state='ManuallySucceeded'] {
+  --state-color: #008575;
+}
 .matrix [data-state='Success'] {
   --state-color: #199367;
 }

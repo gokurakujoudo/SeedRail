@@ -133,7 +133,8 @@ def find_handoffs(
                             expected_at=max(times, default=None),
                             registered=partial_days,
                             blocked=task.phase
-                            if task.phase in TERMINAL_STATES or task.phase == TaskState.PAUSED
+                            if task.phase in TERMINAL_STATES
+                            or task.phase in (TaskState.PAUSED, TaskState.INTERRUPTED)
                             else None,
                         )
                     )

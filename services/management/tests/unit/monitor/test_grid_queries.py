@@ -125,9 +125,10 @@ async def trace_market(wire, engine, host):
         assert limited["candidate_parents"] == [result["items"][0]["key"]]
         assert limited["restricted"] and limited["evidence_parents"] == limited["inputs"] == []
         assert "quotes" not in (await desk.get("executions/1", headers=auth)).text
-        assert (await desk.get("instances/detail", params=params, headers=auth)).json()[
+        assert (
             "best_result"
-        ] is None
+            not in (await desk.get("instances/detail", params=params, headers=auth)).json()
+        )
         assert (await desk.get("grid?anchor=quotes", headers=auth)).json()["items"][0][
             "offset"
         ] is None
@@ -136,11 +137,11 @@ async def trace_market(wire, engine, host):
         )
         engine.submit_batch("daily", replace(tue, tasks=(same,)))
         replaced = (await desk.get("grid?anchor=valuation&start=2026-02-10")).json()
-        fri_cell, mon_cell, tue_cell = replaced["items"]
+        mon_cell, tue_cell = replaced["items"]
         assert tue_cell["candidate_parents"] == [mon_cell["key"]]
-        assert tue_cell["evidence_parents"] == [fri_cell["key"]]
-        assert tue_cell["parents"] == [fri_cell["key"], mon_cell["key"]]
-        assert (await desk.get("grid?anchor=quotes")).json()["total"] == 3
+        assert not tue_cell["evidence_parents"]
+        assert tue_cell["parents"] == [mon_cell["key"]]
+        assert (await desk.get("grid?anchor=quotes")).json()["total"] == 2
         private = (await desk.get("grid?anchor=quotes", headers=auth)).json()
         assert private["total"] == 2 and private["items"][1]["restricted"]
         wire.after = lambda: desk.service.sessions.replace_grants(

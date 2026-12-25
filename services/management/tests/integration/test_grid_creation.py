@@ -32,7 +32,10 @@ def test_link_actual_creation(tmp_path):
         :returns: None.
         """
         async with open_monitor(wire) as desk:
-            text = PRICING.replace("seeder.initial_state", "tasks.prices.initial_state")
+            text = PRICING.replace(
+                'seeder.initial_state: "Paused"',
+                'tasks.prices.depends: {"task_instance_id":"exchange.open","as_of_date":as_of_date}',
+            )
             main = await send_action(desk, "config/import", make_change(source=text), desk.admin)
             version = main["version"]
             await send_action(
@@ -58,7 +61,7 @@ def test_link_actual_creation(tmp_path):
             assert len(edges) == 1
             child = edges[0]
             assert child["key"] == dict(task_instance_id="pricing.UK.prices", as_of_date=day)
-            assert child["version"] == 1 and not child["parents"]
+            assert child["version"] == 1 and not child["evidence_parents"]
             assert child["created_by"] == dict(
                 key=dict(task_instance_id="seeder.pricing.UK", as_of_date="2026-02-06"),
                 version=0,

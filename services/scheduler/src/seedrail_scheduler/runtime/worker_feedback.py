@@ -63,7 +63,9 @@ def record_feedback(
             f"Cannot apply {type(event).__name__} to execution {eid} before dispatch."
         )
         return
-    deadline = None if execution.manual_action else task.spec.deadline
+    deadline = (
+        None if execution.manual_action else execution.deadline_override or task.spec.deadline
+    )
     if isinstance(event, ExecutionAccepted):
         if not execution.accepted_at and not execution.started_at:
             runtime.executions[eid] = replace(execution, accepted_at=runtime.current_frame.at)

@@ -1,10 +1,10 @@
-# SeedRail 0.0.11 · Management 本机 API
+# SeedRail 0.0.12 · Management 本机 API
 
 操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。主线生效版本在配置页管理，任务详情和跨日查询见[运行监控](runtime-grid.md)。
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.11 另建目录，Scheduler 运行库格式为 4，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.12 另建目录，Scheduler 运行库格式为 5，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 
@@ -90,9 +90,9 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | GET 路径 | 查询方法与结果 |
 | --- | --- |
 | `/instances` | 按 `as_of_date` 或含首尾的 `start`、`end` 以及 `group`、`state` 筛选。`offset` 和 `limit` 默认按实例分页，每页默认 50 条，最多 200 条。`tree=true` 时先筛选，再按整组分页。`total` 为实例数，`group_total` 为组数，`items` 按组和任务 ID 升序排列，同一任务下按业务日期倒序排列 |
-| `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、最佳结果、候选依赖、实际放行证据和当前可用动作 |
+| `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、原始结果与修正、候选依赖、实际放行证据和当前可用动作 |
 | `/grid` | `group` 与 `anchor` 二选一，可指定 `start`、`end` 和 `limit`。未指定两端时，`center` 和 `center_id` 一起指定中心实例，前后各取五个业务日。`range_start` 和 `range_end` 返回实际筛选范围。截止日明确时，`forecasts` 单列尚未登记的预计方格，`projected` 区分推算和直接来源，`blocked_by` 标出中断源，`forecasts_truncated` 提示推算不完整。动态查询的 `expand` 是按点击顺序排列的 JSON 数组，每项包含 `key` 和 `direction`（`upstream` 或 `downstream`）。每格的 `parents` 合并当前候选 `candidate_parents` 和实际派发使用的 `evidence_parents`，均按权限过滤。`inputs` 最多列出最近 50 条可查的证据明细，不影响连线。`expandable` 列出可展开的方向，`masked` 标识无权进入详情的相邻任务，`restricted` 提示有受限关系，`truncated` 表示未返回全部格子 |
-| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例汇总。`execution_number` 是该版本内从 1 开始的执行序号。单次 Failure 可以与实例 Abolished 并存。仅可读旧版本时，旧执行仍保留原结果，当前 `instance_state` 返回空值 |
+| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例状态。`execution_number` 是该版本内从 1 开始的执行序号。曾经的成功不会掩盖新执行失败。仅可读旧版本时，旧执行仍保留原结果，当前 `instance_state` 返回空值 |
 | `/workers` | 指定 `name` 查看当前派发和历史，每页 50 条，`offset` 只计可见历史。局部授权只展示相关节点、心跳和可见任务。全局视图分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
 | `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`，后者无需轮询 |
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
@@ -114,3 +114,9 @@ Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/op
 - `pending_lookup` 表示请求已登记，结果未知。服务每 5 秒只查回执。若原运行库确认没有记录，会返回 `confirmation_required`。人工核对后才可用原请求体加 `reconfirm=true` 再次提交。运行库来源改变时不能凭新库缺少记录判断旧操作未执行。
 - `stopping` 表示 Scheduler 已请求停止，容量仍保留。查回执的 `execution` 和审计的 `stop_resolved` 确认原执行最终结果。若业务命令已先自然结束，保留自然结果。仅当停止实际生效才记 Cancelled。
 - 详见[调度规则](scheduler-runtime.md)、[真实持仓核对测试](../services/management/tests/integration/test_holdings_desk.py)和[中断恢复测试](../services/management/tests/unit/monitor/test_desk_actions.py)。
+
+## 级联申请与我的请求
+
+在 `POST /v1/cascades/preview` 传入起点 `key`、可选的起点日期段 `start` 和 `end`，以及追踪终点 `until`。仅返回当前目录执行权可见的普通任务。向 `POST /v1/cascades/run` 提交相同范围、预览返回的 `token`、唯一 `request_id` 及 `items`。每行的 `id` 是执行 ID，`paused` 请求暂停，`extend` 请求延期。延期可统一指定正整数 `minutes` 或含时区的绝对时刻 `target`。
+
+`GET /v1/cascades` 只查询本人的回执。访问 `GET /v1/operations` 可查看当前仍有权阅读的个人操作、手工登记和级联申请。支持 `q`、`request_id`、`action`、`status`、`as_of_date`、提交时间区间 `[start,end)`、`sort`、`order`、`offset` 和 `limit`。Scheduler 暂时不可用时 `partial` 提示回执不完整。参见[操作案例](cascade-recovery.md)。

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SeedRail · 运维演练室</title>
+<link rel="stylesheet" href="operations_lab.css">
+</head>
+<body>
+<header>
+  <img src="../../seed-rail-logo.png" alt="SeedRail">
+  <strong>运维演练室</strong><span class="version">0.0.12</span>
+  <span class="spacer"></span><span class="offline">本地演练　不连接生产</span>
+  <button id="guide">使用说明</button>
+</header>
+<div class="workspace">
+  <aside id="shelf">
+    <div class="library"><b>场景库</b><small id="count"></small><button id="closeLib">收起</button></div>
+    <input id="search" type="search" aria-label="查找场景" placeholder="搜索任务、故障或操作">
+    <nav id="list" aria-label="演练场景"></nav>
+  </aside>
+  <main>
+    <div class="heading">
+      <div class="line">
+        <button id="menu">场景库</button>
+        <span id="kind"></span><span id="part"></span><span class="spacer"></span>
+        <button id="previousStory" aria-label="上个场景">‹ 上一个</button><button id="nextStory">下一个 ›</button>
+      </div>
+      <h1 id="title"></h1><p id="goal"></p><div id="compare" class="line"></div>
+    </div>
+    <section class="board">
+      <div class="graphHead">
+        <b>任务关系</b><span class="legend"><i></i>派发依据</span>
+        <span class="legend"><i class="dashed"></i>候选依赖</span><span class="legend" id="seedHint"><i class="seed"></i>实际登记</span>
+        <span class="spacer"></span><small id="revision"></small>
+      </div>
+      <div id="viewport"><div id="graph"></div></div>
+      <div id="inspector" aria-live="polite"></div>
+    </section>
+    <section class="steps">
+      <div class="toolbar">
+        <button id="restart" aria-label="回到第一步" title="回到第一步">↺</button>
+        <button id="prev" title="上一步 (←)">上一步</button>
+        <button id="next" title="下一步 (→)">下一步 →</button>
+        <button id="play" title="自动演示 (空格)">▶ 播放</button>
+        <div id="track" aria-label="跳到指定时点"></div><b id="position"></b>
+      </div>
+      <article id="explain" aria-live="polite"></article>
+    </section>
+  </main>
+</div>
+<dialog id="help">
+  <form method="dialog"><button>关闭</button></form>
+  <h2>如何演练</h2>
+  <p>从场景库选一段业务。用左右方向键、鼠标或进度条切换时点。按空格自动播放或暂停。回到前一步只回看画面。</p>
+  <p><b>操作剧本</b>按业务规则编排，时间取故事里的现场时间。它演示操作会带来什么影响，不会向服务提交请求。</p>
+  <p><b>引擎回放</b>取自 2026 年 11 月的 Scheduler 模拟运行。Worker 回报由示例提供。时间按本机时区展示，业务日保持不变。进度条只列状态、执行或依据改变的帧。</p>
+  <p>选择一个任务查看它的变化。绿色实线表示派发时使用了这条关系，灰色虚线为其他候选。橙线表示 Seeder 实际登记任务。连线只能证明调度依据，不能证明业务程序实际读取了哪些数据。</p>
+  <p>演练页的地址包含场景和步数。复制地址可定位到同一文件的对应画面。</p>
+</dialog>
+<script src="seed_stories.js"></script>
+<script src="runtime_stories.js"></script>
+<script src="recovery_stories.js"></script>
+<script src="market_frames.js"></script>
+<script src="market_stories.js"></script>
+<script src="operations_lab.js"></script>
+</body>
+</html>

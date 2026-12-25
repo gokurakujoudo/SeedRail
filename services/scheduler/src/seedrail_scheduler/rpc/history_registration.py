@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from typing import Any
 
@@ -13,6 +13,7 @@ from seedrail_contracts.seed_batches import SeedBatch, encode_batch
 from seedrail_contracts.task_definitions import TaskSpec
 from seedrail_contracts.worker_dispatch import DispatchRequest
 from seedrail_scheduler.domain.execution_records import TaskInstance
+from seedrail_scheduler.runtime.seed_decisions import decide_revision
 
 from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
@@ -36,6 +37,7 @@ def describe_definition(
     """Expose comparable fields without grants, internal commands or hidden dependencies.
 
     :param reader: Authenticated folder access.
+    :param reader: Access filter for referenced tasks.
     :param spec: Existing or proposed version.
     :param batch: Registration metadata for that version.
     :returns: Safe definition for the business comparison.
@@ -101,13 +103,24 @@ def build_comparison(
     )
     version = old.task_instance_version if old else None
     active = engine.executions[old.active_id] if old and old.active_id else None
+    latest = engine.executions[old.attempts[-1]] if old else None
+    decision, reason = decide_revision(batch, spec, engine.versions.get(key, []), engine.executions)
     before = describe_definition(reader, old.spec, old.source) if old else None
     after = describe_definition(reader, spec, batch)
     return dict(
         day=str(key.as_of_date),
         task=key.task_instance_id,
         key=f"{key.as_of_date}/{key.task_instance_id}",
+        origin_scope=old.source.scope if old and old.source else ("",) if old else batch.scope,
         version=version,
+        decision=decision,
+        reason=reason,
+        manual_revision=old.manual_revision if old else None,
+        correction_count=old.correction_count if old else None,
+        deadline_override=latest.deadline_override if latest else None,
+        latest_execution_id=latest.execution_id if latest else None,
+        execution_number=latest.attempt if latest else None,
+        outcome=latest.outcome if latest else None,
         state=old.state if old else None,
         updated=engine.state_changed_at.get((key, old.task_instance_version)) if old else None,
         execution=active.execution_id if active else None,
@@ -116,7 +129,9 @@ def build_comparison(
         accepted=active.accepted_at if active else None,
         stopping=active.stop_reason if active else None,
         same=bool(
-            old and before == after and exclude_credential(old.spec) == exclude_credential(spec)
+            old
+            and exclude_credential(old.get_registered_spec()) == exclude_credential(spec)
+            and (spec.task_id != "seeder" or before == after)
         ),
         before=before,
         after=after,
@@ -153,6 +168,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
     invalid = False
     if len({b.as_of_date for b in command.days}) != len(command.days):
         raise ProtocolError("duplicate_business_date", 422)
+    removed = list_removed_tasks(reader, command)
     for batch in command.days:
         if not set(batch.scope).intersection(command.grants):
             raise ProtocolError("folder_conflict", 403)
@@ -168,12 +184,27 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
             if conflict:
                 row["after"]["deadline"] = limit
                 row["same"] = False
+                if row["decision"] == "keep":
+                    row["decision"] = "replace"
+                    row["reason"] = "The proposed deadline precedes the earliest allowed start."
             rows.append(row)
-            if old:
+            if row["decision"] == "choose":
                 available.add(row["key"])
-            if not old or row["key"] in selected:
+            if row["decision"] in ("add", "replace") or row["key"] in selected:
                 invalid = invalid or conflict
                 tasks.append(spec)
+        for retired in removed.get(batch.as_of_date, []):
+            row = build_comparison(reader, batch, retired.spec, retired)
+            rows.append(
+                dict(
+                    row,
+                    after=None,
+                    same=False,
+                    decision="keep",
+                    invalid_window=False,
+                    reason="The active template no longer generates this task.",
+                )
+            )
         if tasks:
             chosen.append(replace(batch, tasks=tuple(tasks)))
     # The local continuation credential is reissued between preview and commit.
@@ -192,7 +223,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
         raise ProtocolError("history_changed")
     if invalid:
         raise ProtocolError("inverted_window", 422)
-    if not chosen or selected - available:
+    if not chosen or selected - available or len(selected) != len(command.selected):
         raise ProtocolError("invalid_selection", 422)
     specs = tuple(task for day in chosen for task in day.tasks)
     # A queued comparison would leave the confirmed keys open to a later rerun.
@@ -201,3 +232,30 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
     engine.graph.plan_changes(specs)
     engine.commit_inputs(at, HistoricalWindow(tuple(chosen)))
     return dict(submitted=[d.seed_id for d in chosen])
+
+
+def list_removed_tasks(
+    reader: RuntimeAccess, command: HistoricalRequest
+) -> dict[date, list[TaskInstance]]:
+    """Locate obsolete keys without reaching into an unrelated portfolio.
+
+    :param reader: Folder access for the acting operator.
+    :param command: One selected portfolio window.
+    :returns: Existing ordinary registrations absent from the new group definition.
+    """
+    days = {day.as_of_date: day for day in command.days}
+    keys = {spec.key for day in command.days for spec in day.tasks}
+    result: dict[date, list[TaskInstance]] = {}
+    for key, task in reader.engine.tasks.items():
+        day = days.get(key.as_of_date)
+        if (
+            day
+            and task.source
+            and task.spec.task_id != "seeder"
+            and key not in keys
+            and task.source.task_group_id == day.task_group_id
+            and task.source.task_group_template_id == day.task_group_template_id
+            and reader.permits_task(task, write=True)
+        ):
+            result.setdefault(key.as_of_date, []).append(task)
+    return result

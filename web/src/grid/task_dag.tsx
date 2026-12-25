@@ -255,7 +255,11 @@ const DagDrawing = React.memo(function DagDrawing({ plan, focus, selectNode }: D
               {cell.key.as_of_date}
             </span>
             <span>
-              <i className="stateSwatch" data-state={cell.state} />
+              <i
+                className="stateSwatch"
+                title={cell.masked ? undefined : cell.phase === 'future' ? '未来' : '历史'}
+                data-state={cell.state}
+              />
               {cell.state}
               {local && (
                 <time dateTime={updated!} title={showTime(updated!)}>

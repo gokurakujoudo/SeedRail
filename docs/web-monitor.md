@@ -1,4 +1,4 @@
-# SeedRail 0.0.11 · 本机 Web 监控台
+# SeedRail 0.0.12 · 本机 Web 监控台
 
 从 Seeder 页发起[历史补登记](historical-seeds.md)。切换到[任务 Grid](runtime-grid.md)可核对接续来源和依赖，任务详情可比较不同版本。Worker 页点击节点名查看当前派发和历史。停止按钮只作用于选中的派发，收到停止确认后才释放槽位。
 
@@ -14,7 +14,7 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.11-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.12-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password
@@ -82,3 +82,7 @@ Management 使用 Argon2id 存储密码验证信息。一个用户名在 60 秒�
 ```
 
 浏览器用例实际启动三个服务，完成首次改密，检查跨日依赖，预览暂停的持仓核对命令并在第二页查看回执。恢复任务后核对两路中文日志，重启 Management 和 Scheduler，再强制重跑。测试以业务文件中的实际追加次数检查是否发生了多余启动。
+
+## 当班修复与历史核对
+
+[级联重跑](cascade-recovery.md)从普通任务实例出发。页面会区分已使用的派发依据、登记定义的候选上游和只供参照的任务。我的请求支持日期、操作、状态、业务日期、任务名称和请求 ID 筛选。点击列头排序，展开多行对照。日期选择器用于业务日期，日期段包括两端。日期时间输入使用本机时区，服务保存 UTC。

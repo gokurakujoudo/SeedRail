@@ -1,3 +1,4 @@
+import { DateControl } from '../date_control'
 import React from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { describeStatus, type PairedReport, type CaseInput, copySample, type ReviewSide } from './review_models'
@@ -30,10 +31,7 @@ export function ScenarioFields({
             />
           </label>
         )}
-        <label>
-          运行日期
-          <input type="date" value={row.day} onChange={(e) => edit({ day: e.target.value })} />
-        </label>
+        {!seed && <DateControl title="运行日期" value={row.day} onChange={(day) => edit({ day })} />}
       </div>
       <datalist id={list}>
         {names.map((name) => (

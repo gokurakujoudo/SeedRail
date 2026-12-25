@@ -7,9 +7,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 from .task_definitions import InstanceKey
 
-type StopReason = Literal["cancel", "supersede"]
+type StopReason = Literal["cancel", "supersede", "interrupt"]
 type FinishReason = Literal[
-    "exit", "cancel", "supersede", "expired", "timeout", "launch", "logs", "lost"
+    "exit", "cancel", "supersede", "interrupt", "expired", "timeout", "launch", "logs", "lost"
 ]
 
 

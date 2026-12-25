@@ -13,6 +13,8 @@ const states = [
   'Ready',
   'Running',
   'Success',
+  'ManuallySucceeded',
+  'Interrupted',
   'Cancelled',
   'Skipped',
   'Failure',

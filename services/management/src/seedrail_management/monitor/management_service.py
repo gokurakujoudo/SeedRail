@@ -26,6 +26,7 @@ from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
 from .grid_forecast import enrich_grid
+from .recovery_actions import route_recovery
 
 
 async def secure_response(request: Request, call_next: RequestResponseEndpoint) -> Response:
@@ -68,6 +69,7 @@ class ManagementService(BrowserRequests):
         self.seed_service = SeedService(self.app, self.config_service, config, client)
         self.app.middleware("http")(secure_response)
         for path in (
+            "cascades",
             "instances",
             "grid",
             "instances/detail",
@@ -83,6 +85,8 @@ class ManagementService(BrowserRequests):
             self.app.get("/v1/" + path, response_model=None)(self.handle_request)
         for path in (
             "operations",
+            "cascades/preview",
+            "cascades/run",
             "temporary-tasks",
             "temporary-tasks/preview",
             "temporary-tasks/previews/{preview}/confirm",
@@ -132,6 +136,8 @@ class ManagementService(BrowserRequests):
             body = await request.body()
             json.loads(body, object_pairs_hook=collect_fields)
             user = self.sessions.check_request(request)
+            if route.startswith("/v1/cascades/"):
+                return await route_recovery(self, request, user, body)
             if route.endswith("/preview"):
                 return self.save_preview(user, body)
             item = self.resolve_input(user, request, body)
@@ -206,8 +212,10 @@ class ManagementService(BrowserRequests):
         :raises ValueError: A range or filter is invalid.
         """
         path = request.scope["route"].path.removeprefix("/v1/")
+        if path == "cascades":
+            return await route_recovery(self, request, user)
         if path == "operations":
-            return self.list_requests(user)
+            return await self.list_requests(user, request)
         if "preview" in request.path_params:
             return self.read_snapshot(user, request.path_params["preview"])
         if path == "audit":

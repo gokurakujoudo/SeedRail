@@ -97,8 +97,8 @@ def test_reject_abolition_without_success():
     assert scheduler.tasks[BALANCE].state == TaskState.FAILURE
 
 
-def test_abolish_balance_after_failed_correction():
-    """Withdraw both successful bank files even if the latest correction failed.
+def test_abolish_latest_balance():
+    """Withdraw the latest bank file and publish the next failed correction.
 
     :returns: None.
     :raises AssertionError: An old success resurfaces or a withdrawal edits history.
@@ -108,25 +108,27 @@ def test_abolish_balance_after_failed_correction():
     scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, expected_exit_codes=[2]))
     scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
-    for eid, code in enumerate([2, 2, 1], start=1):
+    for eid, code in enumerate([2, 1, 2], start=1):
         if eid > 1:
             scheduler.post_events(CUTOFF, FORCE)
             scheduler.step_frame()
         scheduler.post_events(CUTOFF, ExecutionStarted(eid), ExecutionFinished(eid, code))
         scheduler.step_frame()
-    assert ledger.state == TaskState.SUCCESS and ledger.phase == TaskState.FAILURE
+    assert ledger.state == ledger.phase == TaskState.SUCCESS
     history = scheduler.executions.copy()
     scheduler.post_events(CUTOFF, revoke, revoke)
     frame = scheduler.step_frame()
     assert len(frame.rejected) == 1 and not frame.completed
-    assert ledger.state == TaskState.ABOLISHED and ledger.result_id is None
-    assert ledger.abolished_through == 3 and scheduler.executions == history
+    assert ledger.state == TaskState.ABOLISHED and ledger.result_id == 3
+    assert scheduler.executions[3].outcome == history[3].outcome == TaskState.SUCCESS
+    assert scheduler.executions[3].state == TaskState.ABOLISHED
+    assert scheduler.executions[1] == history[1]
     assert frame.changes[-1].after == TaskState.ABOLISHED
     scheduler.post_events(CUTOFF, FORCE)
     assert scheduler.step_frame().dispatches[0].execution_id == 4
     scheduler.post_events(CUTOFF, ExecutionStarted(4), ExecutionFinished(4, 0))
     assert scheduler.step_frame().completed[0].outcome == TaskState.FAILURE
-    assert ledger.state == TaskState.ABOLISHED and ledger.result_id is None
+    assert ledger.state == TaskState.FAILURE and ledger.result_id == 4
     scheduler.post_events(CUTOFF, FORCE)
     scheduler.step_frame()
     scheduler.post_events(CUTOFF, ExecutionStarted(5), ExecutionFinished(5, 2))
@@ -142,11 +144,11 @@ def test_abolish_balance_after_failed_correction():
         (ControlAction.SKIP, TaskState.SKIPPED),
     ],
 )
-def test_distinguish_execution_failure_from_instance_result(action, retained):
-    """Keep a failed settlement attempt distinct from the decision on its instance.
+def test_reflect_execution_failure_after_intervention(action, retained):
+    """Keep earlier decisions in history when the latest settlement attempt fails.
 
     :param action: Desk decision before a failed correction.
-    :param retained: Result visible to downstream tasks after the correction.
+    :param retained: Result of the original operator decision.
     :returns: None.
     :raises AssertionError: The frame conflates the execution and instance transitions.
     """
@@ -174,4 +176,5 @@ def test_distinguish_execution_failure_from_instance_result(action, retained):
     (change,) = frame.changes
     assert closed.execution_id == 2 and closed.state == TaskState.FAILURE
     assert change.key == BALANCE and change.before == TaskState.RUNNING
-    assert change.after == retained and scheduler.tasks[BALANCE].state == retained
+    assert change.after == scheduler.tasks[BALANCE].state == TaskState.FAILURE
+    assert scheduler.executions[1].state == retained

@@ -68,9 +68,9 @@ def test_skip_weekly_prices():
         ExecutionStarted(rerun.execution_id),
         ExecutionFinished(rerun.execution_id, 1),
     )
-    assert (
-        scheduler.get_next_time() is None and scheduler.tasks[EXCHANGE].state == TaskState.SKIPPED
-    )
+    assert scheduler.get_next_time() is None
+    assert scheduler.tasks[EXCHANGE].state == TaskState.FAILURE
+    assert scheduler.tasks[EXCHANGE].result_id == rerun.execution_id
     (retry,) = send_events(
         scheduler, OPEN_TIME + MINUTE, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN)
     ).dispatches
@@ -86,10 +86,10 @@ def test_skip_weekly_prices():
 
 
 def test_replace_closed_market():
-    """Preserve a successful release when a corrected calendar skips its replacement.
+    """Use the corrected holiday calendar while retaining the prior successful job.
 
     :returns: None.
-    :raises AssertionError: The new version overwrites a better historical result.
+    :raises AssertionError: The skipped release borrows its predecessor's success.
     """
     scheduler = StepScheduler()
     regular = TaskSpec(EXCHANGE)
@@ -102,7 +102,8 @@ def test_replace_closed_market():
     )
     (skipped,) = send_events(scheduler, OPEN_TIME, replace(regular, skip_when=True)).completed
     assert skipped.task_instance_version == 1 and skipped.outcome == TaskState.SKIPPED
-    assert scheduler.tasks[EXCHANGE].state == TaskState.SUCCESS
-    assert scheduler.tasks[EXCHANGE].result_id == job.execution_id
+    assert scheduler.tasks[EXCHANGE].state == TaskState.SKIPPED
+    assert scheduler.tasks[EXCHANGE].result_id == skipped.execution_id
+    assert scheduler.executions[job.execution_id].outcome == TaskState.SUCCESS
     with pytest.raises(ValueError, match="skip_when"):
         replace(regular, skip_when="False")

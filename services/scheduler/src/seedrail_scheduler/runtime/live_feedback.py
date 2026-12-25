@@ -51,6 +51,8 @@ def apply_update(runtime: ExecutionLifecycle, event: WorkerUpdate) -> None:
     if fact.reason == "exit":
         codes = task.spec.expected_exit_codes
         outcome = TaskState.SUCCESS if not codes or fact.exit_code in codes else TaskState.FAILURE
+    elif fact.reason == "interrupt":
+        outcome = TaskState.INTERRUPTED
     elif fact.reason == "cancel":
         outcome = TaskState.CANCELLED
     elif fact.reason == "expired":

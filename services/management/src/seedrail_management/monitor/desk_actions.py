@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import httpx
 from fastapi import Request
+from seedrail_contracts.cascade_requests import RecoveryEnvelope
 from seedrail_contracts.management_messages import DeskControl, OperatorCommand, TemporaryTask
 from seedrail_contracts.rpc_transport import ProtocolError, send_message
 
@@ -43,7 +44,7 @@ class DeskActions:
         self.next_check = 0.0
 
     async def call_scheduler(
-        self, path: str, command: OperatorCommand | None = None
+        self, path: str, command: OperatorCommand | RecoveryEnvelope | None = None
     ) -> dict[str, object]:
         """Deliver a single operation without following redirects or retrying writes.
 
@@ -150,6 +151,9 @@ class DeskActions:
                 priority=item.priority,
                 guarded_binding=item.guarded_binding,
                 reason=item.reason,
+                expected_execution_id=item.expected_execution_id,
+                expected_state=item.expected_state,
+                expected_correction=item.expected_correction,
             )
         if isinstance(item, PreviewConfirmation):
             task = self.read_preview(user, item.preview_id)

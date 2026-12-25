@@ -8,6 +8,8 @@ class ControlAction(StrEnum):
 
     SKIP = "skip"
     CANCEL = "cancel"
+    MARK_AS_SUCCESS = "mark_as_success"
+    INTERRUPT = "interrupt"
     ABOLISH = "abolish"
     PAUSE = "pause"
     RESUME = "resume"

@@ -1,4 +1,4 @@
-"""Inspect active and best results independently when a quote is withdrawn."""
+"""Inspect the effective state and original result independently when a quote is withdrawn."""
 
 import asyncio
 from dataclasses import replace
@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from management_examples import open_monitor
 from rpc_examples import make_seed
 from rpc_scenarios import run_scenario
+from seedrail_contracts.task_definitions import TaskDependency
 from seedrail_scheduler.domain.execution_records import ExecutionFinished, WorkerUpdate
 
 
@@ -30,9 +31,22 @@ async def exercise_actions(wire, engine, host):
         item = (await desk.get("instances")).json()["items"][0]
         assert "abolish" in item["actions"] and item["state"] == "Success"
         req = dict(key=key, action="abolish", expected_version=0, request_id="withdraw")
-        withdrawn = (await desk.post("operations", json=req)).json()
-        assert withdrawn["state"] == "Abolished" and withdrawn["execution_id"] is None
-        assert (await desk.get("instances")).json()["items"][0]["actions"] == ["force_rerun"]
+        assert (await desk.post("operations", json=req)).status_code == 422
+        assert (
+            await desk.post("operations", json=req | {"action": "interrupt"})
+        ).status_code == 422
+        withdrawn = (
+            await desk.post(
+                "operations",
+                json=req
+                | dict(expected_state="Success", expected_execution_id=1, expected_correction=0),
+            )
+        ).json()
+        assert withdrawn["state"] == "Abolished" and withdrawn["execution_id"] == 1
+        assert (await desk.get("instances")).json()["items"][0]["actions"] == [
+            "force_rerun",
+            "mark_as_success",
+        ]
         run = await desk.post(
             "operations", json=req | dict(action="force_rerun", request_id="rerun")
         )
@@ -41,19 +55,71 @@ async def exercise_actions(wire, engine, host):
             datetime.now(UTC), ExecutionStarted(2), ExecutionFinished(2, exit_code=2)
         )
         result = (await desk.get("executions/2")).json()
-        assert result["state"] == "Failure" and result["instance_state"] == "Abolished"
+        assert result["state"] == "Failure" and result["instance_state"] == "Failure"
         wire.scheduler.driver.expire_sessions(0)
         engine.submit_batch("again", replace(batch, tasks=(replace(batch.tasks[0], priority=5),)))
         assert (await desk.get("instances")).json()["items"][0]["workers"][0]["reason"] == "offline"
 
 
 def test_result_views(tmp_path):
-    """Separate execution failure from a higher-ranked withdrawal.
+    """Show the latest execution after an earlier withdrawal.
 
     :param tmp_path: Private journals.
     :returns: None.
     """
     asyncio.run(run_scenario(tmp_path, exercise_actions))
+
+
+def test_preview_price_withdrawal(tmp_path):
+    """Show only outstanding alerts that a price withdrawal would release.
+
+    :param tmp_path: Private price and Worker journals.
+    :returns: None.
+    :raises AssertionError: An unrelated branch appears or a true alert disappears.
+    """
+
+    async def inspect_alerts(wire, engine, host):
+        """Distinguish a failure policy from the exact exit-code mismatch condition.
+
+        :param wire: Local services with authenticated requests.
+        :param engine: Friday price publisher.
+        :param host: Worker assigned to the quote command.
+        :returns: None.
+        :raises AssertionError: Proposed releases disagree with the actual correction.
+        """
+        from seedrail_scheduler.domain.execution_records import ExecutionStarted
+
+        async with open_monitor(wire) as desk:
+            friday = make_seed(wire.root)
+            engine.submit_batch("prices", friday)
+            key = friday.tasks[0].key
+            for day, condition in ((9, "FailureGroup"), (10, "Failure"), (11, "SuccessGroup")):
+                batch = make_seed(wire.root, day)
+                task = replace(batch.tasks[0], depends=TaskDependency(key, condition))
+                engine.submit_batch(f"valuations-{day}", replace(batch, tasks=(task,)))
+            engine.commit_inputs(datetime.now(UTC), ExecutionStarted(1), ExecutionFinished(1, 0))
+            query = dict(task_instance_id="quotes", as_of_date="2026-02-06")
+            view = (await desk.get("instances/detail", params=query)).raise_for_status().json()
+            assert view["release_candidates"] == [
+                dict(task_instance_id="valuation", as_of_date="2026-02-09")
+            ]
+            command = dict(
+                action="abolish",
+                key=query,
+                expected_version=0,
+                expected_execution_id=1,
+                expected_state="Success",
+                expected_correction=0,
+                request_id="bad-prices",
+            )
+            result = await desk.post("operations", json=command)
+            assert result.raise_for_status().json()["state"] == "Abolished"
+            assert engine.executions[1].outcome == "Success" and engine.executions[1].exit_code == 0
+            assert engine.executions[2].state == "Ready"
+            assert engine.executions[3].state == "WaitDependency"
+            assert engine.executions[4].inputs[0].state == "Success"
+
+    asyncio.run(run_scenario(tmp_path, inspect_alerts))
 
 
 def test_protect_pending_reassignment(tmp_path):
@@ -89,7 +155,7 @@ def test_protect_pending_reassignment(tmp_path):
                 )
                 assert reply.raise_for_status().json()["status"] == "rejected"
                 assert engine.tasks[engine.executions[1].key].active_id == 1
-            assert quote["actions"] == ["cancel"]
+            assert quote["actions"] == ["cancel", "mark_as_success"]
             cancel = dict(command, action="cancel", request_id="stop-feed")
             result = (await desk.post("operations", json=cancel)).raise_for_status().json()
             assert result["status"] == "accepted" and result["execution_id"] == 1

@@ -21,10 +21,10 @@ from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
 def test_publish_prices_after_refresh():
-    """Restore the last successful price as soon as the forced refresh fails.
+    """Block the valuation until the latest price import succeeds.
 
     :returns: None.
-    :raises AssertionError: A refresh hides a successful price or rewrites published evidence.
+    :raises AssertionError: A refresh reuses an obsolete price or rewrites published evidence.
     """
     scheduler = StepScheduler()
     send_events(
@@ -49,18 +49,17 @@ def test_publish_prices_after_refresh():
     released = send_events(scheduler, OPEN_TIME, ExecutionFinished(2, 1))
     snapshot_id = scheduler.tasks[SNAPSHOT].active_id
     assert feed.attempts == [1, 2] and scheduler.get_next_time() is None
-    assert feed.state == TaskState.SUCCESS and feed.result_id == 1
-    assert list_dispatches(released) == [SNAPSHOT]
-    assert released.dispatches[0].inputs[0].execution_id == 1
+    assert feed.state == TaskState.FAILURE and feed.result_id == 2
+    assert not released.dispatches and scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_DEPENDENCY
     assert [scheduler.executions[i].exit_code for i in feed.attempts] == [0, 1]
-    send_events(
-        scheduler, released.at, ExecutionStarted(snapshot_id), ExecutionFinished(snapshot_id, 0)
-    )
     reload = send_events(scheduler, released.at, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
     reload_id = reload.dispatches[0].execution_id
     send_events(
         scheduler, released.at, ExecutionStarted(reload_id), ExecutionFinished(reload_id, 0)
     )
     assert feed.result_id == reload_id
-    assert scheduler.executions[snapshot_id].inputs[0].execution_id == 1
+    assert scheduler.executions[snapshot_id].inputs[0].execution_id == reload_id
+    send_events(
+        scheduler, released.at, ExecutionStarted(snapshot_id), ExecutionFinished(snapshot_id, 0)
+    )
     assert scheduler.get_next_time() is None

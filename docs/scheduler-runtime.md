@@ -1,16 +1,18 @@
-# SeedRail 调度引擎 · 0.0.11
+# SeedRail 调度引擎 · 0.0.12
 
 Seed 表示根据业务日期和模板创建任务实例。Rail 表示实例沿着依赖关系、时间窗口和执行资源约束推进。Seeder 导出文件，调度宿主显式导入，也可以直接提交已解析的任务定义和模拟执行事件。`StepScheduler` 在内存中运行，`SQLiteScheduler` 支持同版重启恢复和[提交后事件钩子](scheduler-store.md)。两者共用同一套调度规则，调度器不会启动业务子进程。
 
 ## 任务状态总图
 
-![任务实例与执行的状态、人工操作、重试和结果优先级](task-state-transitions.svg)
+![任务实例与执行的状态、人工确认、中断、重跑和版本切换](task-state-transitions.svg)
 
 [打开完整状态图](task-state-transitions.svg)。从 Seed 入口沿箭头追踪一次执行。连在活动执行边框上的出口对框内所有符合条件的状态生效。例如 Skip 适用于所有未派发的执行，包含 Paused。派发和接收时仍显示 Ready，确认启动后才进入 Running。
 
-每个版本只在首次登记时应用已求值的 `skip_when`。为真时当帧将首次执行记为 `Skipped`，优先于 `Paused` 和时间检查。分别发出执行与实例的状态事件，跨版本仍按最佳结果汇总。未派发下游按原依赖规则重新判断。默认接受 `Success` 或 `Skipped`，显式 `required` 只接受指定终态。Force Rerun 跳过这项检查，且只运行一次。
+**一个任务在某个业务日的状态，由当前已激活版本最后创建的执行决定。** 等待中的新执行也立即生效。上一次成功、跳过或被废弃，都不会覆盖本次失败。旧版本和旧执行保留在历史中。
 
-进入终态后，执行记录保留本次结果，实例按跨版本优先级显示。Force Rerun 从任意实例终态创建新执行。换版先等同批旧执行全部结束，再按新模板的初态创建首次执行。
+每个版本只在首次登记时检查 `skip_when`。为真时将第一条执行记为 Skipped，优先于 Paused 和时间检查。默认依赖接受 Success、ManuallySucceeded 或 Skipped。写了 `required` 时按相应组、单一状态或状态列表判断。
+
+换版先等同批旧执行全部结束，再激活新版本并创建首次执行。级联重跑使用已登记的定义，由 Scheduler 重新检查依赖和时间。Force Rerun 直接就绪，跳过依赖和时间检查，且只运行一次。
 
 ## 单帧处理流程
 
@@ -63,7 +65,7 @@ conda run -n py314 python -m venv venv
 
 ## 模块与测试
 
-三个包分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、模板版本库或本机业务数据。
+各服务与共享契约分别维护 `src` 和 `tests`，测试运行器在临时目录汇总。每个模块在对应包的 `tests/unit` 下有同路径的 `test_<模块名>.py`。业务数据和辅助函数放在 `tests/scenarios`，测试专用配置由 `tests/pyproject.toml` 维护。单元测试不依赖生产配置、模板版本库或本机业务数据。
 
 | 子包 | 模块 | 负责内容 |
 | --- | --- | --- |
@@ -73,8 +75,9 @@ conda run -n py314 python -m venv venv
 | dependencies | dependency_evaluation | 独立计算整棵条件树的判定和证据 |
 | runtime | execution_lifecycle | 事件队列、状态变更、关闭执行与重试 |
 | runtime | worker_feedback | 接收、启动、退出码、异常和超期回报 |
-| runtime | operator_controls、pause_controls、manual_runs | 人工运行、暂停、恢复、停止、跳过和废弃 |
-| runtime | version_switch | 校验文件、排队、请求停止旧执行、激活新版本及返回回执 |
+| runtime | operator_controls、pause_controls、manual_runs | 人工运行、暂停、恢复、中断、取消、跳过、人工确认与废弃 |
+| runtime | cascade_recovery | 核验级联选择、等待中断确认、批量重开或延长等待 |
+| runtime | version_switch、seed_decisions | 校验文件、排队、请求停止旧执行、激活新版本及返回回执 |
 | runtime | scheduler_core | 时钟推进、同刻事件合并、受影响任务求值和派发 |
 | store | sqlite_scheduler、runtime_schema、journal_codec、frame_records | 输入日志、调度帧、状态索引、未确认派发和恢复 |
 | store | hook_delivery | 提交后按订阅投递、逐条确认和失败重投 |
@@ -95,17 +98,21 @@ conda run -n py314 python -m venv venv
 
 Seed 创建 `TaskInstance` 时同步创建第一条 `TaskExecution`。在当前版本中，调度器接收已解析的实例定义，整批校验通过后为每个新增实例分配执行 ID，随后检查时间和依赖。重复 Seed 使用相同的原始定义时不多建执行，明确勾选换版重跑的补登记除外，注册失败的批次不会留下孤立的执行记录。
 
-每个任务实例可以保留多条执行记录，同时最多一条未结束。首次执行从等待、Ready、派发到完成沿用同一 ID，实际派发后才占用 Worker 容量。只有自动重试和 Force Rerun 会为已有实例追加执行记录。执行 ID 的分配顺序与实际派发顺序可以不同。
+同一逻辑键同时最多有一个活动执行。从等待、Ready、派发到完成沿用同一执行 ID，派发时预约 Worker 容量。自动重试、Force Rerun 和级联重开都会分配新 ID。版本内的执行序号从 1 开始。v0 的第 4 次执行早于 v1 的第 1 次，不能跨版本比较序号，也不能按回报到达时间选取结果。
 
-1. 还有待执行或正在运行的尝试时，实例显示当前阶段，例如 Paused、WaitTime、WaitDependency、Ready 或 Running。此时 `result_id` 为空，依赖这个实例的条件返回 WAITING，包括显式要求 Failure 的条件。
-2. 调度结束后，实例选择仍然有效且优先级最高的终态。同档取最近一次。优先级从高到低为有效的 Success、同档的 Abolished / Cancelled / Skipped、Failure、同档的 Error / Overdue。优先级相同只影响选取结果，依赖判断仍区分具体状态。
-3. `best_result` 保留最佳历史结果，`phase` 记录最近一次执行阶段或废弃操作，`TaskInstance.state` 供下游判断。`TaskExecution.state` 记录本次执行自身的状态。派发前跳过、取消或超期也会关闭已有的执行，保留原 ID。已派发下游的执行证据保持不变。
+| 要回答的问题 | 查询依据 | 周五行情例子 |
+| --- | --- | --- |
+| 当前可以放行哪些下游 | 当前实例 `state`，等于最近创建的执行的有效状态 | 首次成功，强制重跑失败，当前是 Failure |
+| 实际发生过什么 | `TaskExecution.outcome`、退出码、时间和 `corrections` | 运维补好文件后人工确认，原始 Failure 和退出码仍可查 |
+| 周一估值当时凭什么运行 | 首次派发冻结的上游版本、执行 ID、状态、条件和修正序号 | 依赖人工确认第 1 次修正。之后撤销确认不会改写该证据 |
 
-[行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py) 中，首次执行成功，强制重跑期间下游等待。第二次执行失败后立即恢复首次成功的实例结果，快照任务使用第一次执行的证据。之后的成功更新只影响后续判断。
+等待或运行期间 `result_id` 为空。关闭后它指向本次执行，Interrupted 虽然已关闭，依赖仍未结算。自动重试会在同一帧把状态切到新执行的等待阶段。前次失败可触发单次运行告警，尚未派发的依赖 Failure 的任务仍要等待重试结果。
+
+[行情重跑用例](../services/scheduler/tests/integration/test_valuation_reruns.py)里，首次成功后重跑失败，尚未派发的快照任务继续等行情。第三次运行成功才放行，快照使用第三次执行的证据。
 
 ## 人工运行与停止
 
-Worker 已持久确认未受理后，执行会释放原预约并等待改派。此时仍保留首次派发的事实和依赖证据，允许取消，不能跳过。若发生普通任务换版，无论未受理证明先到还是换版请求先到，旧执行都记 `Error` 并记录换版原因。这样新版执行的 `Failure` 能成为实例结果。
+Worker 已持久确认未受理后，执行会释放原预约并等待改派。此时仍保留首次派发的事实和依赖证据，允许取消，不能跳过。若发生普通任务换版，无论未受理证明先到还是换版请求先到，旧执行都记 `Error` 并记录换版原因。新版本生效后，旧记录只供追溯。
 
 操作员通过逻辑实例键操作 `TaskInstance`。Scheduler 处理操作时，以实例当时的状态决定能否执行。同一帧先处理 Worker 回报，再按提交顺序处理人工操作。Worker 回报仍按 execution ID 定位，迟到的旧回报无法改变新执行。
 
@@ -116,9 +123,11 @@ Worker 已持久确认未受理后，执行会释放原预约并等待改派。�
 | Pause | Initialized、WaitTime 或 WaitDependency | 沿用当前执行并暂停自动调度，保留原时间和重试额度 |
 | Resume | Paused | 转入 WaitTime，同帧按原时间和依赖继续判断 |
 | Mark as Ready | Paused、WaitTime 或 WaitDependency，包括自动重试 | 直接 Ready，优先级不变时保留原执行和剩余重试次数。改变优先级时换版，重新获得模板重试额度 |
-| Force Rerun | 任务实例处于任意终态，无需派发历史 | 保留原执行，新建一条执行，忽略依赖和启动时间，直接进入 Ready，只运行一次，不自动重试 |
+| Force Rerun | 任务实例已结束或已中断，无需派发历史 | 保留原执行，新建一条执行，忽略依赖和启动时间，直接进入 Ready，只运行一次，不自动重试 |
 | Skip | 未派发且尚未结束 | 关闭当前执行并记为 Skipped，默认可满足依赖 |
-| Abolish | 实例当前为 Success | 撤销该实例跨所有版本截至当前的全部成功结果，保留每次执行的原状态，实例变为 Abolished |
+| Interrupt | Running 且尚未请求停止 | 确认整棵进程树被中断后关闭执行，记 Interrupted，不自动重试。自然完成抢先发生时保留实际结果 |
+| Mark as Success | 未成功且没有在途命令，包含等待、暂停、中断和已结束执行 | 运维填写外部处理说明，就地标记 ManuallySucceeded，不新建执行 |
+| Abolish | Success 或 ManuallySucceeded | 将最新执行的有效状态改为 Abolished，保留原始结果和人工操作历史 |
 | Cancel | 任意未结束的执行 | 未派发时直接关闭。已派发时等 Worker 确认停止后释放容量，保留历史记录 |
 
 ### 暂停与恢复
@@ -132,7 +141,7 @@ Worker 已持久确认未受理后，执行会释放原预约并等待改派。�
 | 09:03 Resume | 同一条执行回到 WaitTime，仍等到 09:05 |
 | 09:06 Resume | 先进入 WaitTime，同帧检查依赖，条件满足且有容量即可派发 |
 | 09:11 仍未恢复 | 保持 Paused，原截止计时器不会终止执行 |
-| 09:11 Resume | 第二条执行进入 Overdue，实例仍采用第一次的 Failure |
+| 09:11 Resume | 第二条执行和实例都为 Overdue，第一次的 Failure 留在历史 |
 | 09:11 Mark as Ready | 第二条执行直接 Ready，绕过启动窗口和依赖 |
 | 暂停中 Cancel 或 Skip | 关闭当前执行，分别记录 Cancelled 或 Skipped |
 
@@ -140,9 +149,9 @@ Worker 已持久确认未受理后，执行会释放原预约并等待改派。�
 
 ### 手工调整优先级与版本比较
 
-直接放行和强制重跑可以填写新的优先级。留空或填入当前值沿用当前版本。调整值须在相应任务类型的范围内，仅作用于这个逻辑实例和业务日。强制重跑时即使换版也只运行一次。普通放行调整优先级时，旧等待执行记 Abolished，旧暂停执行记 Error，均不重试。新版本创建第 1 次执行，直接进入 Ready，使用完整模板重试额度。模板的初态与 `skip_when` 不会重新生效。跨版本结果仍一起汇总，例如旧 Abolished 可以高于新 Failure。
+直接放行和强制重跑可以填写新的优先级。留空或填入当前值沿用当前版本。调整值须在相应任务类型的范围内，仅作用于这个逻辑实例和业务日。强制重跑时即使换版也只运行一次。普通放行调整优先级时，旧等待执行记 Abolished，旧暂停执行记 Error，均不重试。新版本创建第 1 次执行，直接进入 Ready，使用完整模板重试额度。模板的初态与 `skip_when` 不会重新生效。旧执行的 Abolished 不影响新一版的 Failure。
 
-假设 v0 登记时优先级为 3000，手工调至 8000 得到 v1。自动重试或再次不填值的手动操作均沿用 8000。普通 Seed 比较原始登记定义，原模板仍为 3000 时保持 v1 和在途预约。若模板本身改为 8000，即使恰好与当前调优值相同，也会换版。明确指定的补登记换版另行处理。Seeder 的接续请求携带派发的执行 ID，原业务日、目标日期和授权仍需一致。
+假设 v0 登记时优先级为 3000，手工调至 8000 得到 v1。自动重试或再次不填值的手动操作均沿用 8000。普通 Seed 比较原始登记定义，原模板仍为 3000 时保持 v1 和在途预约。若模板本身改为 8000，仍能识别注册定义的变化。自动 Seeder 保留已人工干预的任务，手工 Seed 可明确选择换版。Seeder 的接续请求携带派发的执行 ID，原业务日、目标日期和授权仍需一致。
 
 任务详情里可以选择两个可读的实例版本比较冻结定义。左右可交换，默认只看差异。执行记录不混入定义。每版分别按登记时的目录和当前授权过滤，临时命令的历史仅提供非敏感优先级摘要。回执可核对原优先级、此次生效值和本次执行剩余的重试次数。见[历史与授权用例](../services/scheduler/tests/unit/rpc/test_priority_history.py)。
 
@@ -150,7 +159,7 @@ Worker 已持久确认未受理后，执行会释放原预约并等待改派。�
 
 例如，第一次执行失败后，第二次执行原定五分钟后重试。操作员可以在等待期间用 Mark as Ready 提前放行第二次执行。如果五分钟到期后它仍在等上游，也可以直接放行。原定时器不再触发，已用重试次数保持不变。
 
-Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 和 Abolished。即使没有 Worker 接到过任务，操作员也能在任务进入终态后强制重跑。例如，任务在派发前已超期，强制重跑会保留第一条 Overdue 记录并创建第二条 Ready 执行。
+Force Rerun 适用于 Success、ManuallySucceeded、Failure、Error、Overdue、Cancelled、Skipped、Abolished 和 Interrupted。即使没有 Worker 接到过任务，操作员也能在任务进入终态后强制重跑。例如，任务在派发前已超期，强制重跑会保留第一条 Overdue 记录并创建第二条 Ready 执行。
 
 等待自动重试、排队等待 Worker、已派发未确认和运行中都禁止再开一条执行。需要提前替换时，先停止旧执行。当前模拟器将 Cancel 视作停止已确认。[本机 Worker](worker-process-wrapper.md)将停止请求和停止确认分开。真实派发时，需要等确认后再释放 Scheduler 容量。
 
@@ -168,42 +177,58 @@ Force Rerun 适用于 Success、Failure、Error、Overdue、Cancelled、Skipped 
 
 同批新增和变更在所有旧执行结束后一起激活，创建首次执行，重新检查未派发的普通下游。等待期间每个被替换的上游均返回 WAITING，即使它已经自然完成。ANY 仍可使用另一份行情。已明确返回 `unchanged` 的任务不再占用换版名额，可以独立处理。无关批次照常登记，涉及待切换键的普通新文件排队，轮到时与当时的定义比较。需要操作者确认的[历史补登记](historical-seeds.md)如遇冲突，则要求重新预览。
 
-`scheduler.versions[key]` 按版本保留原定义、来源、执行 ID 和结果。当前版本继承此前最佳有效结果。每次关闭执行时按处理顺序更新结果，同档采用后处理的结果。下游证据的 `task_instance_version` 指向采用的版本。换版关闭一条执行不会撤销此前的成功。
+`scheduler.versions[key]` 按版本保留定义、来源、执行 ID 和每版最新状态。新版本不继承旧结果。下游证据的 `task_instance_version` 指向首次放行时实际采用的版本。
 
-## 废弃和历史证据
+## 人工修正和历史证据
 
-Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失败、较早的成功仍然有效的情况。Scheduler 记录废弃覆盖到的尝试序号 `abolished_through`，清除对旧成功记录的引用。该操作不创建执行，不改写原退出码，也不会撤销已派发的下游。重复废弃会被拒绝。
+值班员在外部修好数据后，可用所属目录的执行权限确认成功。必须填写说明。已派发且结果未知时先确认命令已停止并完成对账，不能把 Worker 失联当作停止。重新确认时核对版本、执行 ID、有效状态和修正序号，防止旧操作覆盖后来的一次重试或修正。
 
-未派发的普通下游重新判断依赖。若唯一成功来源被废弃，Ready 回到 WaitDependency，记录 IMPOSSIBLE。若 ANY 仍有其他有效来源，则使用新的证据。已派发但尚未启动的下游照常继续。详见[行情撤回回放](../services/scheduler/tests/integration/test_price_withdrawal.py)。
+下表跟踪同一条行情导入执行。它只跑过一次，退出码始终保留为 2。若操作员确认了尚未启动的等待任务，原始结果、启动时间和退出码均留空。
 
-| 场景 | 执行结果 | 实例对外状态 |
+| 操作 | 有效状态 | 新满足的依赖 |
 | --- | --- | --- |
-| 两次成功后 Abolish | 两条 Success 原样保留 | Abolished |
-| 强制重跑，正在执行 | Running | Running |
-| 强制重跑失败，无自动重试 | Failure | Abolished |
-| 再次重跑后主动取消 | Cancelled | Cancelled，同档取最新 |
-| 再次重跑成功 | Success | Success，使用新执行的证据 |
+| 导入命令返回 2，要求 0 且没有自动重试 | Failure | Failure、FailureGroup |
+| 外部补齐行情，填写处理说明并确认 | ManuallySucceeded | 默认依赖、SuccessGroup、ManuallySucceeded |
+| 发现文件仍有问题，单独 Abolish | Abolished | FailureGroup、Abolished |
+| Force Rerun 创建下一次执行 | Ready | 暂无，等待这次执行 |
+| 新执行返回 0 | Success | 默认依赖、SuccessGroup、Success |
 
-如果银行先返回业务失败，重试因连接异常结束，实例仍为 Failure，依赖 Failure 的下游引用第一次执行。只有 Error 与 Overdue 竞争时，取较新的结果。详见[银行对账回放](../services/scheduler/tests/unit/runtime/test_execution_lifecycle.py)。
+修正操作更改同一次执行的有效状态，保存操作者、时间、说明和前后状态，不伪造 Worker 回报。未派发的普通下游重新判断。唯一来源被废弃时，原先排队的 Ready 回到 WaitDependency。ANY 可改用其他有效来源。已派发下游的证据和操作保持不变。见[行情撤回](../services/scheduler/tests/integration/test_price_withdrawal.py)和[跨重启修正](../services/scheduler/tests/integration/test_scheduler_recovery.py)。
 
-### 为事件钩子区分两个对象
+### 级联重跑与中断
 
-当前 `SchedulerFrame.completed` 保存本帧关闭的执行，`changes` 保存实例的可见状态变化。`notifications` 记录逐次变化。事件钩子可分别订阅 `execution.status_changed` 和 `instance.status_changed`。前者按执行 ID 区分，后者按实例唯一键区分。两者独立比较各自的前后状态，不能从一类事件推导另一类。
+从起点开始，逐层选择要一起修复的下游。未选节点沿用原调度，例如自己的最晚启动已过时仍会 Overdue。选择使用原定义的级联重跑时，可将有限截止增加一段时长，或统一延长到更晚的时刻。无限期的任务维持原状。批次不会改变运行超时。
 
-例如重跑失败时，执行由 Running 变为 Failure，实例可同时由 Running 回到 Abolished。执行失败告警应订阅执行事件。依赖实例 Failure 的任务此时不放行。单独 Abolish 只改变实例状态。SQLite 模式下可以在帧提交后按订阅独立投递，具体示例见[持久化与事件钩子](scheduler-store.md)。
+- 仍在等待的任务保留执行 ID、原最早启动、重试时刻和已用次数，可暂停。已结束或已中断的任务会新建执行，依赖和时间重新检查，也可从暂停开始。
+- 对运行中的任务，先申请中断，等 Worker 确认。只有所有选中项准备好才一起生效。若有命令抢先自然结束，保留真实结果，不自动重开整批。刷新后再次核对。
+- [真实中断回放](../services/scheduler/tests/unit/rpc/test_interrupt_transfer.py)中，周五行情中断后，周一估值等待。外部修复并确认后估值可继续。若估值已过期，必须另行重开。
+
+### 两类状态事件
+
+`execution.status_changed` 跟踪具体执行，`instance.status_changed` 跟踪逻辑任务。人工确认和撤销确认都会发出这两类变化，但不会在 `SchedulerFrame.completed` 伪造新的执行结束。一次失败引发自动重试时，执行事件记录原来的 Failure，实例事件记录进入新执行的 WaitTime。详见[持久化与事件钩子](scheduler-store.md)。
 
 ## 依赖判定
 
-默认成功或跳过均可满足叶节点，指定目标状态时精确匹配。待绑定、执行中和可自动重试的上游仍有机会满足条件。
+`required` 在一个依赖条目内指定可接受的结果。列表中任一状态命中，该条目只计一次。组名独立填写，不能混进具体状态列表。空列表、未知状态和未结算状态会被拒绝。模板写法改变但接受的状态集合相同时，不触发定义换版。
+
+| `required` | 放行条件 |
+| --- | --- |
+| 省略或 `None` | Success、ManuallySucceeded 或 Skipped |
+| `"SuccessGroup"` | Success 或 ManuallySucceeded |
+| `"FailureGroup"` | Failure、Error、Overdue 或 Abolished |
+| `"Success"` 或其他单一终态 | 只匹配该有效状态 |
+| `["Failure", "Error"]` | 仅 Failure 或 Error |
+
+Cancelled 和 Skipped 单列，均不触发失败组。Interrupted 既不算失败也不算已结算，依赖它的条件继续等待。
 
 | 规则 | SATISFIED | WAITING | IMPOSSIBLE |
 | --- | --- | --- | --- |
 | ALL | 全部满足 | 尚有等待项且无失败项 | 有条件已无法满足 |
 | ANY | 至少一项满足 | 尚无满足项，仍有候选 | 所有候选都无法满足 |
 | AT_LEAST_N | 已达 N 项 | 当前不足，剩余候选足够 | 即使全部剩余候选满足也不足 N |
-| EXACTLY_N | 全部叶节点已终止且恰好 N 项满足 | 仍有叶节点未终止 | 全部叶节点已终止且数量不符 |
+| EXACTLY_N | 全部叶节点已结算且恰好 N 项满足 | 仍有叶节点未结算 | 全部叶节点已结算且数量不符 |
 
-拓扑顺序只决定检查顺序。ANY 可以在第二份行情仍运行时放行。EXACTLY_N 要等所有叶节点终止，同时成功的两份行情不会短暂触发单一来源告警。IMPOSSIBLE 保留等待状态，在关联上游变化或超过截止时间时重新处理。
+拓扑顺序只决定检查顺序。ANY 可以在第二份行情仍运行时放行。EXACTLY_N 要等所有叶节点结算，同时成功的两份行情不会短暂触发单一来源告警。IMPOSSIBLE 保留等待状态，在关联上游变化或超过截止时间时重新处理。
 
 启动窗口两端都包含等号。派发时预留容量，收到实际启动回报才进入 Running。派发后跨过截止时间且尚未收到启动回报时先请求核对，直到确认未启动才判为 Overdue。模拟取消事件表示执行端确认已停止。
 
@@ -213,4 +238,4 @@ Abolish 只在实例当前显示 Success 时可用，包括最后一次尝试失
 
 参见 [Task Template 和 Seeder 使用说明](seed-handoff.md)及[设计与验收](task-template-seeder-design.md)。依赖关系调整安排在不运行任务的维护窗口，在新业务日首次 Seed 时生效。已经 Seed 的旧日期沿用原依赖。
 
-[Management API](management-api.md) 按逻辑键和预期版本提交人工操作。同一版本内操作当前执行，版本不符时拒绝并提示刷新。
+[Management API](management-api.md) 按逻辑键和预期版本提交人工操作。普通操作作用于同版当前执行。中断需指定运行中的执行 ID，人工确认和废弃还核对状态及修正序号。观察已过期时拒绝并提示刷新。

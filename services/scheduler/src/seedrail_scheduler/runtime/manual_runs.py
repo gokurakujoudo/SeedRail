@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from seedrail_contracts.task_definitions import TERMINAL_STATES, TaskState
+from seedrail_contracts.task_definitions import CLOSED_STATES, TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskInstance
 from seedrail_scheduler.domain.frame_events import StateChange
 from seedrail_scheduler.domain.status_events import record_instance
@@ -31,8 +31,7 @@ def revise_priority(runtime: ExecutionLifecycle, task: TaskInstance, value: int)
         registered_priority=task.get_registered_spec().priority,
     )
     # A manual release bypasses the seed-only initial state and skip expression.
-    current.state = current.phase = TaskState.INITIALIZED
-    current.best_result = task.best_result
+    current.state = TaskState.INITIALIZED
     history.append(current)
     runtime.tasks[key] = current
     frame = runtime.current_frame
@@ -74,7 +73,7 @@ def request_run(
             )
             return
     else:
-        if task.state not in TERMINAL_STATES or active is not None:
+        if task.state not in CLOSED_STATES or active is not None:
             rejected.append(f"{message} Stop execution {task.active_id} first.")
             return
     if priority is not None and priority != task.spec.priority:
@@ -83,6 +82,10 @@ def request_run(
     if active is None:
         active = runtime.queue_execution(task)
 
-    runtime.executions[active.execution_id] = replace(active, manual_action=action)
+    runtime.executions[active.execution_id] = replace(
+        active,
+        manual_action=action,
+        forced_rerun=active.forced_rerun or action == ControlAction.FORCE_RERUN,
+    )
     task.retry_at = task.decision = None
     runtime.change_state(task, TaskState.READY, f"An operator requested {action}.")

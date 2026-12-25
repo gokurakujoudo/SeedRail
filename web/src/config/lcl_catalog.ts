@@ -57,7 +57,7 @@ describeField('tasks.retry_delay', 'timedelta', '从实际结束时刻算起的�
 describeField(
   'tasks.depends',
   'dict | None',
-  '按 task_instance_id 和 as_of_date 指定上游。组合条件用 rule 和 children，计数条件另填 n。',
+  '按 task_instance_id 和 as_of_date 指定上游。组合条件用 rule 和 children，计数条件另填 n。required 省略时允许成功组或 Skipped。可指定 SuccessGroup（含人工确认）、FailureGroup（含废弃、逾期）、单一状态或具体状态列表。',
 )
 describeField('tasks.env', 'dict', '命令的环境变量，键和值都是文本。禁止在配置中传密。')
 describeField('tasks.cwd', 'str | None', '业务命令在 Worker 上的工作目录。')

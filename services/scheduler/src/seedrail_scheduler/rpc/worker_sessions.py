@@ -174,6 +174,8 @@ class WorkerSessions:
                 and (not fact.started_at or fact.exit_code is None)
                 or fact.reason == "expired"
                 and (fact.started_at or order.manual or not order.deadline or now <= order.deadline)
+                or fact.reason == "interrupt"
+                and old.stop_reason != "interrupt"
                 or fact.reason == "supersede"
                 and old.key not in self.engine.switching
             ):

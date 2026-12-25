@@ -1,5 +1,5 @@
 import React from 'react'
-import type { ExecutionFact } from './desk_client'
+import { showTime, type ExecutionFact } from './desk_client'
 import { ExecutionLog } from './execution_panel'
 
 const reasons: Record<string, string> = {
@@ -9,6 +9,7 @@ const reasons: Record<string, string> = {
   launch: '命令启动失败',
   logs: '日志写入失败，进程树已停止',
   supersede: '新版本覆盖，原执行已停止',
+  interrupt: 'Worker 已确认中断',
   cancel: 'Worker 已确认取消',
 }
 const actions: Record<string, string> = { mark_as_ready: '人工直接放行', force_rerun: '人工强制重跑' }
@@ -21,6 +22,18 @@ export function ExecutionOutcome({ run }: { run: ExecutionFact }) {
         Worker　{run.worker || '—'}　·　退出码 {run.exit_code ?? '—'}
         {run.manual_action && '　·　' + actions[run.manual_action]}
       </p>
+      {!!run.corrections?.length && (
+        <div className="notice">
+          <b>
+            原始结果 {run.outcome ?? '未执行'} · 当前 {run.state}
+          </b>
+          {run.corrections.map((item, i) => (
+            <p key={i}>
+              {showTime(item.at)}　{item.principal}　{item.previous} → {item.state}　{item.reason}
+            </p>
+          ))}
+        </div>
+      )}
       {reason && <p title={run.reason || run.state}>{reason}</p>}
     </>
   )

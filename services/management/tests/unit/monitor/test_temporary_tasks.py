@@ -7,7 +7,7 @@ from rpc_scenarios import run_scenario
 
 
 async def exercise_ownership(wire, engine, host):
-    """Exercise the same owner rule for all seven actions.
+    """Exercise the same owner rule for all task actions.
 
     :param wire: Local RPC hosts.
     :param engine: Pricing runtime.
@@ -29,8 +29,25 @@ async def exercise_ownership(wire, engine, host):
         assert data["status"] == "accepted" and data["execution_id"] == 1
         assert (await desk.post(path, json=req)).json()["execution_id"] == 1
         assert len(engine.tasks) == len(engine.executions) == 1
-        for op in ("pause", "resume", "mark_as_ready", "force_rerun", "skip", "cancel", "abolish"):
+        for op in (
+            "pause",
+            "resume",
+            "mark_as_ready",
+            "force_rerun",
+            "skip",
+            "cancel",
+            "abolish",
+            "mark_as_success",
+            "interrupt",
+        ):
             command = dict(key=data["key"], action=op, expected_version=0, request_id=op)
+            if op in ("mark_as_success", "abolish", "interrupt"):
+                command.update(
+                    expected_state="Paused",
+                    expected_execution_id=1,
+                    expected_correction=0,
+                    reason="Reconciled bank report.",
+                )
             assert (
                 await desk.post("/operations", headers=desk.other, json=command)
             ).status_code == 403
@@ -58,9 +75,8 @@ async def exercise_ownership(wire, engine, host):
             )
         ).json()["items"][0]["result"] == "permission_denied"
         assert (await desk.post(path, headers=desk.other, json=req)).status_code == 403
-        assert (await desk.post("/operations", json=command | {"action": "skip"})).json()[
-            "state"
-        ] == "Skipped"
+        command = dict(key=data["key"], expected_version=0, request_id="skip", action="skip")
+        assert (await desk.post("/operations", json=command)).json()["state"] == "Skipped"
         rerun = command | {"request_id": "reopen", "action": "force_rerun"}
         assert (await desk.post("/operations", headers=desk.admin, json=rerun)).json()[
             "execution_id"

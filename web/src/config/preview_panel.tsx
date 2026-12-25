@@ -1,3 +1,4 @@
+import { DateControl } from '../date_control'
 import React, { useState } from 'react'
 import type { PreviewReport } from './config_client'
 
@@ -33,10 +34,7 @@ export function PreviewPanel({
           simulateGroup(day, params)
         }}
       >
-        <label>
-          模拟业务日
-          <input type="date" required value={day} onChange={(e) => setDay(e.target.value)} />
-        </label>
+        <DateControl title="模拟业务日" required value={day} onChange={setDay} />
         {Object.entries(report.parameters).map(([name, arg]) => {
           const props = {
             value: values[name] ?? String(arg.default ?? ''),

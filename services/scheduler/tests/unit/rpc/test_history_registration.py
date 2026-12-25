@@ -53,11 +53,14 @@ def test_bind_portfolio_window(tmp_path):
         window = window.model_copy(update=dict(grants=("",)))
         plan = register_window(view, window)
         assert plan["items"][0]["version"] == 0
+        assert plan["items"][0]["origin_scope"] == ("", "uk")
+        assert plan["items"][0]["decision"] == "choose"
         confirmed = window.model_copy(update=dict(confirmation=plan["confirmation"]))
         changed = replace(original, env=(("REGION", "US"),))
         for invalid in (
             confirmed,
             confirmed.model_copy(update=dict(selected=("unseen",))),
+            confirmed.model_copy(update=dict(selected=(plan["items"][0]["key"],) * 2)),
             confirmed.model_copy(update=dict(days=(replace(proposed, tasks=(changed,)),))),
         ):
             with pytest.raises(ProtocolError):

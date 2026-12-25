@@ -69,9 +69,6 @@
   display: grid;
   gap: var(--space-1);
 }
-.historyChoice input {
-  min-width: 158px;
-}
 .historyLog {
   max-height: 15rem;
   overflow: auto;

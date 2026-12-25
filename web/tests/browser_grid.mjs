@@ -233,6 +233,7 @@ try {
     await button('选择日期段').click()
     await button('2026-12-11').click()
     await button('2026-12-14').click()
+    await button('应用日期').click()
     await button('应用范围').click()
     await page.waitForFunction(
       () => location.hash.includes('start=2026-12-11') && location.hash.includes('end=2026-12-14'),

@@ -3,6 +3,7 @@ export type GridCell = {
   key: TaskKey
   task_id?: string
   created_by?: { key: TaskKey; version: number; execution_number?: number; execution_id?: number }
+  phase?: 'history' | 'future'
   state: string
   group: string
   version: number
@@ -75,12 +76,7 @@ export function orderRows(cells: GridCell[], reference: string) {
   for (const [id, t] of chosen) {
     const parents = new Set(
       t.candidate_parents
-        .filter(
-          (k) =>
-            k.as_of_date === reference &&
-            t.key.as_of_date === reference &&
-            chosen.get(k.task_instance_id)?.key.as_of_date === reference,
-        )
+        .filter((k) => k.as_of_date === t.key.as_of_date && chosen.has(k.task_instance_id))
         .map((k) => k.task_instance_id),
     )
     waiting.set(id, parents)

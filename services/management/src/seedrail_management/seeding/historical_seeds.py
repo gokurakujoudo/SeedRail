@@ -19,6 +19,7 @@ from seedrail_contracts.seed_series import identify_series
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import EXECUTE, template_path
+from .history_selection import prepare_selection
 from .seed_delivery import build_document
 from .seed_inputs import HistorySelection
 from .seed_registry import read_publication
@@ -107,58 +108,8 @@ class HistoricalSeeds(SeedViews):
                 raise ProtocolError("history_changed")
             for record in records.values():
                 record["info"]["runtime_source"] = review["source"]
-            self.prepare_selection(records, review["items"], item.selected)
+            prepare_selection(records, review["items"], item.selected)
             return await self.commit_history(envelope, records, batch, fingerprint, user.principal)
-
-    def prepare_selection(
-        self,
-        records: dict[str, dict[str, Any]],
-        items: list[dict[str, Any]],
-        selected: tuple[str, ...],
-    ) -> None:
-        """Persist which overlapped rows were skipped even if the response is lost.
-
-        :param records: Private metadata indexed by daily submission.
-        :param items: Current trusted comparison.
-        :param selected: Explicitly selected replacements.
-        :returns: None. Metadata is updated before commit.
-        :raises ProtocolError: Nothing selected or selection no longer exists.
-        """
-        by_day = {r["info"]["day"]: r["info"] for r in records.values()}
-        if set(selected) - {i["key"] for i in items if i["version"] is not None}:
-            raise ProtocolError("invalid_selection", 422)
-        for info in by_day.values():
-            info.update(count=0, include=False, actions=[])
-        for item in items:
-            details = by_day[item["day"]]
-            choice = (
-                "added"
-                if item["version"] is None
-                else "replaced"
-                if item["key"] in selected
-                else "kept"
-            )
-            version: int | None = item["version"]
-            target = 0 if version is None else version + int(choice == "replaced")
-            details["actions"].append(
-                dict(
-                    task=item["task"],
-                    version=version,
-                    choice=choice,
-                    worker=item["worker"],
-                    execution=item["execution"],
-                    target=target,
-                )
-            )
-            if choice != "kept":
-                if item["invalid_window"]:
-                    raise ProtocolError("inverted_window", 422)
-                if item["after"]["task_id"] == "seeder":
-                    details["include"] = True
-                else:
-                    details["count"] += 1
-        if not any(i["count"] or i["include"] for i in by_day.values()):
-            raise ProtocolError("invalid_selection", 422)
 
     def build_day(
         self,
@@ -201,6 +152,7 @@ class HistoricalSeeds(SeedViews):
             group=preview["group"],
             day=day,
             actor=principal,
+            request_id=item.request_id,
             scope=scope,
             business_offsets=report["business_offsets"],
             parent_execution=None,
@@ -269,6 +221,11 @@ class HistoricalSeeds(SeedViews):
                         fingerprint,
                         "",
                     ),
+                )
+            if not any(r["info"]["count"] or r["info"]["include"] for r in records.values()):
+                self.store.write_event(principal, "history", "unchanged", batch)
+                return dict(
+                    status="unchanged", batch=batch, series=next(iter(records.values()))["series"]
                 )
             self.store.write_event(principal, "history", "pending", batch)
         try:

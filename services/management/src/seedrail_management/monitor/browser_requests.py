@@ -9,48 +9,11 @@ from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..identity.access_store import DeskIdentity
 from .action_inputs import ActionInput, PreviewConfirmation
-from .desk_actions import DeskActions
+from .request_history import RequestHistory
 
 
-class BrowserRequests(DeskActions):
+class BrowserRequests(RequestHistory):
     """Correlate multiple browser views with the same durable desk request."""
-
-    def list_requests(self, user: DeskIdentity) -> dict[str, object]:
-        """Return unresolved actions and recent decisions for this principal.
-
-        :param user: Verified caller.
-        :returns: Sanitized summaries in descending registration order.
-        """
-        rows = self.db.execute(
-            """SELECT requests.*,stop_watch.id AS watching FROM requests
-        LEFT JOIN stop_watch USING(actor,id) WHERE actor=? AND
-        (receipt IS NULL OR stop_watch.id IS NOT NULL OR requests.rowid IN
-        (SELECT rowid FROM requests WHERE actor=? ORDER BY rowid DESC LIMIT 100))
-        ORDER BY requests.rowid DESC""",
-            (user.principal, user.principal),
-        )
-        items: list[dict[str, object]] = []
-        for row in rows:
-            cmd = OperatorCommand.model_validate_json(row["command"])
-            if not user.allows_access(
-                "read_temporary" if cmd.one_off else "read_formal", cmd.scope
-            ):
-                continue
-            result = json.loads(row["receipt"] or "{}")
-            status = result.get("status", "pending_lookup")
-            if status == "stopping" and not row["watching"]:
-                status = "stop_resolved"
-            items.append(
-                dict(
-                    request_id=cmd.request_id,
-                    key=cmd.get_key(),
-                    source=cmd.source,
-                    action=cmd.control.action if cmd.control else "temporary",
-                    status=status,
-                    execution_id=result.get("execution_id"),
-                )
-            )
-        return dict(items=items)
 
     def read_snapshot(self, user: DeskIdentity, preview: str) -> dict[str, object]:
         """Show the private command only until its first registration.

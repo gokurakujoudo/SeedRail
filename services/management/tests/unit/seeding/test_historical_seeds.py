@@ -174,12 +174,18 @@ def test_check_history_selection(tmp_path):
             assert (await send_action(desk, path, confirmed, desk.admin))["status"] == "registered"
             again = dict(first, request_id="retry")
             new = await send_action(desk, path, again, desk.admin)
-            assert (
-                await desk.post(
-                    path, headers=desk.admin, json=dict(again, confirmation=new["confirmation"])
-                )
-            ).status_code == 422
-            assert len(engine.tasks) == 1
+            keep = dict(again, confirmation=new["confirmation"])
+            before = engine.read_revision()
+            first_keep = await send_action(desk, path, keep, desk.admin)
+            assert first_keep["status"] == "unchanged"
+            assert await send_action(desk, path, keep, desk.admin) == first_keep
+            assert len(engine.tasks) == 1 and engine.read_revision() == before
+            recorded = (await desk.get("seeders")).json()["groups"][0]["history"][0]
+            action = recorded["actions"][0]
+            assert action["decision"] == "choose" and action["choice"] == "kept"
+            assert action["version"] == action["target"] == 0
+            assert action["state"] == "Paused" and action["outcome"] is None
+            assert action["execution"] == action["execution_number"] == 1
             continuation = dict(
                 first, request_id="resume", include=True, deadline="2031-01-01T12:00:00Z"
             )

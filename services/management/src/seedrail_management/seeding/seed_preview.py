@@ -66,7 +66,12 @@ async def inspect_successor(
                 if receipt["source"] != source:
                     raise ProtocolError("runtime_changed")
                 result["items"] = [
-                    dict(key=t["key"], version=t["task_instance_version"], status=t["status"])
+                    dict(
+                        key=t["key"],
+                        version=t["task_instance_version"],
+                        status=t["status"],
+                        reason=t["reason"],
+                    )
                     for t in receipt["items"]
                 ]
             except httpx.HTTPError:

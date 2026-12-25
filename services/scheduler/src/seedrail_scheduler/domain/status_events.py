@@ -29,7 +29,7 @@ def resolve_completion(
 
 
 class HookTopic(StrEnum):
-    """Select a stream without treating a failed attempt as an instance downgrade."""
+    """Separate Worker completions, effective results and automatic retries."""
 
     EXECUTION_CREATED = "execution.created"
     EXECUTION_CHANGED = "execution.status_changed"
@@ -46,7 +46,7 @@ class StatusEvent:
     :param action: Business action such as automatic_retry_started.
     :param key: Stable logical task and business date.
     :param task_instance_version: Definition revision that produced this fact.
-    :param execution_id: Related execution, absent for a withdrawal or instance creation.
+    :param execution_id: Related execution, absent for instance creation.
     :param before: Previous state, absent only at creation.
     :param after: New state, absent when reporting only a failed run.
     :param reason: Explanation captured at the transition.
@@ -107,10 +107,10 @@ def record_instance(
     WaitTime. Its status event names the new attempt and preserves the old outcome.
 
     :param events: Notifications for this frame.
-    :param task: Instance after result aggregation.
+    :param task: Instance after updating the latest execution.
     :param before: Previously visible state, or None on the first version.
     :param reason: Explanation of this transition.
-    :param completed: Attempt that triggered aggregation or retry, when present.
+    :param completed: Attempt that triggered the transition or retry, when present.
     :returns: None.
     """
     retry = completed is not None and task.active_id is not None

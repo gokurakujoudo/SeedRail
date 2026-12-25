@@ -22,8 +22,8 @@ from seedrail_scheduler.domain.execution_records import (
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 
-def test_withdraw_all_prior_prices():
-    """Keep release evidence immutable while revoking successes across three versions.
+def test_withdraw_latest_prices():
+    """Keep release evidence immutable when withdrawing the latest success after three versions.
 
     :returns: None.
     :raises AssertionError: Old successes escape, a rerun changes version or a dispatched task loses evidence.
@@ -62,19 +62,21 @@ def test_withdraw_all_prior_prices():
         TaskSpec(VENDOR, TaskDependency(EXCHANGE), tags={"sign"}),
     )
     assert scheduler.tasks[VENDOR].state == TaskState.WAIT_DEPENDENCY
-    finish_price(3)
+    finish_price(0)
     prices_now = scheduler.tasks[EXCHANGE]
     assert prices_now.task_instance_version == 2 and prices_now.state == TaskState.SUCCESS
-    assert prices_now.result_id == winner
+    assert prices_now.result_id == prices_now.attempts[0] != winner
     evidence = scheduler.tasks[VENDOR].decision.evidence
-    assert [(item.task_instance_version, item.execution_id) for item in evidence] == [(1, winner)]
+    assert [(item.task_instance_version, item.execution_id) for item in evidence] == [
+        (2, prices_now.result_id)
+    ]
     advance_market(TaskControl(EXCHANGE, ControlAction.ABOLISH))
     assert scheduler.tasks[VENDOR].state == TaskState.WAIT_DEPENDENCY
     assert scheduler.executions[first.execution_id] == first
     assert scheduler.executions[1].state == scheduler.executions[winner].state == TaskState.SUCCESS
     latest = prices_now.attempts[0]
     for code, outcome, visible in [
-        (4, TaskState.FAILURE, TaskState.ABOLISHED),
+        (4, TaskState.FAILURE, TaskState.FAILURE),
         (0, TaskState.SUCCESS, TaskState.SUCCESS),
     ]:
         run = advance_market(TaskControl(EXCHANGE, ControlAction.FORCE_RERUN)).dispatches[0]
@@ -89,13 +91,13 @@ def test_withdraw_all_prior_prices():
     "stage,old_result,visible",
     [
         ("paused", TaskState.ERROR, TaskState.FAILURE),
-        ("ready", TaskState.ABOLISHED, TaskState.ABOLISHED),
+        ("ready", TaskState.ABOLISHED, TaskState.FAILURE),
         ("dispatched", TaskState.ERROR, TaskState.FAILURE),
-        ("returned", TaskState.SUCCESS, TaskState.SUCCESS),
+        ("returned", TaskState.SUCCESS, TaskState.FAILURE),
     ],
 )
 def test_compare_replacement_results(stage, old_result, visible):
-    """Rank a failed feed correction against the result of a superseded source.
+    """Show a failed feed correction independently of the superseded source.
 
     :param stage: State of the feed before the correction.
     :param old_result: Expected outcome of the old attempt.
