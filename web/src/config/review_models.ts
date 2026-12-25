@@ -1,3 +1,4 @@
+import { isDate } from '../calendar_values'
 export type ReviewSummary = {
   pr: number
   revision: number
@@ -136,7 +137,7 @@ export function copySample(sample: Partial<BusinessSample> = {}): CaseInput {
 
 export function parseSamples(rows: CaseInput[]): BusinessSample[] {
   return rows.map(({ title, day, values }) => {
-    if (!day) throw Error('请选择运行日期。')
+    if (!isDate(day)) throw Error('请选择运行日期。')
     const parameters: Record<string, unknown> = Object.create(null)
     const expressions: Record<string, string> = Object.create(null)
     for (const field of values) {

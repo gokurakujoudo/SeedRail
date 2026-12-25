@@ -6,14 +6,13 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 
 from seedrail_contracts.task_definitions import (
-    TERMINAL_STATES,
+    CLOSED_STATES,
     InstanceKey,
     TaskState,
     normalize_instant,
 )
 from seedrail_scheduler.dependencies.instance_graph import InstanceGraph
 from seedrail_scheduler.domain.execution_records import (
-    ControlAction,
     SchedulerEvent,
     TaskExecution,
     TaskInstance,
@@ -100,15 +99,17 @@ class ExecutionLifecycle:
             or task.phase == TaskState.PAUSED
         ):
             return False
-        if task.phase in TERMINAL_STATES or task.phase == TaskState.RUNNING:
+        if task.phase in CLOSED_STATES or task.phase == TaskState.RUNNING:
             return event.reason == "timeout" and task.active_id == event.execution_id
-        if task.active_id is not None and self.executions[task.active_id].manual_action:
+        assert task.active_id is not None
+        attempt = self.executions[task.active_id]
+        if attempt.manual_action or task.active_id != event.execution_id:
             return False
         if event.reason == "retry_at":
             return task.retry_at == at
-        if event.reason == "timeout":
-            return False
-        return event.execution_id == task.active_id
+        if event.reason == "deadline":
+            return (attempt.deadline_override or task.spec.deadline) == at - timedelta.resolution
+        return event.reason == "not_before"
 
     def get_next_time(self) -> datetime | None:
         """Find the earliest pending work and discard obsolete timer buckets.
@@ -139,13 +140,12 @@ class ExecutionLifecycle:
             reason = "retry_at" if task.retry_at else "not_before"
             wake = TaskWakeup(spec.key, reason, task.active_id, task.task_instance_version)
             self.queue_event(earliest, wake)
-        if (
-            spec.deadline
-            and spec.deadline >= self.current_frame.at
-            and spec.deadline.replace(tzinfo=None) < datetime.max
-        ):
+        assert task.active_id is not None
+        deadline = self.executions[task.active_id].deadline_override or spec.deadline
+        now = self.current_frame.at
+        if deadline and now <= deadline < datetime.max.replace(tzinfo=now.tzinfo):
             wake = TaskWakeup(spec.key, "deadline", task.active_id, task.task_instance_version)
-            self.queue_event(spec.deadline + timedelta.resolution, wake)
+            self.queue_event(deadline + timedelta.resolution, wake)
 
     def change_state(
         self,
@@ -165,19 +165,13 @@ class ExecutionLifecycle:
         key = task.spec.key
         before = task.state
         task.update_phase(phase, completed)
-        if task.active_id is not None:
-            eid = task.active_id
+        if (eid := task.active_id) is not None:
             previous = self.executions[eid]
             self.executions[eid] = replace(previous, state=phase)
             record_execution(
                 self.current_frame.notifications, self.executions[eid], previous.state, reason
             )
         if before != task.state:
-            if task.state != phase:
-                reason = (
-                    f"The latest outcome was {phase}. The best result remains {task.state} "
-                    f"for {key}."
-                )
             self.current_frame.changes.append(StateChange(key, before, task.state, reason))
         record_instance(self.current_frame.notifications, task, before, reason, completed)
         if phase == TaskState.READY:
@@ -185,8 +179,8 @@ class ExecutionLifecycle:
         else:
             self._ready.discard(key)
         if (
-            before in TERMINAL_STATES
-            or task.state in TERMINAL_STATES
+            before in CLOSED_STATES
+            or task.state in CLOSED_STATES
             or (before == TaskState.INITIALIZED and task.registered_priority is not None)
         ):
             self._dirty.update(self.graph.downstream.get(key, ()))
@@ -253,7 +247,7 @@ class ExecutionLifecycle:
         :param reason: Explanation of a policy decision such as a calendar skip.
         :param completed_at: Confirmed tree end, independent of report delivery.
         :param superseded: The scheduler stopped this attempt for a revision.
-        :returns: None. Each closed execution contributes to the aggregate result.
+        :returns: None. Any new retry immediately becomes the current execution.
         """
         eid = task.active_id
         assert eid is not None
@@ -265,6 +259,7 @@ class ExecutionLifecycle:
             execution,
             finished_at=completed_at or self.current_frame.at,
             outcome=outcome,
+            state=outcome,
             exit_code=exit_code,
             error=error,
         )
@@ -279,12 +274,16 @@ class ExecutionLifecycle:
         spec = task.spec
         if (
             not superseded
-            and execution.manual_action != ControlAction.FORCE_RERUN
+            and not execution.forced_rerun
             and spec.key not in self.switching
             and outcome in (TaskState.FAILURE, TaskState.ERROR)
             and task.retries_used < spec.retries
         ):
-            self.queue_execution(task)
+            retry = self.queue_execution(task)
+            if execution.share_deadline:
+                self.executions[retry.execution_id] = replace(
+                    retry, share_deadline=True, deadline_override=execution.deadline_override
+                )
             task.retries_used += 1
             task.retry_at = max(
                 (completed_at or self.current_frame.at) + spec.retry_delay,

@@ -1,75 +1,23 @@
 """Serialize overlapping imports and switch the graph only after confirmed stops."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
+from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, read_batch
 from seedrail_contracts.task_definitions import InstanceKey, TaskSpec, TaskState
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
 from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
 from seedrail_scheduler.domain.frame_events import StateChange
 from seedrail_scheduler.domain.status_events import record_instance
 
-from .execution_lifecycle import ExecutionLifecycle
+from .cascade_recovery import RecoveryScheduler
+from .seed_decisions import decide_revision
+from .version_request import VersionRequest as VersionRequest
 from .worker_feedback import record_feedback
 
 
-@dataclass
-class VersionRequest:
-    """Keep one submission intact while the previous definitions drain.
-
-    :param specs: Submitted tasks awaiting comparison or just the reserved changes.
-    :param source: Original file, absent for direct event batches.
-    :param days: Explicit historical replacements, grouped by the original date.
-    :param changes: Revisions reserved after graph validation.
-    :param reported: Whether the host has already received a queue notice.
-    """
-
-    specs: tuple[TaskSpec, ...]
-    source: SeedBatch | None
-    days: tuple[SeedBatch, ...] = ()
-    changes: dict[InstanceKey, TaskSpec] = field(default_factory=dict[InstanceKey, TaskSpec])
-    reported: bool = False
-
-    def get_keys(self) -> set[InstanceKey]:
-        """List all keys whose comparison must be serialized.
-
-        :returns: Unique keys in this submission.
-        """
-        return {spec.key for spec in self.specs}
-
-    def get_source(self, key: InstanceKey) -> SeedBatch | None:
-        """Resolve the exact registration that supplied this task's folder.
-
-        :param key: Logical instance in this submission.
-        :returns: The matching daily or ordinary Seed, absent for direct events.
-        """
-        return next((d for d in self.days if d.as_of_date == key.as_of_date), self.source)
-
-    def make_receipt(
-        self, key: InstanceKey, status: ImportStatus, version: int | None = None, reason: str = ""
-    ) -> ImportReceipt:
-        """Attach the original trace label to a registration decision.
-
-        :param key: Task addressed by the receipt.
-        :param status: Interim or final outcome.
-        :param version: Assigned or reserved version.
-        :param reason: Explanation for a delay or rejection.
-        :returns: Immutable receipt for the frame.
-        """
-        source = self.get_source(key)
-        return ImportReceipt(
-            source.seed_id if source else "direct",
-            key,
-            status,
-            version,
-            reason,
-            source.submission_id if source else None,
-        )
-
-
-class VersionScheduler(ExecutionLifecycle):
+class VersionScheduler(RecoveryScheduler):
     """Coordinate stop requests with the scheduler's single writer."""
 
     def __init__(self) -> None:
@@ -88,7 +36,7 @@ class VersionScheduler(ExecutionLifecycle):
         :param key: Candidate task and date.
         :returns: Whether any batch has reserved the key.
         """
-        return any(key in r.get_keys() for r in (*self._waiting, *self._pending))
+        return key in self.switching or any(key in r.get_keys() for r in self._waiting)
 
     def conflicts_with_scope(self, key: InstanceKey, scope: tuple[str, ...]) -> bool:
         """Check queued replacements before admitting a competing batch.
@@ -158,7 +106,20 @@ class VersionScheduler(ExecutionLifecycle):
                         )
                 continue
             try:
-                request.changes = self.graph.plan_changes(request.specs)
+                batch = request.source
+                # The desk has already removed every unselected row in a historical window.
+                if batch and not request.days and (batch.submission_id or "").startswith("desk."):
+                    for spec in request.specs:
+                        if spec.task_id == "seeder":
+                            continue
+                        decision, reason = decide_revision(
+                            batch, spec, self.versions.get(spec.key, []), self.executions
+                        )
+                        if decision in {"choose", "keep"}:
+                            request.retained[spec.key] = reason
+                request.changes = self.graph.plan_changes(
+                    tuple(s for s in request.specs if s.key not in request.retained)
+                )
                 if request.days:
                     # A confirmed replacement must create a version even for equal inputs.
                     request.changes.update((s.key, s) for s in request.specs)
@@ -211,7 +172,10 @@ class VersionScheduler(ExecutionLifecycle):
         for key in sorted(request.get_keys() - request.changes.keys()):
             self.current_frame.receipts.append(
                 request.make_receipt(
-                    key, ImportStatus.UNCHANGED, self.tasks[key].task_instance_version
+                    key,
+                    ImportStatus.UNCHANGED,
+                    self.tasks[key].task_instance_version,
+                    request.retained.get(key, ""),
                 )
             )
         if not request.changes:

@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react'
 import { CalendarPlus, Play, Sprout } from 'lucide-react'
-import { SessionContext, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
-import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries, type SeederInstance } from './seed_form'
+import { SessionContext, changeView, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
+import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries } from './seed_form'
 import { SeedHistory, labels } from './seed_history'
 import './seed_styles.css'
 
@@ -9,10 +9,6 @@ type SeedResult = {
   batch?: string
   status: string
   series: string
-  confirmation?: string
-  group: string
-  day: string
-  existing: SeederInstance
 }
 
 function showValues(parameters: Record<string, unknown>) {
@@ -26,6 +22,7 @@ function showValues(parameters: Record<string, unknown>) {
 export function SeedWorkspace() {
   const session = useContext(SessionContext)
   const [target] = useState(readRoute)
+  const [request, identify] = useState('')
   const { data, error, refetch } = useSnapshot<{ templates: SeedTemplate[]; groups: SeedSeries[]; source: string }>(
     'seeders',
   )
@@ -61,28 +58,12 @@ export function SeedWorkspace() {
   const show = (page: string) => {
     setMode(page)
     report('')
+    identify('')
   }
-  async function perform(action: string, body: Record<string, unknown>) {
+  async function perform(body: Record<string, unknown>) {
     setBusy(true)
     try {
-      let result = await sendRequest<SeedResult>('seeders/' + action, session, body)
-      if (result.status === 'confirm') {
-        if (
-          !confirm(
-            result.group +
-              ' · ' +
-              result.day +
-              ' 已有 Seeder v' +
-              result.existing.version +
-              '（' +
-              result.existing.state +
-              '）。确认覆盖？将取消该日尚未结束的旧执行并创建新版本。其他日期保持不变。',
-          )
-        )
-          return
-        result = await sendRequest<SeedResult>('seeders/run', session, { ...body, confirmation: result.confirmation })
-      }
-      if (result.status === 'confirm') throw Error('同日实例已变化，请刷新后重新确认。')
+      const result = await sendRequest<SeedResult>('seeders/history', session, body)
       await refetch()
       choose(result.series)
       track(result.batch ?? '')
@@ -91,6 +72,7 @@ export function SeedWorkspace() {
     } catch (e) {
       report((e as Error).message)
     } finally {
+      identify(String(body.request_id))
       setBusy(false)
     }
   }
@@ -125,7 +107,16 @@ export function SeedWorkspace() {
         {!groups.length && <p>暂无编排记录</p>}
       </aside>
       <article>
-        {(notice || error) && <p role="status">{error?.message || notice}</p>}
+        {(notice || error) && (
+          <p role="status">
+            {error?.message || notice}
+            {request && (
+              <button className="textButton" onClick={() => changeView({ page: 'requests', request, kind: 'seed' })}>
+                核对登记请求
+              </button>
+            )}
+          </p>
+        )}
         {prefill && <p>该参数组合尚无编排记录。已载入实例参数，请选择业务日期。</p>}
         {mode === 'new' || mode === 'rerun' || prefill ? (
           <SeedForm
@@ -134,7 +125,7 @@ export function SeedWorkspace() {
             locked={mode === 'rerun' ? selected : undefined}
             prefill={prefill}
             busy={busy}
-            submit={(body, route) => perform(route ?? 'run', body)}
+            submit={perform}
             close={() => show('info')}
           />
         ) : selected ? (

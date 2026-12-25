@@ -9,13 +9,19 @@ export type DeskSession = {
   expires_at: number
   must_change: boolean
 }
-export type FeedNode = { target?: TaskKey; required?: string; rule?: string; n?: number; children?: FeedNode[] }
+export type FeedNode = {
+  target?: TaskKey
+  required?: string | string[] | null
+  rule?: string
+  n?: number
+  children?: FeedNode[]
+}
 export type InputFact = {
   key: TaskKey
   state: string
   execution_id: number
   execution_number?: number
-  required?: string
+  required?: string | string[] | null
   task_instance_version?: number
 }
 export function showExecution(number?: number) {
@@ -24,8 +30,22 @@ export function showExecution(number?: number) {
 export function executionTitle(id?: number) {
   return id ? '全局执行 ID：' + id : undefined
 }
+const success = ['Success', 'ManuallySucceeded']
+const failure = ['Failure', 'Error', 'Overdue', 'Abolished']
+export function matchesRequirement(required: FeedNode['required'], state: string) {
+  if (!required) return state === 'Skipped' || success.includes(state)
+  if (required === 'SuccessGroup') return success.includes(state)
+  if (required === 'FailureGroup') return failure.includes(state)
+  return Array.isArray(required) ? required.includes(state) : required === state
+}
+export function describeRequirement(required: FeedNode['required']) {
+  if (!required) return '成功组 / Skipped'
+  if (required === 'SuccessGroup') return '成功组（含人工确认）'
+  if (required === 'FailureGroup') return '失败组（含废弃、过期）'
+  return Array.isArray(required) ? required.join(' / ') : '仅 ' + required
+}
 export function showEvidence(fact: InputFact) {
-  const hit = fact.required ? fact.required === fact.state : ['Success', 'Skipped'].includes(fact.state)
+  const hit = matchesRequirement(fact.required, fact.state)
   return [
     hit ? '命中' : '参与计数',
     fact.state ?? '未登记',
@@ -35,108 +55,15 @@ export function showEvidence(fact: InputFact) {
     .filter(Boolean)
     .join(' ')
 }
-export type TaskRecord = {
-  key: TaskKey
-  source: string
-  version: number
-  priority?: number | null
-  limited?: boolean
-  restricted?: boolean
-  owner?: string
-  group: string
-  active_id: number
-  latest_id: number
-  state: string
-  reason: string
-  actions: string[]
-  not_before: string
-  retry_at: string
-  deadline: string
-  workers: WorkerRecord[]
-  dependencies?: FeedNode
-  decision?: { verdict: string; evidence: InputFact[] }
-  best_result?: { state: string; execution_id: number; task_instance_version: number }
-}
-export type ExecutionFact = {
-  version_created_at?: string
-  version_origin?: string
-  priority_summary?: Record<string, number>
-  definition?: {
-    depends?: FeedNode
-    expected_exit_codes?: number[] | null
-    parameters: Record<string, unknown>
-    task_id: string
-    argv: string[] | null
-    template: string
-    group: string
-    version: string
-    not_before: string
-    deadline: string
-    scope: string[]
-    submission?: string
-  }
-  manual_action?: string
-  dispatched_at?: string
-  restricted?: boolean
-  execution_id: number
-  execution_number?: number
-  version: number
-  worker: string
-  state: string
-  started_at: string
-  finished_at: string
-  exit_code: number
-  stop_pending: boolean
-  inputs: InputFact[]
-  reason: string
-  assignments: { worker: string; dispatch_seq: number }[]
-}
-export type WorkerRecord = {
-  name: string
-  tags: string[]
-  connected: boolean
-  reason: string
-  blocked_reason: string
-  heartbeat: string
-  capacity: number
-  reserved: number
-  occupied: number
-  available: number
-}
-export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
-export type DeskReceipt = {
-  can_reconfirm?: boolean
-  priority?: number
-  previous_priority?: number
-  remaining_retries?: number
-  key: TaskKey
-  request_id: string
-  status: string
-  reason: string
-  source: string
-  action: string
-  execution_id: number
-  execution_number?: number
-  execution?: ExecutionFact
-  definition?: Record<string, unknown>
-  preview_id?: string
-}
-export type DeskEvent = {
-  principal: string
-  operation: string
-  at: string
-  result: string
-  seq: number
-  request_id: string
-  execution_id: number
-  execution_number?: number
-  task_instance_id: string
-  as_of_date: string
-  context: string
-}
+export type { TaskRecord, ExecutionFact, WorkerRecord, ViewPage, DeskReceipt, DeskEvent } from './task_records'
+import type { ViewPage } from './task_records'
 export type RouteState = Record<string, string>
 export const SessionContext = createContext<DeskSession>(null!)
 export const actions: RouteState = {
+  mark_as_success: '人工确认成功',
+  interrupt: '中断运行',
+  seed: '手工 Seed',
+  cascade: '级联重跑',
   pause: '暂停',
   resume: '恢复',
   cancel: '取消执行',

@@ -1,4 +1,4 @@
-# SeedRail 0.0.11 · 任务组模板的单文件版本管理
+# SeedRail 0.0.12 · 任务组模板的单文件版本管理
 
 一个任务组模板是一份独立的 `.lclcfg` 文件。Management 按 `task_group_template_id` 分开保存，行情组和估值组各有自己的 `main`，同名支线也互不干扰。修改行情时无需读取、验证或合并估值组。版本库使用 Management 的 SQLite 数据库，无需 Git、配置仓路径或网络连接。
 

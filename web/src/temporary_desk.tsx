@@ -1,3 +1,4 @@
+import { DateControl } from './date_control'
 import React, { useContext, useEffect, useState } from 'react'
 import { ArrowRight, Plus, Trash2, FileCheck2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -78,10 +79,7 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
       </label>
       {folders.error && <p role="alert">{folders.error.message}</p>}
       <div className="fields">
-        <label>
-          业务日期
-          <input name="as_of_date" type="date" required />
-        </label>
+        <DateControl title="业务日期" name="as_of_date" required />
         <label>
           初始状态
           <select name="initial_state">
@@ -134,18 +132,22 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
             retries: '自动重试次数',
             retry_delay: '重试间隔（秒）',
             cwd: '工作目录',
-          }).map(([k, name], i) => (
-            <label key={k}>
-              {name}
-              <input
-                name={k}
-                type={i < 2 ? 'datetime-local' : i < 6 ? 'number' : 'text'}
-                min={k === 'priority' ? 1000 : i > 2 && i < 6 ? 0 : undefined}
-                max={k === 'priority' ? 8000 : undefined}
-                placeholder={k === 'priority' ? '默认 2000 · 1000–8000' : undefined}
-              />
-            </label>
-          ))}
+          }).map(([k, name], i) =>
+            i < 2 ? (
+              <DateControl time title={name} name={k} key={k} />
+            ) : (
+              <label key={k}>
+                {name}
+                <input
+                  name={k}
+                  type={i < 6 ? 'number' : 'text'}
+                  min={k === 'priority' ? 1000 : i > 2 && i < 6 ? 0 : undefined}
+                  max={k === 'priority' ? 8000 : undefined}
+                  placeholder={k === 'priority' ? '默认 2000 · 1000–8000' : undefined}
+                />
+              </label>
+            ),
+          )}
         </div>
         <label>
           依赖条件（JSON）

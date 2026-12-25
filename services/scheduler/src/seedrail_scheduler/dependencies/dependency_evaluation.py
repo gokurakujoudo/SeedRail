@@ -8,7 +8,6 @@ from seedrail_contracts.task_definitions import (
     DependencyRule,
     InstanceKey,
     TaskDependency,
-    TaskState,
 )
 from seedrail_scheduler.domain.execution_records import (
     DependencyDecision,
@@ -51,13 +50,8 @@ def evaluate_dependencies(
                 task.result_id if task else None,
                 state,
                 expr.required,
-                (
-                    task.best_result.task_instance_version
-                    if task.best_result and state in TERMINAL_STATES
-                    else task.task_instance_version
-                )
-                if task
-                else None,
+                task.task_instance_version if task else None,
+                task.correction_count if task else 0,
             ),
         )
         if state not in TERMINAL_STATES:
@@ -69,17 +63,12 @@ def evaluate_dependencies(
                 if not task
                 else f"Upstream task {expr.target} is still {state}.",
             )
-        ok = (
-            state == expr.required
-            if expr.required is not None
-            else state in (TaskState.SUCCESS, TaskState.SKIPPED)
-        )
-        if ok:
+        if state in expr.get_outcomes():
             return DependencyDecision(DependencyVerdict.SATISFIED, evidence)
         return DependencyDecision(
             DependencyVerdict.IMPOSSIBLE,
             evidence,
-            reason=f"Upstream task {expr.target} ended in {state}. Expected {expr.required or 'Success or Skipped'}.",
+            reason=f"Upstream task {expr.target} ended in {state}. Expected {expr.required or 'SuccessGroup or Skipped'}.",
         )
 
     results = [evaluate_dependencies(child, tasks, switching) for child in expr.children]

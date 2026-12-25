@@ -2,11 +2,12 @@
 
 import json
 import sqlite3
+from collections.abc import Mapping
 
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
-from seedrail_scheduler.domain.execution_records import TaskInstance
+from seedrail_scheduler.domain.execution_records import TaskExecution, TaskInstance
 from seedrail_scheduler.domain.frame_events import SchedulerFrame
 
 
@@ -59,6 +60,7 @@ class OperatorRecords:
         command: OperatorCommand,
         frame: SchedulerFrame,
         task: TaskInstance | None,
+        executions: Mapping[int, TaskExecution],
         revision: int,
         previous: TaskState | None,
         previous_priority: int | None,
@@ -68,6 +70,7 @@ class OperatorRecords:
         :param command: Verified operation, one per input frame.
         :param frame: Completed scheduling step.
         :param task: Current logical instance, absent for unknown keys.
+        :param executions: Immutable attempts indexed by their execution IDs.
         :param previous: Logical state before this request.
         :param previous_priority: Dispatch precedence before applying this request.
         :param revision: Committed frame number.
@@ -95,8 +98,7 @@ class OperatorRecords:
                     "INSERT INTO temporary_owners VALUES(?,?,?)",
                     (key.task_instance_id, key.as_of_date.isoformat(), command.principal),
                 )
-            if not control or control.action != "abolish":
-                eid = task.attempts[-1]
+            eid = task.attempts[-1]
         status = "rejected" if error else "stopping" if eid in frame.stop_requests else "accepted"
         result = dict(
             status=status,
@@ -120,7 +122,7 @@ class OperatorRecords:
                 previous_priority=previous_priority,
                 priority=task.spec.priority,
                 remaining_retries=0
-                if control and control.action == "force_rerun"
+                if executions[eid].forced_rerun
                 else task.spec.retries - task.retries_used,
             )
         self.db.execute(

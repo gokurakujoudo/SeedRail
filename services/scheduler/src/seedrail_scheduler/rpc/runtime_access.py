@@ -1,12 +1,15 @@
 """Filter runtime facts before pagination and before traversing any dependency."""
 
 import json
+from collections import ChainMap
+from dataclasses import replace
 from typing import Any
 
 from seedrail_contracts.dependency_order import iterate_targets
 from seedrail_contracts.rpc_transport import ProtocolError
-from seedrail_contracts.task_definitions import InstanceKey
-from seedrail_scheduler.domain.execution_records import TaskInstance
+from seedrail_contracts.task_definitions import SUCCESS_GROUP, InstanceKey, TaskState
+from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
+from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskInstance
 
 from .runtime_views import RuntimeViews
 
@@ -76,6 +79,11 @@ class RuntimeAccess:
         key = t.spec.key
         if "" not in self.grants["task_view"]:
             row["workers"] = []
+        row["can_recover"] = (
+            self.permits_task(t, write=True)
+            and t.spec.task_id != "seeder"
+            and not self.is_temporary_task(key)
+        )
         if not self.permits_task(t, write=True):
             row["actions"] = []
         if not self.permits_task(t, True):
@@ -87,7 +95,7 @@ class RuntimeAccess:
                 "not_before",
                 "expected_exit_codes",
                 "timeout",
-                "best_result",
+                "outcome",
             ):
                 row[field] = None
             row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=None, limited=True)
@@ -104,8 +112,8 @@ class RuntimeAccess:
                     restricted=True,
                 )
             row["inputs"] = [self.view.describe_input(fact) for fact in row["inputs"]]
-            if t.best_result and not self.permits_key(key, t.best_result.task_instance_version):
-                row["best_result"] = None
+            if "mark_as_success" in row["actions"] or "abolish" in row["actions"]:
+                row["release_candidates"] = self.list_releases(t)
         return row
 
     def read_attempt(self, eid: int) -> dict[str, Any]:
@@ -160,7 +168,7 @@ class RuntimeAccess:
                 parameters=dict(source.parameters),
                 task_id=spec.task_id,
                 not_before=spec.not_before,
-                deadline=spec.deadline,
+                deadline=attempt.deadline_override or spec.deadline,
                 timeout=spec.timeout,
                 **priorities,
                 tags=sorted(spec.tags),
@@ -174,3 +182,33 @@ class RuntimeAccess:
                 submission=source.submission_id if spec.task_id == "seeder" else None,
             )
         return row
+
+    def list_releases(self, task: TaskInstance) -> list[InstanceKey]:
+        """Preview branches that the proposed correction would newly satisfy.
+
+        :param task: Observable upstream with an available correction.
+        :returns: Visible undispatched downstream candidates, without reserving capacity.
+        """
+        key = task.spec.key
+        state = TaskState.ABOLISHED if task.state in SUCCESS_GROUP else TaskState.MANUALLY_SUCCEEDED
+        tasks = self.engine.tasks
+        simulated = ChainMap({key: replace(task, state=state)}, tasks)
+        switching = self.engine.switching
+        result: list[InstanceKey] = []
+        for child in sorted(self.engine.graph.downstream.get(key, ())):
+            target = tasks[child]
+            if (
+                child in switching
+                or not self.permits_key(child)
+                or target.state not in (TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY)
+            ):
+                continue
+            condition = target.spec.depends
+            if (
+                evaluate_dependencies(condition, tasks, switching).verdict
+                != DependencyVerdict.SATISFIED
+                and evaluate_dependencies(condition, simulated, switching).verdict
+                == DependencyVerdict.SATISFIED
+            ):
+                result.append(child)
+        return result

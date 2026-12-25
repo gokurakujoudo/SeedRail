@@ -9,6 +9,7 @@ import {
   RouteState,
   showText,
   showEvidence,
+  describeRequirement,
   showExecution,
   executionTitle,
   showTime,
@@ -21,6 +22,7 @@ import { TaskDefinition, usePinnedRun } from './task_definition'
 import { VersionComparison } from './version_comparison'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel } from './execution_panel'
+import { CascadeLauncher } from './recovery/cascade_workspace'
 import { ExecutionOutcome, ExecutionOutput } from './execution_outcome'
 import './execution_history.css'
 
@@ -41,7 +43,7 @@ function DependencyList({
     return (
       <button className="upstream" onClick={() => follow(key)}>
         <ArrowUpRight size={15} />
-        {key.task_instance_id} · {key.as_of_date} · 要求 {node.required || 'Success / Skipped'}{' '}
+        {key.task_instance_id} · {key.as_of_date} · 要求 {describeRequirement(node.required)}{' '}
         {fact ? ' · ' + (fact.state || '未登记') : ''}
       </button>
     )
@@ -169,12 +171,9 @@ export function TaskDetail({
           {t.restricted && <p>存在受限依赖</p>}
           {!t.limited && (
             <>
-              <p className="executionSummary" title={executionTitle(t.active_id || t.best_result?.execution_id)}>
-                {t.active_id
-                  ? '当前执行 ' + displayRun(t.active_id)
-                  : t.best_result &&
-                    '有效结果 ' +
-                      (t.best_result.execution_id ? displayRun(t.best_result.execution_id) : t.best_result.state)}
+              <p className="executionSummary" title={executionTitle(t.latest_id)}>
+                当前执行 {displayRun(t.latest_id)}
+                {t.state_changed_at && <span>{showTime(t.state_changed_at)}</span>}
                 {runs && <span>执行次数 {runs.length}</span>}
                 {t.priority != null && <span>派发优先级 {t.priority}</span>}
               </p>
@@ -211,10 +210,14 @@ export function TaskDetail({
                 </p>
               )}
               <ControlPanel
+                key={'control/' + source + String(args)}
                 task={t}
                 disabled={!!error || stale || !run}
                 stopping={!!runs?.some((e) => e.stop_pending)}
               />
+              {t.can_recover && (
+                <CascadeLauncher key={source + String(args)} task={task} source={source} disabled={stale || !!error} />
+              )}
               <div className="line">
                 <h3>
                   <History size={16} /> 执行历史
@@ -227,11 +230,6 @@ export function TaskDetail({
                 )}
               </div>
               <div className="buttons runs">
-                {t.best_result && !t.best_result.execution_id && (
-                  <small>
-                    最佳结果 · {t.best_result.state} · v{t.best_result.task_instance_version}
-                  </small>
-                )}
                 {runs
                   ?.slice()
                   .reverse()
@@ -247,7 +245,6 @@ export function TaskDetail({
                       </span>
                       {e.execution_id === t.active_id && <small>活动执行</small>}
                       {e.execution_id === t.latest_id && <small>最近执行</small>}
-                      {e.execution_id === t.best_result?.execution_id && <small>最佳结果</small>}
                     </button>
                   ))}
               </div>

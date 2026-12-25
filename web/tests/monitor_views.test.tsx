@@ -99,8 +99,8 @@ it('locks a different session and clears the previous selection', async () => {
   await screen.findByText('登录 SeedRail')
   expect(location.hash).toBe('')
 })
-it('marks a failed rerun as latest while retaining the earlier successful result', async () => {
-  net.data['instances/detail'] = { ...taskRow, active_id: null, latest_id: 127, state: 'Success' }
+it('shows the failure of a later rerun while keeping earlier logs', async () => {
+  net.data['instances/detail'] = { ...taskRow, active_id: null, latest_id: 127, state: 'Failure' }
   net.data.executions = {
     ...observed,
     items: [
@@ -110,12 +110,13 @@ it('marks a failed rerun as latest while retaining the earlier successful result
   }
   showPage()
   const latest = await screen.findByRole('button', { name: /#2 · v0.*Failure.*最近执行/ })
-  const best = screen.getByRole('button', { name: /#1 · v0.*Success.*最佳结果/ })
+  const best = screen.getByRole('button', { name: /#1 · v0.*Success/ })
   expect(document.querySelector('.runs button')).toBe(latest)
   expect(latest.title).toContain('127')
   expect(document.querySelector('.detail')?.textContent).not.toContain('#127')
   expect(screen.queryByText('活动执行')).toBeNull()
-  expect(screen.getByText(/有效结果 #1/)).toBeTruthy()
+  expect(screen.getByText(/当前执行 #2/)).toBeTruthy()
+  expect(screen.queryByText('最佳结果')).toBeNull()
   fireEvent.click(best)
   await waitFor(() => expect(best.getAttribute('aria-pressed')).toBe('true'))
 })

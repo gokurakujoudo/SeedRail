@@ -114,6 +114,13 @@ def collect_series(
         info = json.loads(row["info"])
         if allowed is not None and not allowed.intersection(info["scope"]):
             continue
+        if allowed is not None and "actions" in info:
+            # A transfer can reference a task originally registered under another desk.
+            info["actions"] = [
+                action
+                for action in info["actions"]
+                if allowed.intersection(action.get("scope", info["scope"]))
+            ]
         series = row["series"]
         group = groups.setdefault(
             series,

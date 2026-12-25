@@ -249,6 +249,7 @@ class SeedService(HistoricalSeeds):
             group=group,
             day=day,
             actor=actor,
+            request_id=item.request_id,
             scope=path,
             business_offsets=result["business_offsets"],
             parent_execution=None if user else int(item.request_id),

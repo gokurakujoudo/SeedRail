@@ -1,0 +1,102 @@
+.requestDesk.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  min-height: 0;
+}
+.requestDesk .cardTitle small {
+  margin-right: auto;
+}
+.requestDesk .filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.requestDesk .filters > input {
+  width: 150px;
+}
+.requestDesk .filters > select {
+  width: auto;
+}
+.workspace > .requestDesk > .filters .dateControl label {
+  min-width: auto;
+}
+.requestDesk .dateControl {
+  display: flex;
+  align-items: center;
+}
+.requestDesk .dateControl label {
+  margin: 0;
+}
+.requestScroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.requestScroll table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.requestScroll thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--wash);
+}
+.requestScroll th button {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  white-space: nowrap;
+}
+.requestScroll th,
+.requestScroll td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.requestScroll tr[aria-selected='true'] {
+  background: #def1e9;
+}
+.requestScroll td:first-child button {
+  padding: 0;
+}
+.requestScroll article {
+  margin: 4px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.requestBatch {
+  max-height: 230px;
+  overflow: auto;
+  padding: 8px 12px;
+  background: var(--wash);
+}
+.requestBatch .line {
+  border-top: 1px solid var(--line);
+  min-height: 32px;
+}
+.requestBatch .line strong {
+  min-width: 190px;
+}
+.requestBatch .line {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.requestBatch .line button {
+  margin-left: auto;
+}
+@media (max-width: 720px) {
+  .requestDesk .filters {
+    max-height: 34dvh;
+    overflow: auto;
+  }
+  .requestDesk .cardTitle small {
+    display: none;
+  }
+}

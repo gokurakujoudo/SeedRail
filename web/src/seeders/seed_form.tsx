@@ -1,3 +1,6 @@
+import { DateRange } from '../date_range'
+import { DateControl } from '../date_control'
+import { isDate } from '../calendar_values'
 import React, { useContext, useState } from 'react'
 import { sendRequest, SessionContext, useSnapshot } from '../desk_client'
 import { HistoryComparison, type HistoryPlan } from './history_comparison'
@@ -76,7 +79,7 @@ export function SeedForm({
   locked?: SeedSeries
   prefill?: { template: string; parameters: Record<string, unknown> }
   busy: boolean
-  submit: (body: Record<string, unknown>, route?: string) => void
+  submit: (body: Record<string, unknown>) => void
   close: () => void
 }) {
   const [name, setName] = useState(locked?.template ?? prefill?.template ?? ''),
@@ -87,6 +90,7 @@ export function SeedForm({
   const [range, setRange] = useState(false),
     [end, changeEnd] = useState(''),
     [deadline, setDeadline] = useState('')
+  const [savedTime, saveTime] = useState('')
   const [preview, setPreview] = useState<{ plan: HistoryPlan; body: Record<string, unknown> }>()
   const [checking, check] = useState(false)
   const current = templates.find((t) => t.template === name)
@@ -101,7 +105,7 @@ export function SeedForm({
       <HistoryComparison
         plan={preview.plan}
         busy={busy}
-        submit={(selected) => submit({ ...preview.body, selected, confirmation: preview.plan.confirmation }, 'history')}
+        submit={(selected) => submit({ ...preview.body, selected, confirmation: preview.plan.confirmation })}
         back={() => setPreview(undefined)}
       />
     )
@@ -148,16 +152,29 @@ export function SeedForm({
               <option value="range">历史日期段</option>
             </select>
           </label>
-          {range && (
-            <label>
-              截至业务日
-              <input type="date" min={row.day} value={end} onChange={(e) => changeEnd(e.target.value)} />
-            </label>
+          {range ? (
+            <DateRange
+              start={row.day}
+              end={end}
+              startLabel="运行日期"
+              endLabel="截至业务日"
+              onChange={({ start, end }) => {
+                change({ ...row, day: start })
+                changeEnd(end)
+              }}
+            />
+          ) : (
+            <DateControl title="运行日期" value={row.day} onChange={(day) => change({ ...row, day })} required />
           )}
-          <label>
-            统一最晚启动时间（选填）
-            <input type="datetime-local" step="1" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
-          </label>
+          <DateControl
+            time
+            title="统一最晚启动时间（选填）"
+            value={savedTime}
+            onChange={(value, text) => {
+              setDeadline(value)
+              saveTime(text)
+            }}
+          />
         </div>
         {range ? (
           <small>从运行日期起按组日历选择业务日。整段只补普通任务，单日入口可恢复接续。</small>
@@ -186,8 +203,8 @@ export function SeedForm({
               version: current?.version,
               include: !range && include,
             }
-            if (!locked && !range && !deadline) return submit(body)
-            if (range && (!end || end < input.day)) throw Error('请选择不早于运行日期的截至业务日。')
+            if (deadline === 'invalid') throw Error('请确认本地时间和 UTC 偏移。')
+            if (range && (!isDate(end) || end < input.day)) throw Error('请选择不早于运行日期的截至业务日。')
             const selection = {
               ...body,
               end: range ? end : undefined,
@@ -203,7 +220,7 @@ export function SeedForm({
           }
         }}
       >
-        {checking ? '正在核对…' : locked || range || deadline ? '预览补登记' : '执行 Seed'}
+        {checking ? '正在核对…' : '预览补登记'}
       </button>
     </>
   )
@@ -220,16 +237,7 @@ function SeedInputs({
   row: ReturnType<typeof copySample>
   change: (input: ReturnType<typeof copySample>) => void
 }) {
-  if (locked)
-    return (
-      <>
-        <ValueGrid values={locked.parameters} />
-        <label>
-          运行日期
-          <input type="date" value={row.day} onChange={(e) => change({ ...row, day: e.target.value })} />
-        </label>
-      </>
-    )
+  if (locked) return <ValueGrid values={locked.parameters} />
   return (
     <>
       <ValueGrid

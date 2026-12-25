@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from pydantic import TypeAdapter
+from seedrail_contracts.cascade_requests import CascadeBatch
 from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import InstanceKey, TaskSpec
@@ -27,6 +28,7 @@ _INPUTS: dict[str, TypeAdapter[Any]] = {
     for kind in (
         SeedBatch,
         HistoricalWindow,
+        CascadeBatch,
         TaskSpec,
         WorkerUpdate,
         WorkerSnapshot,

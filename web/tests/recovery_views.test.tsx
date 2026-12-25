@@ -13,13 +13,12 @@ it('tracks an idle stdout stream and a missing Friday result separately', async 
     reason: 'quotes',
     not_before: null,
     retry_at: '2026-02-09T10:00:00Z',
-    best_result: { state: 'Abolished', task_instance_version: 0, execution_id: null },
     decision: { verdict: 'WAITING', evidence: [{ key: fridayKey, state: null }] },
   }
   data['instances/detail'] = waiting
   data['executions/2/logs'] = { ...observed, stream: 'stdout', execution_id: 2, data: '', ended: false, next_offset: 0 }
   await screen.findByText(/等待上游登记/)
-  await screen.findByText(/Abolished · v0/)
+  expect(screen.queryByText(/Abolished · v0/)).toBeNull()
   await screen.findByText('暂无新字节')
   fireEvent.click(document.querySelector('.taskRow')!)
   await screen.findByText('返回列表')
@@ -40,6 +39,44 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+it(
+  'allows an operator to confirm a corrected valuation on the same page after an interrupt settles',
+  { timeout: 15000 },
+  async () => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true
+    }
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false
+    }
+    const data = startDesk('tasks')
+    data['instances/detail'] = { ...taskRow, state: 'Running', actions: ['interrupt'] }
+    data.control = { status: 'stopping', execution_id: 2 }
+    const trigger = await screen.findByRole('button', { name: '中断运行' }, { timeout: 5500 })
+    await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(trigger)
+    fireEvent.click(await screen.findByRole('button', { name: '确认中断运行' }))
+    await screen.findByText('等待停止确认')
+    const interrupted = {
+      ...initialRun,
+      execution_id: 2,
+      execution_number: 2,
+      reason: 'interrupt',
+      state: 'Interrupted',
+    }
+    data['instances/detail'] = { ...taskRow, state: 'Interrupted', active_id: null, actions: ['mark_as_success'] }
+    data.executions = { ...observed, items: [interrupted] }
+    await refreshView()
+    const confirm = await screen.findByRole('button', { name: '人工确认成功' })
+    await waitFor(() => expect((confirm as HTMLButtonElement).disabled).toBe(false))
+    expect(screen.queryByText('核对回执')).toBeNull()
+    data.executions = { ...observed, items: [{ ...interrupted, state: 'ManuallySucceeded', outcome: 'Interrupted' }] }
+    data['instances/detail'] = { ...taskRow, state: 'ManuallySucceeded', active_id: null, actions: ['abolish'] }
+    await refreshView()
+    await screen.findByRole('button', { name: '废弃成功结果' })
+    expect(screen.queryByText(/尚未结算依赖/)).toBeNull()
+  },
+)
 function startDesk(page: string) {
   const network = makeNetwork()
   history.replaceState({}, '', '/#page=' + page)
@@ -105,7 +142,6 @@ it('keeps the original task until the new version invalidates an open dialog', a
     group: null,
     owner: 'Alice',
     active_id: null,
-    best_result: null,
     not_before: null,
     actions: ['force_rerun'],
     dependencies: { target: fridayKey, required: 'Success' },

@@ -84,7 +84,7 @@ def test_expedite_blocked_publication(held):
     assert frame.completed[0].outcome == ("Error" if held else "Abolished")
     assert frame.dispatches[0].execution_id == 2
     send_events(desk, OPEN_TIME, ExecutionStarted(2), ExecutionFinished(2, 1))
-    assert desk.tasks[SNAPSHOT].state == ("Failure" if held else "Abolished")
+    assert desk.tasks[SNAPSHOT].state == "Failure"
     assert desk.executions[2].outcome == "Failure"
 
 
@@ -156,7 +156,7 @@ def test_reassign_forced_settlement():
     closed = send_events(desk, end, rejected, lost, lost)
     assert len(closed.completed) == 1 and closed.completed[0].state == "Error"
     assert not closed.dispatches and closed.next_at is None and not any(closed.occupied.values())
-    assert desk.tasks[EXCHANGE].state == TaskState.SUCCESS
+    assert desk.tasks[EXCHANGE].state == TaskState.ERROR
     assert desk.tasks[EXCHANGE].spec.priority == 9999 and len(desk.executions) == 2
 
 

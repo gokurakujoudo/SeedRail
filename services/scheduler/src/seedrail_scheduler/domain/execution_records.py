@@ -4,12 +4,19 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 
+from seedrail_contracts.cascade_requests import CascadeBatch
 from seedrail_contracts.control_actions import ControlAction as ControlAction
 from seedrail_contracts.control_actions import validate_priority
 from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.management_messages import DispatchGuard
 from seedrail_contracts.seed_batches import SeedBatch
-from seedrail_contracts.task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
+from seedrail_contracts.task_definitions import (
+    CLOSED_STATES,
+    DependencyRequirement,
+    InstanceKey,
+    TaskSpec,
+    TaskState,
+)
 from seedrail_contracts.worker_dispatch import ExecutionReport, StopReason
 
 from .worker_events import DispatchExpired as DispatchExpired
@@ -36,14 +43,16 @@ class DependencyEvidence:
     :param execution_id: Execution supporting its result, if any.
     :param state: Observed upstream state, absent before registration.
     :param task_instance_version: Version that supplied the observed state.
-    :param required: Requested terminal state or the default success rule.
+    :param required: Declared result requirement at dispatch.
+    :param correction_count: Position of the last observed correction on this attempt.
     """
 
     key: InstanceKey
     execution_id: int | None
     state: TaskState | None
-    required: TaskState | None
+    required: DependencyRequirement
     task_instance_version: int | None = None
+    correction_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,24 @@ class DependencyDecision:
     evidence: tuple[DependencyEvidence, ...] = ()
     settled: bool = True  # EXACTLY_N must wait for every leaf in a nested group.
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class ResultCorrection:
+    """Keep one operator decision independently of the original exit and its time.
+
+    :param principal: Authenticated operator.
+    :param at: Scheduler time when the change was accepted.
+    :param reason: External reconciliation details or withdrawal explanation.
+    :param previous: Effective state before the decision.
+    :param state: Effective state after the decision.
+    """
+
+    principal: str
+    at: datetime
+    reason: str
+    previous: TaskState
+    state: TaskState
 
 
 @dataclass(frozen=True)
@@ -84,7 +111,11 @@ class TaskExecution:
     :param outcome: Terminal result of this attempt alone.
     :param exit_code: Original process status, if available.
     :param error: Failure description for infrastructure errors.
-    :param state: Current phase or the attempt's own terminal outcome.
+    :param state: Current effective state, including operator corrections.
+    :param corrections: Ordered record of corrections to this attempt.
+    :param share_deadline: Carry this recovery window into its automatic retries.
+    :param deadline_override: Approved start deadline for this attempt only.
+    :param forced_rerun: Whether this attempt must remain single-shot after a hold or release.
     """
 
     execution_id: int
@@ -107,46 +138,15 @@ class TaskExecution:
     stop_reason: StopReason | None = None
     observation: ExecutionReport | None = None
 
-    def __post_init__(self) -> None:
-        """Show the attempt's own terminal state even if an earlier result ranks higher.
-
-        :returns: None.
-        """
-        if self.outcome is not None:
-            object.__setattr__(self, "state", self.outcome)
-
-
-@dataclass(frozen=True)
-class TaskResult:
-    """Record the best outcome and its execution ID when available.
-
-    :param task_instance_version: Source version of this outcome.
-    :param state: Selected result for dependency checks.
-    :param execution_id: Supporting execution ID, absent for an operator withdrawal.
-    """
-
-    state: TaskState
-    execution_id: int | None
-    task_instance_version: int = 0
-
-    def get_priority(self) -> int:
-        """Rank a completed result for the same logical task.
-
-        :returns: Three for success, two for a withdrawal, skip or cancellation,
-            one for a failed command and zero for an error or missed deadline.
-        """
-        return {
-            TaskState.SUCCESS: 3,
-            TaskState.CANCELLED: 2,
-            TaskState.SKIPPED: 2,
-            TaskState.ABOLISHED: 2,
-            TaskState.FAILURE: 1,
-        }.get(self.state, 0)
+    corrections: tuple[ResultCorrection, ...] = ()
+    deadline_override: datetime | None = None
+    share_deadline: bool = False
+    forced_rerun: bool = False
 
 
 @dataclass
 class TaskInstance:
-    """Keep the best completed result separate from the current scheduling phase.
+    """Track the latest attempt in one activated task definition.
 
     :param task_instance_version: Zero-based version of this definition.
     :param source: Request that introduced this version.
@@ -158,11 +158,10 @@ class TaskInstance:
     :param active_id: Only open execution, if any.
     :param result_id: Execution supporting the visible result, if any.
     :param attempts: Execution IDs in creation order.
-    :param abolished_through: Last attempt number covered by a withdrawal, initially zero.
-    :param phase: Scheduling phase of the most recent attempt or withdrawal.
+    :param manual_revision: Number of accepted operator decisions on this version.
+    :param correction_count: Number of corrections on the latest execution.
     :param historical: Whether a historical submission introduced this version.
     :param registered_priority: Original dispatch precedence before any manual revisions.
-    :param best_result: Highest-ranked valid result, even while hidden by a new attempt.
     """
 
     spec: TaskSpec
@@ -175,9 +174,8 @@ class TaskInstance:
     attempts: list[int] = field(default_factory=list[int])
     task_instance_version: int = 0
     source: SeedBatch | None = None
-    abolished_through: int = field(init=False, default=0)
-    phase: TaskState = field(init=False)
-    best_result: TaskResult | None = field(init=False, default=None)
+    manual_revision: int = 0
+    correction_count: int = 0
     registered_priority: int | None = None
     historical: bool = False
 
@@ -188,9 +186,15 @@ class TaskInstance:
         """
         if self.state == TaskState.INITIALIZED and not self.spec.skip_when:
             self.state = self.spec.initial_state
-        self.phase = self.state
-        if self.state in TERMINAL_STATES:
-            self.best_result = TaskResult(self.state, self.result_id, self.task_instance_version)
+
+    def get_phase(self) -> TaskState:
+        """Read the scheduler phase from the current attempt.
+
+        :returns: The same state visible to dependent tasks.
+        """
+        return self.state
+
+    phase = property(get_phase)
 
     def get_registered_spec(self) -> TaskSpec:
         """Recover the business definition independently of operator priority changes.
@@ -202,7 +206,7 @@ class TaskInstance:
         return replace(self.spec, priority=self.registered_priority)
 
     def update_phase(self, phase: TaskState, completed: TaskExecution | None = None) -> None:
-        """Prefer active work, then the best valid outcome, breaking ties by recency.
+        """Record the current execution, never inheriting a prior attempt or version.
 
         :param phase: Scheduling progress, including any delay before a retry.
         :param completed: Attempt closed by this event, if any.
@@ -212,31 +216,16 @@ class TaskInstance:
         if completed is not None and (
             completed.key != self.spec.key
             or completed.task_instance_version != self.task_instance_version
-            or completed.outcome not in TERMINAL_STATES
+            or (completed.outcome not in CLOSED_STATES and not completed.corrections)
         ):
             raise ValueError(
                 f"Cannot use execution {completed.execution_id} for {self.spec.key}. "
                 f"Expected a terminal result for this task, received {completed.outcome} "
                 f"for {completed.key} version {completed.task_instance_version}. Expected version {self.task_instance_version}."
             )
-        if phase == TaskState.ABOLISHED and completed is None:
-            self.abolished_through = len(self.attempts)
-            self.best_result = None
-        self.phase = phase
-        outcome = completed.outcome if completed else phase
-        if outcome in TERMINAL_STATES:
-            assert outcome is not None
-            candidate = TaskResult(
-                outcome, completed.execution_id if completed else None, self.task_instance_version
-            )
-            best = self.best_result
-            if best is None or candidate.get_priority() >= best.get_priority():
-                self.best_result = candidate
-        self.state, self.result_id = phase, None
-        if phase in TERMINAL_STATES:
-            assert self.best_result is not None
-            self.state = self.best_result.state
-            self.result_id = self.best_result.execution_id
+        self.state = phase
+        self.result_id = completed.execution_id if completed and phase in CLOSED_STATES else None
+        self.correction_count = len(completed.corrections) if completed else 0
 
 
 @dataclass(frozen=True)
@@ -248,6 +237,11 @@ class TaskControl:
     :param guarded_binding: Optional Worker binding for a targeted cancellation.
     :param priority: Optional override applied only when the effective value changes.
     :param action: Action to apply after worker reports.
+    :param expected_execution_id: Attempt observed before a correction or interruption.
+    :param expected_state: Effective state the operator inspected.
+    :param expected_correction: Number of corrections the operator saw.
+    :param reason: Explanation of any external reconciliation.
+    :param principal: Verified identity, or local for embedded execution.
     """
 
     key: InstanceKey
@@ -255,6 +249,11 @@ class TaskControl:
     expected_version: int | None = None
     priority: int | None = None
     guarded_binding: DispatchGuard | None = None
+    expected_execution_id: int | None = None
+    expected_state: TaskState | None = None
+    expected_correction: int | None = None
+    reason: str = ""
+    principal: str = "local"
 
     def __post_init__(self) -> None:
         """Validate the requested action before it can bypass normal scheduling.
@@ -289,6 +288,7 @@ type SchedulerEvent = (
     | TaskSpec
     | SeedBatch
     | HistoricalWindow
+    | CascadeBatch
     | WorkerSnapshot
     | ExecutionAccepted
     | ExecutionStarted

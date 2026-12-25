@@ -207,7 +207,7 @@ def test_preview_business_range(tmp_path, monkeypatch):
             engine.commit_inputs(
                 datetime.now(UTC), ExecutionStarted(rerun), ExecutionFinished(rerun, 2)
             )
-            assert engine.tasks[seeder].state == TaskState.CANCELLED
+            assert engine.tasks[seeder].state == TaskState.FAILURE
             failed = (await desk.get("grid", params=query)).json()
             assert failed["forecasts"][0]["blocked"] == "Failure"
             override = await preview_seed(

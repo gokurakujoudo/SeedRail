@@ -27,6 +27,8 @@ class TaskState(StrEnum):
     WAIT_DEPENDENCY = "WaitDependency"
     READY = "Ready"
     RUNNING = "Running"
+    INTERRUPTED = "Interrupted"
+    MANUALLY_SUCCEEDED = "ManuallySucceeded"
     SUCCESS = "Success"
     FAILURE = "Failure"
     ERROR = "Error"
@@ -36,17 +38,13 @@ class TaskState(StrEnum):
     ABOLISHED = "Abolished"
 
 
-TERMINAL_STATES = frozenset(
-    {
-        TaskState.SUCCESS,
-        TaskState.FAILURE,
-        TaskState.ERROR,
-        TaskState.OVERDUE,
-        TaskState.CANCELLED,
-        TaskState.SKIPPED,
-        TaskState.ABOLISHED,
-    }
+SUCCESS_GROUP = frozenset({TaskState.SUCCESS, TaskState.MANUALLY_SUCCEEDED})
+FAILURE_GROUP = frozenset(
+    {TaskState.FAILURE, TaskState.ERROR, TaskState.OVERDUE, TaskState.ABOLISHED}
 )
+TERMINAL_STATES = SUCCESS_GROUP | FAILURE_GROUP | {TaskState.CANCELLED, TaskState.SKIPPED}
+CLOSED_STATES = TERMINAL_STATES | {TaskState.INTERRUPTED}
+type DependencyRequirement = str | tuple[str, ...] | None
 
 
 @dataclass(frozen=True, order=True)
@@ -85,27 +83,75 @@ class DependencyRule(StrEnum):
     EXACTLY_N = "EXACTLY_N"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class TaskDependency:
-    """Require a particular upstream result or accept success and skips by default.
+    """Match one upstream result, preserving the declared rule in dispatch evidence.
 
-    :param target: Upstream logical key.
-    :param required: Exact terminal state or the default success rule.
+    :param target: Logical upstream task and business date.
+    :param required: A status group, exact terminal status, list of statuses or default.
     """
 
     target: InstanceKey
-    required: TaskState | None = None  # By default, a skipped task also satisfies the dependency.
+    required: DependencyRequirement = None
 
     def __post_init__(self) -> None:
-        """Check the terminal state requested for this upstream task.
+        """Reject unsettled states and freeze lists without rewriting their declared order.
 
         :returns: None.
-        :raises ValueError: The required state can still change during execution.
+        :raises ValueError: An empty list or a nonterminal condition cannot release a task.
         """
-        if self.required is not None and self.required not in TERMINAL_STATES:
+        value = self.required
+        if value is None or value in ("SuccessGroup", "FailureGroup"):
+            return
+        names = (
+            (value,)
+            if isinstance(value, str)
+            else tuple(value)
+            if type(value) in (tuple, list)
+            else ()
+        )
+        if not names or any(
+            type(name) not in (str, TaskState) or name not in TERMINAL_STATES for name in names
+        ):
             raise ValueError(
-                f"Choose a terminal state for {self.target}. The requested state is {self.required!r}."
+                f"Choose a terminal state, nonempty list of terminal states, SuccessGroup or "
+                f"FailureGroup for {self.target}. Received required={value!r}."
             )
+        if not isinstance(value, str):
+            object.__setattr__(self, "required", names)
+
+    def get_outcomes(self) -> frozenset[str]:
+        """Resolve one leaf to the set of effective results it accepts.
+
+        :returns: Accepted states. Only the default also accepts skipped work implicitly.
+        """
+        value = self.required
+        if value is None:
+            return SUCCESS_GROUP | {TaskState.SKIPPED}
+        if value == "SuccessGroup":
+            return SUCCESS_GROUP
+        if value == "FailureGroup":
+            return FAILURE_GROUP
+        return frozenset((value,) if isinstance(value, str) else value)
+
+    def __eq__(self, other: object) -> bool:
+        """Avoid replacing a registered task when only the spelling of a rule changes.
+
+        :param other: Candidate dependency.
+        :returns: True for the same logical target and accepted states.
+        """
+        return (
+            isinstance(other, TaskDependency)
+            and self.target == other.target
+            and self.get_outcomes() == other.get_outcomes()
+        )
+
+    def __hash__(self) -> int:
+        """Keep set membership consistent with semantic equality.
+
+        :returns: Hash of the logical key and the accepted result set.
+        """
+        return hash((self.target, self.get_outcomes()))
 
 
 @dataclass(frozen=True)

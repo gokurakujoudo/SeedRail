@@ -22,6 +22,11 @@ type ProposedTask = {
   execution: number | null
   worker: string | null
   same: boolean
+  decision: 'choose' | 'replace' | 'keep' | 'add'
+  reason: string
+  execution_number?: number
+  outcome?: string
+  latest_execution_id?: number
   invalid_window?: boolean
   before: Definition | null
   after: Definition
@@ -43,8 +48,18 @@ export function HistoryComparison({
   const [selected, choose] = useState<string[]>([])
   const [focus, show] = useState<ProposedTask>()
   const [confirming, confirm] = useState(false)
-  const overlaps = plan.items.filter((r) => r.version !== null)
-  const targets = plan.items.filter((r) => r.version === null || selected.includes(r.key))
+  const [sent, setSent] = useState(false)
+  const [decided, mark] = useState(new Set<string>())
+  const overlaps = plan.items.filter((r) => r.decision === 'choose')
+  const keys = overlaps.map((r) => r.key)
+  const pending = keys.length - decided.size
+  const auto = plan.items.filter((r) => r.decision === 'replace').length
+  const added = plan.items.filter((r) => r.decision === 'add').length
+  function chooseAll(selection: string[]) {
+    choose(selection)
+    mark(new Set(keys))
+  }
+  const targets = plan.items.filter((r) => ['add', 'replace'].includes(r.decision) || selected.includes(r.key))
   const conflicts = targets.filter((r) => r.invalid_window)
   const stopping = targets.filter((r) => r.execution !== null)
   const overdue = targets.filter(
@@ -65,13 +80,15 @@ export function HistoryComparison({
   const disabled = busy || confirming
   const summary =
     '新增 ' +
-    (plan.items.length - overlaps.length) +
-    ' · 换版 ' +
+    added +
+    ' · 自动换版 ' +
+    auto +
+    ' · 手选换版 ' +
     selected.length +
-    ' · 不变 ' +
-    (overlaps.length - selected.length) +
-    ' · 关闭旧执行 ' +
-    stopping.length
+    ' · 保留 ' +
+    (plan.items.length - targets.length - pending) +
+    ' · 待决定 ' +
+    pending
   return (
     <section className="historyCheck">
       <header className="line">
@@ -84,17 +101,20 @@ export function HistoryComparison({
         <b>{summary}</b>
       </header>
       <div className="line">
-        <b>重叠 {overlaps.length} 项</b>
-        <button disabled={disabled || !overlaps.length} onClick={() => choose(overlaps.map((r) => r.key))}>
+        <b>须确认 {overlaps.length} 项</b>
+        <button disabled={disabled || !overlaps.length} onClick={() => chooseAll([])}>
+          全部保留
+        </button>
+        <button disabled={disabled || !overlaps.length} onClick={() => chooseAll(keys)}>
           全选
         </button>
         <button
           disabled={disabled || !overlaps.length}
-          onClick={() => choose(overlaps.filter((r) => !selected.includes(r.key)).map((r) => r.key))}
+          onClick={() => chooseAll(overlaps.filter((r) => !selected.includes(r.key)).map((r) => r.key))}
         >
           反选
         </button>
-        <small>未勾选的原实例保持原状。勾选将新建版本，按正常 Seed 规则调度。</small>
+        <small>勾选换版会终止旧执行。单独废弃成功结果请前往任务详情。</small>
       </div>
       <div className="historyTable">
         <table>
@@ -103,7 +123,9 @@ export function HistoryComparison({
               <th>本次处理</th>
               <th>业务日</th>
               <th>任务实例</th>
+              <th>处理原因</th>
               <th>当前状态</th>
+              <th>最新执行 · 原始结果</th>
               <th>版本</th>
               <th>状态更新时间</th>
               <th>最晚启动</th>
@@ -114,42 +136,59 @@ export function HistoryComparison({
             {plan.items.map((row) => (
               <tr key={row.key} aria-selected={focus === row}>
                 <td>
-                  {row.version === null ? (
-                    <b>新增</b>
+                  {row.decision !== 'choose' ? (
+                    <b>{{ add: '新增', replace: '自动换版', keep: '保留' }[row.decision]}</b>
                   ) : (
-                    <label>
-                      <input
-                        type="checkbox"
-                        aria-label={'换版 ' + row.day + ' ' + row.task}
-                        checked={selected.includes(row.key)}
-                        disabled={disabled}
-                        onChange={(e) =>
-                          choose(e.target.checked ? [...selected, row.key] : selected.filter((k) => k !== row.key))
-                        }
-                      />
-                      {selected.includes(row.key) ? '换版重跑' : '跳过'}
-                    </label>
+                    <div className="line">
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={'换版 ' + row.day + ' ' + row.task}
+                          checked={selected.includes(row.key)}
+                          disabled={disabled}
+                          onChange={(e) => {
+                            mark(new Set([...decided, row.key]))
+                            choose(e.target.checked ? [...selected, row.key] : selected.filter((k) => k !== row.key))
+                          }}
+                        />
+                        {selected.includes(row.key) ? '换版重跑' : decided.has(row.key) ? '保留' : '待决定'}
+                      </label>
+                      {!decided.has(row.key) && (
+                        <button disabled={disabled} onClick={() => mark(new Set([...decided, row.key]))}>
+                          保留
+                        </button>
+                      )}
+                    </div>
                   )}
                 </td>
                 <td>{row.day}</td>
                 <td>{row.task}</td>
+                <td>{row.reason}</td>
                 <td>{row.state ? <StatusBadge state={row.state} /> : '未登记'}</td>
+                <td title={'执行 ID ' + row.latest_execution_id}>
+                  {row.execution_number ? '#' + row.execution_number : '—'} · {row.outcome || '—'}
+                </td>
                 <td>{row.version === null ? '—' : 'v' + row.version}</td>
                 <td>{showTime(row.updated)}</td>
                 <td>
-                  {showTime(row.after.deadline ?? '')}
+                  {showTime(row.after?.deadline ?? '')}
                   {row.invalid_window && (
                     <small className="invalidWindow">截止早于最早启动 {showTime(row.after.not_before!)}</small>
                   )}
                 </td>
                 <td>
-                  {row.before ? (
+                  {row.before && row.after ? (
                     <button className="textButton" onClick={() => show(focus === row ? undefined : row)}>
                       <GitCompareArrows size={14} />
                       {row.same ? '相同' : '比较版本'}
                     </button>
-                  ) : (
+                  ) : row.after ? (
                     'v0'
+                  ) : (
+                    <>
+                      <span>旧键保留</span>
+                      {row.downstream.length > 0 && <small>仍被引用 · {row.downstream.join('、')}</small>}
+                    </>
                   )}
                 </td>
               </tr>
@@ -194,10 +233,17 @@ export function HistoryComparison({
           {!!affected.size && <p>涉及下游　{Array.from(affected).join('、')}</p>}
           <p>新实例可能立即运行并写入外部系统。不会替你重新执行已经派发的下游。</p>
           <div className="line">
-            <button disabled={busy} onClick={() => confirm(false)}>
+            <button disabled={busy || sent} onClick={() => confirm(false)}>
               返回选择
             </button>
-            <button disabled={busy} className="primary" onClick={() => submit(selected)}>
+            <button
+              disabled={busy || sent}
+              className="primary"
+              onClick={() => {
+                setSent(true)
+                submit(selected)
+              }}
+            >
               确认整批登记
             </button>
           </div>
@@ -206,7 +252,7 @@ export function HistoryComparison({
         <footer className="line">
           <button
             className="primary"
-            disabled={busy || !targets.length || !!conflicts.length}
+            disabled={busy || !!pending || !!conflicts.length}
             onClick={() => {
               show(undefined)
               confirm(true)

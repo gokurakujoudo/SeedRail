@@ -120,5 +120,26 @@ def test_reopen_each_market_frame(tmp_path):
     compare_frame(4, ExecutionStarted(rerun.execution_id))
     assert compare_frame(9).completed[0].outcome == TaskState.ERROR
     assert memory.executions[release.execution_id].inputs[0].execution_id == retry.execution_id
-    assert memory.tasks[EXCHANGE].state == TaskState.ABOLISHED
+    assert memory.tasks[EXCHANGE].state == TaskState.ERROR
     assert memory.tasks[EXCHANGE].active_id is None and memory.tasks[EXCHANGE].retry_at is None
+    note = "Approved vendor file imported directly into the pricing store."
+    confirm = TaskControl(
+        EXCHANGE,
+        ControlAction.MARK_AS_SUCCESS,
+        1,
+        expected_execution_id=rerun.execution_id,
+        expected_state=TaskState.ERROR,
+        expected_correction=0,
+        reason=note,
+        principal="market.supervisor",
+    )
+    compare_frame(10, confirm)
+    compare_frame(11, ExecutionFinished(rerun.execution_id, 0))
+    with SQLiteScheduler(path) as restored:
+        record = restored.executions[rerun.execution_id]
+        assert record.state == TaskState.MANUALLY_SUCCEEDED
+        assert record.outcome == TaskState.ERROR and record.exit_code is None
+        (decision,) = record.corrections
+        assert decision.reason == note and decision.principal == "market.supervisor"
+        assert restored.tasks[EXCHANGE].result_id == record.execution_id
+        assert restored.executions[release.execution_id].inputs == release.inputs

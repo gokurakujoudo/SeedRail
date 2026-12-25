@@ -13,6 +13,7 @@ from seedrail_scheduler.domain.execution_records import TaskControl
 
 from .history_registration import register_window
 from .instance_tree import group_instances
+from .recovery_routes import RecoveryRoutes
 from .runtime_access import RuntimeAccess
 from .seed_routes import SeedRoutes
 from .worker_activity import read_activity
@@ -32,6 +33,9 @@ class ManagementRoutes(SeedRoutes):
         super().__init__(driver, sorted(settings.workers))
         self.token = settings.management_token
         self.router = APIRouter(prefix="/v1/management", dependencies=[Depends(self.check_peer)])
+        recovery = RecoveryRoutes(driver.engine)
+        self.router.get("/cascades", response_model=None)(recovery.list_cascades)
+        self.router.post("/cascades", response_model=None)(recovery.submit_cascade)
         self.router.post("/history", response_model=None)(self.process_history)
         self.router.post("/forecast", response_model=None)(self.forecast_seed)
         self.router.get("/grid", response_model=None)(self.read_grid)
@@ -154,7 +158,7 @@ class ManagementRoutes(SeedRoutes):
     async def get_instance(
         self, task_instance_id: str, as_of_date: date, access: str
     ) -> dict[str, object]:
-        """Fetch the current definition and best result for one date.
+        """Fetch the active definition and latest execution status for one date.
 
         :param access: Verified Management access.
         :param task_instance_id: Rendered identity.
@@ -253,6 +257,11 @@ class ManagementRoutes(SeedRoutes):
                 command.control.expected_version,
                 priority=command.control.priority,
                 guarded_binding=command.control.guarded_binding,
+                reason=command.control.reason,
+                principal=command.principal,
+                expected_execution_id=command.control.expected_execution_id,
+                expected_state=command.control.expected_state,
+                expected_correction=command.control.expected_correction,
             )
         else:
             assert command.temporary

@@ -75,6 +75,7 @@ def append_dates(
                         group=plan["group"],
                         seeder=parent,
                         official=plan.get("official"),
+                        **batch.get("timing", {}).get(name, {}),
                         parents=batch.get("parents", {}).get(name, []),
                         expected_at=expected,
                         projected=index > 0,

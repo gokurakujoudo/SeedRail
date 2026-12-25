@@ -55,7 +55,7 @@ CREATE TABLE operator_receipts (
 CREATE TABLE temporary_owners (
     task TEXT, day TEXT, principal TEXT NOT NULL, PRIMARY KEY(task,day));
 PRAGMA application_id=1397902412;
-PRAGMA user_version=4;
+PRAGMA user_version=5;
 COMMIT;
 """
 
@@ -72,7 +72,7 @@ def open_database(path: Path) -> sqlite3.Connection:
     try:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         identity = db.execute("PRAGMA application_id").fetchone()[0]
-        if (identity, version) != (1397902412, 4) and (
+        if (identity, version) != (1397902412, 5) and (
             identity or version or db.execute("SELECT 1 FROM sqlite_master").fetchone()
         ):
             raise ValueError(

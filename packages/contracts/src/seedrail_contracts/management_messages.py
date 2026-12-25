@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from .control_actions import ControlAction, validate_priority
 from .rpc_messages import WireRecord
-from .task_definitions import InstanceKey, TaskSpec
+from .task_definitions import InstanceKey, TaskSpec, TaskState
 from .template_fields import CommandFields
 from .worker_dispatch import DispatchRequest
 
@@ -73,13 +73,19 @@ class DeskControl(WireRecord):
     :param expected_version: Definition observed before acting.
     :param guarded_binding: Exact Worker assignment to stop, if specified.
     :param priority: Optional precedence for this logical instance.
-    :param reason: Optional explanation retained in the restricted request.
+    :param reason: External processing details, mandatory when confirming success.
+    :param expected_execution_id: Execution previously observed in the operator view.
+    :param expected_state: Effective state previously observed for this execution.
+    :param expected_correction: Number of corrections observed for this execution.
     """
 
     key: InstanceKey
     action: ControlAction
     expected_version: int = Field(ge=0, strict=True)
     reason: str = Field(default="", max_length=500)
+    expected_execution_id: int | None = Field(default=None, gt=0, strict=True)
+    expected_state: TaskState | None = None
+    expected_correction: int | None = Field(default=None, ge=0, strict=True)
     guarded_binding: DispatchGuard | None = None
     priority: int | None = Field(default=None, strict=True, ge=0, le=9999)
 
@@ -92,6 +98,13 @@ class DeskControl(WireRecord):
         """
         if self.guarded_binding and self.action != ControlAction.CANCEL:
             raise ValueError(f"Use cancel to stop a Worker dispatch. Received {self.action}.")
+        if self.action in (ControlAction.ABOLISH, ControlAction.MARK_AS_SUCCESS):
+            if None in (self.expected_execution_id, self.expected_state, self.expected_correction):
+                raise ValueError(f"Refresh {self.key} before correcting the current execution.")
+            if self.action == ControlAction.MARK_AS_SUCCESS and not self.reason.strip():
+                raise ValueError(f"Describe how you reconciled {self.key} outside SeedRail.")
+        if self.action == ControlAction.INTERRUPT and self.expected_execution_id is None:
+            raise ValueError(f"Select the running execution to interrupt for {self.key}.")
         validate_priority(self.action, self.priority)
         return self
 

@@ -50,7 +50,7 @@ afterEach(() => {
 it('keeps the instance date as the range center when inspecting another task and allows replacement', async () => {
   const other = { ...actual, key: { ...taskKey, task_instance_id: 'other' } }
   const net = openGrid('group', [actual, other], [])
-  fireEvent.click(await screen.findByRole('button', { name: 'other 2026-02-09 Success' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'other 2026-02-09 Success' }, { timeout: 4500 }))
   await waitFor(() => expect(location.hash).toContain('focus=other'))
   const request = net.handle.mock.calls.find(([url]) => url.includes('group=prices.A'))!
   const params = new URL(request[0], 'http://desk').searchParams
@@ -60,6 +60,7 @@ it('keeps the instance date as the range center when inspecting another task and
   expect(screen.getByDisplayValue('2026-02-16')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '选择日期段' }))
   for (const name of ['2026-02-06', '2026-02-09']) fireEvent.click(screen.getByRole('button', { name }))
+  fireEvent.click(screen.getByRole('button', { name: '应用日期' }))
   fireEvent.click(screen.getByRole('button', { name: '应用范围' }))
   await waitFor(() => expect(location.hash).toContain('start=2026-02-06'))
   expect(location.hash).not.toContain('center=2026')

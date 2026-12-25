@@ -62,7 +62,21 @@ def test_reserve_queued_continuation(tmp_path):
             assert await request_prices("exchange", False) == "registered"
             day = date(2026, 2, 6)
             eid = engine.tasks[InstanceKey("pricing.UK.prices", day)].active_id
-            assert await request_prices("vendor", False) == "waiting"
+            assert await request_prices("vendor", False) == "registered"
+            assert engine.tasks[InstanceKey("pricing.UK.prices", day)].active_id == eid
+            body = make_change(
+                version=main["version"],
+                parameters=dict(portfolio="UK", source="vendor"),
+                day="2026-02-06",
+                include=False,
+            )
+            plan = await send_action(desk, "seeders/history", body, desk.admin)
+            assert plan["items"][0]["decision"] == "choose"
+            confirmed = dict(
+                body, confirmation=plan["confirmation"], selected=[plan["items"][0]["key"]]
+            )
+            receipt = await send_action(desk, "seeders/history", confirmed, desk.admin)
+            assert receipt["status"] == "waiting"
             assert await request_prices("vendor", True) == "waiting"
             runtime = await desk.service.seed_service.delivery.read_runtime()
             assert runtime["reserved"] == [["seeder.pricing.UK", "2026-02-06"]]

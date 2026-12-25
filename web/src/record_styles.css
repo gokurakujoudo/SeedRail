@@ -19,7 +19,7 @@
   background: currentColor;
   border-radius: 50%;
 }
-.badge:is([data-state='Success'], [data-state='accepted'], [data-state='available']) {
+.badge:is([data-state='Success'], [data-state='ManuallySucceeded'], [data-state='accepted'], [data-state='available']) {
   background: #e3f4e6;
   color: #19703d;
 }
@@ -28,7 +28,8 @@
   [data-state='WaitDependency'],
   [data-state='Paused'],
   [data-state='full'],
-  [data-state='confirmation_required']
+  [data-state='confirmation_required'],
+  [data-state='Interrupted']
 ) {
   background: #fff3db;
   color: #915410;

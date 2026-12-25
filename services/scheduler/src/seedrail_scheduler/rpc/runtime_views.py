@@ -5,7 +5,7 @@ from typing import cast
 
 from seedrail_contracts.control_actions import ControlAction
 from seedrail_contracts.rpc_transport import ProtocolError
-from seedrail_contracts.task_definitions import TaskState
+from seedrail_contracts.task_definitions import SUCCESS_GROUP, TaskState
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
 from .worker_sessions import WorkerSessions
@@ -22,10 +22,13 @@ def list_actions(task: TaskInstance, dispatched: bool, switching: bool) -> list[
     if switching:
         return []
     if task.active_id is None:
-        return [ControlAction.FORCE_RERUN] + (
-            [ControlAction.ABOLISH] if task.state == TaskState.SUCCESS else []
-        )
+        return [
+            ControlAction.FORCE_RERUN,
+            ControlAction.ABOLISH if task.state in SUCCESS_GROUP else ControlAction.MARK_AS_SUCCESS,
+        ]
     choices = [ControlAction.CANCEL]
+    if task.state == TaskState.RUNNING:
+        choices.append(ControlAction.INTERRUPT)
     if not dispatched:
         choices.append(ControlAction.SKIP)
     if task.state in (TaskState.INITIALIZED, TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY):
@@ -111,6 +114,7 @@ class RuntimeViews:
             key=fact.key,
             state=fact.state,
             required=fact.required,
+            correction_count=fact.correction_count,
             task_instance_version=fact.task_instance_version,
             execution_id=fact.execution_id,
             execution_number=self.engine.executions[fact.execution_id].attempt
@@ -139,6 +143,8 @@ class RuntimeViews:
             execution_id=eid,
             key=item.key,
             state=item.state,
+            outcome=item.outcome,
+            corrections=item.corrections,
             instance_state=self.engine.tasks[item.key].state,
             version=item.task_instance_version,
             attempt=item.attempt,
@@ -166,6 +172,7 @@ class RuntimeViews:
         :returns: Public state and candidate actions.
         """
         spec = task.spec
+        latest = self.engine.executions[task.attempts[-1]]
         active = self.engine.executions.get(task.active_id or 0)
         assigned = bool(active and active.worker)
         switching = spec.key in self.engine.switching
@@ -186,26 +193,35 @@ class RuntimeViews:
             reason = "retry_at" if task.retry_at else "not_before"
         elif task.state == TaskState.WAIT_DEPENDENCY and task.decision:
             reason = task.decision.reason
+        actions = list_actions(task, bool(active and active.dispatch_seq), switching)
+        if not switching and active and not assigned:
+            actions.append(ControlAction.MARK_AS_SUCCESS)
+        if active and active.stop_reason:
+            actions.clear()
         return dict(
             key=spec.key,
             group=task.source.task_group_id if task.source else None,
             owner=self.engine.operations.find_owner(spec.key),
             version=task.task_instance_version,
             state=task.state,
+            state_changed_at=self.engine.state_changed_at.get(
+                (spec.key, task.task_instance_version)
+            ),
             active_id=task.active_id,
             latest_id=task.attempts[-1],
-            best_result=task.best_result,
+            correction_count=task.correction_count,
+            outcome=latest.outcome,
             dependencies=spec.depends,
             decision=task.decision,
-            inputs=self.engine.executions[task.attempts[-1]].inputs,
+            inputs=latest.inputs,
             reason="switching" if switching else reason,
             workers=workers,
             not_before=spec.not_before,
             retry_at=task.retry_at,
-            deadline=spec.deadline,
+            deadline=latest.deadline_override or spec.deadline,
             tags=sorted(spec.tags),
             priority=spec.priority,
             timeout=spec.timeout,
             expected_exit_codes=spec.expected_exit_codes,
-            actions=list_actions(task, bool(active and active.dispatch_seq), switching),
+            actions=actions,
         )
