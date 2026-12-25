@@ -11,11 +11,11 @@ from seedrail_scheduler.domain.execution_records import DependencyEvidence, Task
 from .worker_sessions import WorkerSessions
 
 
-def list_actions(task: TaskInstance, assigned: bool, switching: bool) -> list[ControlAction]:
+def list_actions(task: TaskInstance, dispatched: bool, switching: bool) -> list[ControlAction]:
     """Describe legal transitions before the caller's permissions are applied.
 
     :param task: Current definition.
-    :param assigned: Whether the active execution has a Worker reservation.
+    :param dispatched: Whether this attempt has ever been dispatched, including a withdrawn booking.
     :param switching: Whether a replacement is pending.
     :returns: Candidate actions. The engine validates every actual request again.
     """
@@ -26,7 +26,7 @@ def list_actions(task: TaskInstance, assigned: bool, switching: bool) -> list[Co
             [ControlAction.ABOLISH] if task.state == TaskState.SUCCESS else []
         )
     choices = [ControlAction.CANCEL]
-    if not assigned:
+    if not dispatched:
         choices.append(ControlAction.SKIP)
     if task.state in (TaskState.INITIALIZED, TaskState.WAIT_TIME, TaskState.WAIT_DEPENDENCY):
         choices.append(ControlAction.PAUSE)
@@ -207,5 +207,5 @@ class RuntimeViews:
             priority=spec.priority,
             timeout=spec.timeout,
             expected_exit_codes=spec.expected_exit_codes,
-            actions=list_actions(task, assigned, switching),
+            actions=list_actions(task, bool(active and active.dispatch_seq), switching),
         )

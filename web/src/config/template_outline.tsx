@@ -3,28 +3,29 @@ import { ChevronDown, ChevronRight, ListTree } from 'lucide-react'
 import type { SourceToken } from './lcl_scanner'
 import './outline_styles.css'
 
-const groups = ['组定义', '参数', '中间变量', 'Seeder', '任务']
+const groups = ['组定义', '参数', '中间变量', 'Seeder']
 const metadata = new Set(['__LCL_VERSION__', 'task_group_template_id', 'task_group_id_template', 'enabled'])
 
 function indexKeys(keys: SourceToken[]) {
-  const sections = groups.map(() => new Map<string, SourceToken>())
+  const sections = new Map<string, SourceToken>()
+  const tasks = new Map<string, SourceToken>()
   const entries = keys.map((key) => {
     const [root, name] = key.text.split('.')
-    const index = metadata.has(key.text)
-      ? 0
-      : root === 'parameters'
-        ? 1
-        : root === 'seeder'
-          ? 3
-          : root === 'tasks'
-            ? 4
-            : 2
-    const label = ((index === 1 || index >= 3) && name) || key.text
-    const items = sections[index]
+    const task = root === 'tasks'
+    const items = task ? tasks : sections
+    const label = task
+      ? name || key.text
+      : metadata.has(key.text)
+        ? '组定义'
+        : root === 'parameters'
+          ? '参数'
+          : root === 'seeder'
+            ? 'Seeder'
+            : '中间变量'
     if (!items.has(label)) items.set(label, key)
     return { key, target: items.get(label)! }
   })
-  return { sections, entries }
+  return { sections, tasks, entries }
 }
 
 export function TemplateOutline({
@@ -37,9 +38,9 @@ export function TemplateOutline({
   jump: (key: SourceToken) => void
 }) {
   const [collapsed, setCollapsed] = useState(false)
-  const [folded, setFolded] = useState<number[]>([])
+  const [folded, setFolded] = useState(false)
   const active = useRef<HTMLButtonElement>(null)
-  const { sections, entries } = useMemo(() => indexKeys(keys), [keys])
+  const { sections, tasks, entries } = useMemo(() => indexKeys(keys), [keys])
   let current = entries[0]?.target
   for (const { key, target } of entries) {
     if (key.line > line) break
@@ -55,6 +56,22 @@ export function TemplateOutline({
     else if (position.bottom > panel.bottom) box.scrollTop += position.bottom - panel.bottom
   }, [current, collapsed, folded])
 
+  function jumpButton(label: string, key: SourceToken, className: string) {
+    return (
+      <button
+        key={label}
+        ref={key === current ? active : null}
+        className={className}
+        aria-current={key === current ? 'location' : undefined}
+        title={key.text + ' · 第 ' + key.line + ' 行'}
+        onClick={() => jump(key)}
+      >
+        <span>{label}</span>
+        <small>{key.line}</small>
+      </button>
+    )
+  }
+
   return (
     <aside aria-label="文档大纲" className={'templateOutline' + (collapsed ? ' narrow' : '')}>
       <button
@@ -69,37 +86,20 @@ export function TemplateOutline({
       </button>
       {!collapsed && (
         <div className="outlineBody">
-          {sections.map((items, index) => {
-            if (!items.size) return null
-            const closed = folded.includes(index)
-            return (
-              <section key={index}>
-                <button
-                  className="outlineSection"
-                  aria-expanded={!closed}
-                  onClick={() => setFolded(closed ? folded.filter((i) => i !== index) : [...folded, index])}
-                >
-                  {closed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                  {groups[index]}
-                  <small>{items.size}</small>
-                </button>
-                {!closed &&
-                  Array.from(items, ([label, key]) => (
-                    <button
-                      key={label}
-                      ref={key === current ? active : null}
-                      className="outlineItem"
-                      aria-current={key === current ? 'location' : undefined}
-                      title={key.text + ' · 第 ' + key.line + ' 行'}
-                      onClick={() => jump(key)}
-                    >
-                      <span>{label}</span>
-                      <small>{key.line}</small>
-                    </button>
-                  ))}
-              </section>
-            )
+          {groups.map((label) => {
+            const key = sections.get(label)
+            return key && jumpButton(label, key, 'outlineSection')
           })}
+          {tasks.size > 0 && (
+            <section>
+              <button className="outlineSection" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+                {folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                任务
+                <small>{tasks.size}</small>
+              </button>
+              {!folded && Array.from(tasks, ([label, key]) => jumpButton(label, key, 'outlineItem'))}
+            </section>
+          )}
         </div>
       )}
     </aside>

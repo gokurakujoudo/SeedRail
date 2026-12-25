@@ -48,7 +48,7 @@ def record_feedback(
             return
         outcome = (
             TaskState.ERROR
-            if execution.state == TaskState.PAUSED or execution.dispatched_at is not None
+            if execution.state == TaskState.PAUSED or execution.dispatch_seq
             else TaskState.ABOLISHED
         )
         runtime.finish_execution(

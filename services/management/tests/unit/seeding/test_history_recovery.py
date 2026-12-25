@@ -48,6 +48,18 @@ def test_reconcile_historical_receipts(tmp_path):
             with patch(prefix + "run_preview", return_value=report):
                 wire.drop.add(endpoint)
                 assert (await desk.post(path, json=payload)).status_code == 503
+                preview = await send_action(desk, path, payload, desk.admin)
+                for active_flag, sequence in [(False, 1), (True, 2)]:
+                    update = dict(
+                        publish,
+                        active=active_flag,
+                        sequence=sequence,
+                        request_id=f"publish-{sequence}",
+                    )
+                    await send_action(desk, "config/publish", update, desk.admin)
+                old = dict(payload, confirmation=preview["confirmation"])
+                response = await desk.post(path, json=old, headers=desk.admin)
+                assert response.status_code == 409 and not engine.tasks
                 view = await send_action(desk, path, payload, desk.admin)
                 confirmed = dict(payload, confirmation=view["confirmation"])
                 wire.after = lambda: setattr(wire, "after", lambda: wire.drop.add(endpoint))

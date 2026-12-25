@@ -72,6 +72,17 @@ class ServiceRuntime(SQLiteScheduler):
             (name, pulse.store_id, pulse.boot, pulse.health.generation),
         )
 
+    def advance_before(self, at: datetime) -> None:
+        """Commit earlier timers before validating an operation for this frame.
+
+        :param at: Server receipt time. Equal-time events stay in the input frame.
+        :returns: None.
+        :raises sqlite3.Error: A timer frame could not be saved.
+        :raises RuntimeError: Another writer advanced the journal.
+        """
+        while (due := self.get_next_time()) is not None and due < at:
+            self.step_frame()
+
     def commit_inputs(
         self, at: datetime, *events: SchedulerEvent, operation: OperatorCommand | None = None
     ) -> None:
@@ -85,8 +96,7 @@ class ServiceRuntime(SQLiteScheduler):
         :raises sqlite3.Error: The entire transaction rolled back.
         :raises RuntimeError: Another writer advanced the journal.
         """
-        while (due := self.get_next_time()) is not None and due < at:
-            self.step_frame()
+        self.advance_before(at)
         payload = encode_inputs(events)
         with self._write_revision() as rev:
             for item in (
@@ -120,11 +130,14 @@ class ServiceRuntime(SQLiteScheduler):
                 )
             self._revision += 1
 
-    def submit_batch(self, submission: str, batch: SeedBatch) -> list[object]:
+    def submit_batch(
+        self, submission: str, batch: SeedBatch, at: datetime | None = None
+    ) -> list[object]:
         """Compare a retry against the original request, not its trace label.
 
         :param submission: Unique business submission identifier.
         :param batch: Resolved immutable definitions.
+        :param at: Time already used to validate live registration guards.
         :returns: Most recent per-task receipts.
         :raises ProtocolError: The identifier was reused for another payload.
         :raises ValueError: A command is not valid for a Worker.
@@ -152,7 +165,7 @@ class ServiceRuntime(SQLiteScheduler):
                     env=task.env,
                     cwd=task.cwd,
                 )
-            self.commit_inputs(datetime.now(UTC), item)
+            self.commit_inputs(at or datetime.now(UTC), item)
         return self.read_receipts(submission)
 
     def read_receipts(self, submission: str) -> list[object]:

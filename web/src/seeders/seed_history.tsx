@@ -22,17 +22,24 @@ function identifyDay(run: SeedRun) {
   return (run.batch || run.created) + '/' + run.day
 }
 
-type HistoryProps = { group: SeedSeries; source: string; canRead: boolean; initialBatch: string }
+type HistoryProps = { group: SeedSeries; groups: SeedSeries[]; source: string; canRead: boolean; initialBatch: string }
 
-export function SeedHistory({ group, source, canRead, initialBatch }: HistoryProps) {
+export function SeedHistory({ group, groups, source, canRead, initialBatch }: HistoryProps) {
   const [id, setId] = useState('')
   const [batch, selectBatch] = useState(initialBatch)
   const batches = [...new Set(group.history.flatMap((run) => (run.batch ? [run.batch] : [])))]
-  const records = batch ? group.history.filter((h) => h.batch === batch) : group.history
+  // LCL may bind a different parameter series on each day of one authorized batch.
+  const records = batch
+    ? groups
+        .filter((g) => g.template === group.template)
+        .flatMap((g) => g.history.filter((h) => h.batch === batch))
+        .sort((a, b) => b.day.localeCompare(a.day))
+    : group.history
   const preferred = batch ? records.find((r) => r.status !== 'unchanged') : group.link
   const run = records.find((h) => identifyDay(h) === id) ?? preferred ?? records[0]
   const canView = canAccess(useContext(SessionContext), 'view')
   if (!run) return <p>正在核对批次 {batch} 的回执…</p>
+  const owner = batch && groups.find((g) => g.history.includes(run))
   return (
     <>
       {!!batches.length && (
@@ -55,6 +62,12 @@ export function SeedHistory({ group, source, canRead, initialBatch }: HistoryPro
           </select>
           <small>登记结果与业务命令的执行结果分别记录。</small>
         </label>
+      )}
+      {owner && owner !== group && (
+        <>
+          <h3>{run.day} · 当日运行参数与所选编排不同</h3>
+          <ValueGrid values={owner.parameters} />
+        </>
       )}
       <header className="line">
         <h3>

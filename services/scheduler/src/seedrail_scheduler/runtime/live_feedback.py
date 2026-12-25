@@ -3,7 +3,11 @@
 from dataclasses import replace
 
 from seedrail_contracts.task_definitions import TaskState
-from seedrail_scheduler.domain.execution_records import ExecutionStarted, WorkerUpdate
+from seedrail_scheduler.domain.execution_records import (
+    ExecutionStarted,
+    ExecutionSuperseded,
+    WorkerUpdate,
+)
 
 from .execution_lifecycle import ExecutionLifecycle
 from .worker_feedback import record_feedback
@@ -30,7 +34,7 @@ def apply_update(runtime: ExecutionLifecycle, event: WorkerUpdate) -> None:
         if old.accepted_at:
             runtime.current_frame.rejected.append(f"Execution {eid} already has a Worker receipt.")
         elif old.key in runtime.switching:
-            runtime.finish_execution(task, TaskState.ERROR, superseded=True)
+            record_feedback(runtime, ExecutionSuperseded(eid))
         elif old.stop_reason:
             runtime.finish_execution(task, TaskState.CANCELLED)
         else:

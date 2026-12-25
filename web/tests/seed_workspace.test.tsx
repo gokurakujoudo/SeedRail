@@ -232,7 +232,7 @@ it('blocks an impossible deadline for additions and replacements, never for reta
   expect(next().disabled).toBe(true)
 })
 
-it('tracks the submitted batch across equal timestamps and a later active continuation', async () => {
+it('tracks a batch across different daily inputs, equal timestamps and a later active continuation', async () => {
   const net = openDesk()
   const row = { day:'2026-02-02', task:'prices', key:'mon', version:1, after:{}, execution:84, downstream:[] }
   net.data['seeders/history'] = { confirmation:'observed', items:[row] }
@@ -248,7 +248,8 @@ it('tracks the submitted batch across equal timestamps and a later active contin
       {task:'fx-uk',choice:'added',version:null,target:0}] }
   const kept = { ...run, day:'2026-02-03',status:'unchanged', actions:[{task:'nav',choice:'kept',version:1,target:1}] }
   const failed = { ...run, day:'2026-01-30', batch:'rejected-uk', status:'rejected', rejection:'history_changed' }
-  Object.assign(net.data.seeders as object, {groups:[{...market,history:[friday,kept,run,failed]}]})
+  const backup = {...market, series:'alternate', parameters:{portfolio:'UK',source:'secondary-close'}, history:[kept]}
+  Object.assign(net.data.seeders as object, {groups:[{...market,history:[friday,run,failed]},backup]})
   net.data['seeders/history'] = {status:'pending',series:'uk',batch}
   await click('确认整批登记')
   await screen.findByText(/执行 ID 84 · ldn/)
@@ -256,10 +257,12 @@ it('tracks the submitted batch across equal timestamps and a later active contin
   expect((screen.getByLabelText('补登记批次') as HTMLSelectElement).value).toBe(batch)
   expect(screen.queryByRole('button',{name:friday.day})).toBeNull()
   await click(kept.day)
+  await screen.findByText('secondary-close')
   await screen.findByText('nav')
   await fill('补登记批次',failed.batch)
   await screen.findByText(/原任务或派发已变化/)
   await fill('补登记批次','')
+  expect(screen.queryByRole('button',{name:kept.day})).toBeNull()
   await click(friday.day)
   await screen.findByRole('button',{name:'查看任务实例'})
 })

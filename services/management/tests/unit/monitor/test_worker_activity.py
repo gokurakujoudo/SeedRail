@@ -131,3 +131,62 @@ def test_filter_worker_history(tmp_path):
             assert other["current"][0]["key"]["task_instance_id"] == "us.quotes"
 
     asyncio.run(run_scenario(tmp_path, audit_book))
+
+
+def test_guard_cash_retry(tmp_path):
+    """Keep a stale stop off a cash retry and retain its actual exit when cancellation loses.
+
+    :param tmp_path: Isolated desk, scheduler and Worker directories.
+    :returns: None.
+    :raises AssertionError: A retry is cancelled by mistake or a late stop hides the result.
+    """
+
+    async def settle_cash(wire, engine, host):
+        """Stop a specific assignment on the same host after an automatic retry.
+
+        :param wire: Private HTTP transport.
+        :param engine: Scheduler with one slot on the market node.
+        :param host: Market Worker for this scenario.
+        :returns: None.
+        :raises AssertionError: A read-only caller, stale row or duplicate request changes work.
+        """
+        async with open_monitor(wire) as desk:
+            key = InstanceKey("london.cash", date(2026, 11, 30))
+            feed = TaskSpec(key, argv=("cash",), retries=1, expected_exit_codes=[0])
+            engine.commit_inputs(datetime.now(UTC), feed)
+            engine.commit_inputs(datetime.now(UTC), ExecutionStarted(1))
+            rows = (await desk.get("workers?name=market")).raise_for_status().json()
+            first = rows["current"][0]
+            request = dict(
+                key=first["key"],
+                action="cancel",
+                request_id="stop-first",
+                expected_source=rows["source"],
+                expected_version=first["version"],
+                guarded_binding=dict(worker="market", execution_id=1, dispatch_seq=1),
+            )
+            engine.commit_inputs(datetime.now(UTC), ExecutionFinished(1, 2))
+            engine.commit_inputs(datetime.now(UTC), ExecutionStarted(2))
+            assert (
+                engine.executions[1].state == "Failure" and engine.executions[2].state == "Running"
+            )
+            stale = (await desk.post("operations", json=request)).raise_for_status().json()
+            assert stale["status"] == "rejected" and "ended" in stale["reason"]
+            request.update(
+                request_id="stop-retry",
+                guarded_binding=dict(worker="market", execution_id=2, dispatch_seq=1),
+            )
+            denied = await desk.post("operations", json=request, headers=desk.viewer)
+            assert denied.status_code == 403 and engine.executions[2].stop_reason is None
+            stop = (await desk.post("operations", json=request)).raise_for_status().json()
+            assert stop["status"] == "stopping" and stop["execution_id"] == 2
+            assert [attempt.execution_id for attempt in engine.list_bindings("market")] == [2]
+            engine.commit_inputs(datetime.now(UTC), ExecutionFinished(2, 0))
+            revision = engine.read_revision()
+            assert (await desk.post("operations", json=request)).json() == stop
+            assert engine.read_revision() == revision and not engine.list_bindings("market")
+            final = (await desk.get("operations/stop-retry")).raise_for_status().json()
+            assert final["execution"]["state"] == "Success" and final["execution"]["finished_at"]
+            assert engine.tasks[key].state == "Success"
+
+    asyncio.run(run_scenario(tmp_path, settle_cash))

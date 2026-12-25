@@ -102,6 +102,8 @@ Management 将授权时的 Scheduler 运行库标识传入日志请求。中途�
 
 Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/operations` 发送 `cancel`，带上原 `expected_source`、`expected_version` 和 `guarded_binding` 中的 `worker`、`execution_id`、`dispatch_seq`。目标已结束、改派或正在停止时，旧按钮不会取消新的执行。任务详情的取消仍作用于当前版本的实例。授权按每条派发所属的原目录判定，临时任务单独检查。
 
+刷新时，若同一行换成另一条执行或同一次执行的新派发，停止按钮不会继承原按钮的键盘焦点。只有 `cancel` 可携带 `guarded_binding`。收到 `stopping` 后，页面每 4 秒按原请求 ID 查询回执，直到原执行结束。此时页面显示实际终态，期间不会重发停止指令。
+
 临时任务优先级默认 2000，可选 1000 至 8000。正式任务和 Seeder 默认 3000，可选 0 至 9999。人工放行或强制重跑时可传入 `priority`。改变数值时换版，不填则沿用当前值。Force Rerun 只执行一次。参见[调度规则](scheduler-runtime.md)和[历史补登记](historical-seeds.md)。
 
 正式 Seed 和离线发布不能覆盖已有临时任务。若模板生成的逻辑键与临时任务重合，接续预览将冲突项标为 `blocked`，提交时拒绝整批。

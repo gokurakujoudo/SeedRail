@@ -1,6 +1,6 @@
 """Serialize overlapping imports and switch the graph only after confirmed stops."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -19,7 +19,7 @@ from .worker_feedback import record_feedback
 class VersionRequest:
     """Keep one submission intact while the previous definitions drain.
 
-    :param specs: All submitted tasks, including unchanged keys.
+    :param specs: Submitted tasks awaiting comparison or just the reserved changes.
     :param source: Original file, absent for direct event batches.
     :param days: Explicit historical replacements, grouped by the original date.
     :param changes: Revisions reserved after graph validation.
@@ -143,7 +143,7 @@ class VersionScheduler(ExecutionLifecycle):
         queue, self._waiting = self._waiting, []
         for request in queue:
             keys = request.get_keys()
-            if keys & blocked or self._check_interference(request):
+            if keys & blocked or self.has_graph_conflict(request.specs):
                 blocked.update(keys)
                 self._waiting.append(request)
                 if not request.reported:
@@ -172,22 +172,23 @@ class VersionScheduler(ExecutionLifecycle):
             self._reserve_changes(request)
             blocked.update(self.switching)
 
-    def _check_interference(self, request: VersionRequest) -> bool:
-        """Delay a submission that could close a cycle with an uncommitted graph.
+    def has_graph_conflict(self, specs: tuple[TaskSpec, ...]) -> bool:
+        """Detect a possible cycle involving definitions that are still being replaced.
 
         Follow both current and reserved edges. A new path back to its source
         through a reservation must wait until the actual graph is known.
 
-        :param request: Submission with no direct write conflict.
+        :param specs: Submission with no direct write conflict.
         :returns: Whether any proposed edge could create a mixed-version cycle.
         """
         if not self._pending:
             return False
-        edges = self.graph.upstream | collect_edges({spec.key: spec for spec in request.specs})
+        proposed = collect_edges({spec.key: spec for spec in specs})
+        edges = self.graph.upstream | proposed
         for pending in self._pending:
             for key, parents in collect_edges(pending.changes).items():
                 edges[key] = edges.get(key, frozenset()) | parents
-        for origin in request.get_keys():
+        for origin in proposed:
             stack = [(origin, False)]
             visited: set[tuple[InstanceKey, bool]] = set()
             while stack:
@@ -226,7 +227,8 @@ class VersionScheduler(ExecutionLifecycle):
                 else:
                     self.current_frame.stop_requests.append(eid)
         if self._needs_confirmation(request):
-            self._pending.append(request)
+            # Unchanged keys already have final receipts and no longer reserve anything.
+            self._pending.append(replace(request, specs=tuple(request.changes.values())))
             for key in request.changes:
                 self.current_frame.receipts.append(
                     request.make_receipt(

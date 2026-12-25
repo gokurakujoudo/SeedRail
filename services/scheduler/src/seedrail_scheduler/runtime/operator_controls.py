@@ -71,7 +71,7 @@ def apply_control(runtime: ExecutionLifecycle, event: TaskControl) -> None:
         if active is None:
             rejected.append(f"{message} There is no pending or running work.")
             return
-        if active.dispatched_at is not None and action != ControlAction.CANCEL:
+        if active.dispatch_seq and action != ControlAction.CANCEL:
             rejected.append(f"{message} Stop execution {active.execution_id} first.")
             return
         if active.worker and runtime.workers[active.worker].managed:

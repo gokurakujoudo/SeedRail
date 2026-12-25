@@ -229,10 +229,8 @@ class TaskInstance:
             candidate = TaskResult(
                 outcome, completed.execution_id if completed else None, self.task_instance_version
             )
-            if (
-                self.best_result is None
-                or candidate.get_priority() >= self.best_result.get_priority()
-            ):
+            best = self.best_result
+            if best is None or candidate.get_priority() >= best.get_priority():
                 self.best_result = candidate
         self.state, self.result_id = phase, None
         if phase in TERMINAL_STATES:
@@ -262,7 +260,7 @@ class TaskControl:
         """Validate the requested action before it can bypass normal scheduling.
 
         :returns: None.
-        :raises ValueError: The action or dispatch priority is invalid.
+        :raises ValueError: The action, dispatch guard or requested priority is invalid.
         """
         try:
             object.__setattr__(self, "action", ControlAction(self.action))
@@ -271,6 +269,8 @@ class TaskControl:
                 f"Unknown action {self.action!r} for {self.key}. "
                 "For manual execution, choose Mark as Ready or Force Rerun."
             ) from exc
+        if self.guarded_binding and self.action != ControlAction.CANCEL:
+            raise ValueError(f"Worker stops require cancel. Received {self.action} for {self.key}.")
         validate_priority(self.action, self.priority)
 
 

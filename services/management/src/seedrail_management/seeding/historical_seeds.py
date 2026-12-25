@@ -3,8 +3,9 @@
 import asyncio
 import json
 import secrets
+import sqlite3
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from typing import Any
 
@@ -86,9 +87,7 @@ class HistoricalSeeds(SeedViews):
             records: dict[str, dict[str, Any]] = {}
             days: list[SeedBatch] = []
             for report in reports:
-                origin, record = self.build_day(
-                    item, report, batch, scope, user.principal, version["official"]
-                )
+                origin, record = self.build_day(item, report, batch, scope, user.principal, version)
                 records[origin.seed_id] = record
                 days.append(origin)
             envelope = HistoricalRequest(
@@ -168,7 +167,7 @@ class HistoricalSeeds(SeedViews):
         batch: str,
         scope: tuple[str, ...],
         principal: str,
-        official: int,
+        publication: sqlite3.Row,
     ) -> tuple[SeedBatch, dict[str, Any]]:
         """Apply a common inclusive start deadline without modifying durations.
 
@@ -177,7 +176,7 @@ class HistoricalSeeds(SeedViews):
         :param batch: Stable desk request identity.
         :param scope: Registered template ancestry.
         :param principal: Responsible operator.
-        :param official: Selected main version number.
+        :param publication: Main version and revision of the activation decision.
         :returns: Per-day Scheduler source and a private desk record.
         :raises ProtocolError: The parameter set would change a locked series.
         :raises ValueError: Invalid time window or command.
@@ -185,7 +184,8 @@ class HistoricalSeeds(SeedViews):
         preview = report["preview"]
         day = preview["date"]
         inputs = item.model_dump_json(exclude={"selected", "confirmation"})
-        key = sha256(json.dumps([batch, inputs, scope, day]).encode()).hexdigest()
+        identity = [batch, inputs, scope, day, publication["sequence"]]
+        key = sha256(json.dumps(identity).encode()).hexdigest()
         series = identify_series(item.template, preview["parameters"])
         if item.series and series != item.series:
             raise ProtocolError("series_changed")
@@ -196,7 +196,7 @@ class HistoricalSeeds(SeedViews):
         info = dict(
             template=item.template,
             version=item.version,
-            official=official,
+            official=publication["official"],
             parameters=preview["parameters"],
             group=preview["group"],
             day=day,
@@ -206,7 +206,7 @@ class HistoricalSeeds(SeedViews):
             parent_execution=None,
             created=datetime.now(UTC).isoformat(),
             include=item.include,
-            target=link["argv"][-1],
+            target=date.fromisoformat(link["argv"][-1]).isoformat(),
             seeder=dict(link, business_calendar=report["seeder_calendar"]),
             reason="historical",
             batch=batch,

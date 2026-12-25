@@ -1,11 +1,14 @@
 """Guard continuation reservations before committing new submissions."""
 
 import json
+from datetime import UTC, datetime
+from hashlib import sha256
 
 from fastapi import Request
 from seedrail_contracts.dependency_order import iterate_targets
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import parse_batch
+from seedrail_scheduler.domain.execution_records import TaskInstance
 
 from .grid_queries import GridQueries
 from .runtime_access import RuntimeAccess
@@ -13,6 +16,47 @@ from .runtime_access import RuntimeAccess
 
 class SeedRoutes(GridQueries):
     """Handle runtime facts and registration for the Management service."""
+
+    def observe_seeder(self, task: TaskInstance) -> str:
+        """Bind replacement approval to the attempt and its current dispatch.
+
+        :param task: Registered Seeder version.
+        :returns: Stable digest of the observed attempt, excluding credentials.
+        """
+        last = self.engine.executions[task.attempts[-1]]
+        facts = (
+            last.execution_id,
+            last.state,
+            last.dispatch_seq,
+            last.worker,
+            last.dispatched_at,
+            last.accepted_at,
+            last.stop_reason,
+            task.phase,
+            task.state,
+        )
+        return sha256(json.dumps(facts, default=str).encode()).hexdigest()
+
+    def verify_parent(self, parent: str, execution: int) -> None:
+        """Check the originating attempt at the final write boundary.
+
+        :param parent: Management submission that issued the continuation.
+        :param execution: Worker execution presenting the continuation.
+        :returns: None.
+        :raises ProtocolError: The parent is stopped, stopping or superseded.
+        """
+        attempt = self.engine.executions.get(execution)
+        if (
+            not attempt
+            or not attempt.dispatched_at
+            or attempt.stop_reason
+            or attempt.key in self.engine.list_reserved_seeders()
+            or (task := self.engine.tasks[attempt.key]).active_id != execution
+            or task.spec.task_id != "seeder"
+            or not task.source
+            or task.source.submission_id != "desk." + parent
+        ):
+            raise ProtocolError("seeder_changed")
 
     async def list_seeders(self) -> dict[str, object]:
         """Return attempts by originating submission, never including credentials.
@@ -31,7 +75,9 @@ class SeedRoutes(GridQueries):
                     version=t.task_instance_version,
                     submission=t.source.submission_id,
                     current=t is self.engine.tasks[key],
-                    busy=key in reserved,
+                    observation=self.observe_seeder(t),
+                    busy=key in reserved
+                    or self.engine.executions[t.attempts[-1]].stop_reason is not None,
                     active=t.active_id,
                     execution=t.attempts[-1],
                     attempts=t.attempts,
@@ -91,12 +137,18 @@ class SeedRoutes(GridQueries):
         expected: int = -1,
         source: str = "",
         grants: str = "[]",
+        observation: str = "",
+        parent: str = "",
+        parent_execution: int = 0,
     ) -> dict[str, object]:
         """Commit a resolved production batch once through the trusted desk.
 
         :param submission: Stable identifier of one seed request.
         :param request: Authenticated Management connection with a frozen batch.
         :param grants: Verified execution roots, empty for automatic continuations.
+        :param observation: Digest of the attempt approved for replacement.
+        :param parent: Originating submission for automatic registration.
+        :param parent_execution: Dispatched attempt that requested the next day.
         :param expected: Confirmed same-date version, or -1 for a new date.
         :param source: Runtime identity observed before confirmation.
         :returns: Latest receipts and runtime identity.
@@ -106,6 +158,10 @@ class SeedRoutes(GridQueries):
         batch = parse_batch(await request.body())
         if source and source != self.engine.source:
             raise ProtocolError("runtime_changed")
+        at = datetime.now(UTC)
+        self.engine.advance_before(at)
+        if parent:
+            self.verify_parent(parent, parent_execution)
         allowed = set(json.loads(grants))
         for spec in batch.tasks:
             if self.engine.operations.find_owner(spec.key) is not None:
@@ -117,13 +173,20 @@ class SeedRoutes(GridQueries):
             if self.engine.conflicts_with_scope(spec.key, batch.scope):
                 raise ProtocolError("folder_conflict", 409)
             if spec.task_id == "seeder":
-                old = self.engine.tasks.get(spec.key)
+                old = prior
                 if (
                     spec.key in self.engine.list_reserved_seeders()
                     or (old.task_instance_version if old else -1) != expected
+                    or (old is not None and observation != self.observe_seeder(old))
                 ):
                     raise ProtocolError("seeder_changed")
-        rows = self.engine.submit_batch("desk." + submission, batch)
+        # An overwrite must reserve its observed Seeder in this frame.
+        if expected >= 0 and (
+            any(self.engine.has_pending_key(spec.key) for spec in batch.tasks)
+            or self.engine.has_graph_conflict(batch.tasks)
+        ):
+            raise ProtocolError("version_pending")
+        rows = self.engine.submit_batch("desk." + submission, batch, at)
         return self.stamp_view(items=rows)
 
     async def read_seed(self, submission: str) -> dict[str, object]:

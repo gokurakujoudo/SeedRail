@@ -18,6 +18,18 @@ from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
 
 
+def exclude_credential(spec: TaskSpec) -> TaskSpec:
+    """Compare business inputs independently of one reissued continuation grant.
+
+    :param spec: Existing or proposed definition.
+    :returns: The original task or a copy without the internal Seeder credential.
+    :raises ValueError: A copied command fails definition validation.
+    """
+    if spec.task_id != "seeder":
+        return spec
+    return replace(spec, env=tuple((k, v) for k, v in spec.env if k != "SEEDRAIL_CONTINUATION"))
+
+
 def describe_definition(
     reader: RuntimeAccess, spec: TaskSpec, batch: SeedBatch | None
 ) -> dict[str, Any]:
@@ -89,6 +101,8 @@ def build_comparison(
     )
     version = old.task_instance_version if old else None
     active = engine.executions[old.active_id] if old and old.active_id else None
+    before = describe_definition(reader, old.spec, old.source) if old else None
+    after = describe_definition(reader, spec, batch)
     return dict(
         day=str(key.as_of_date),
         task=key.task_instance_id,
@@ -101,9 +115,11 @@ def build_comparison(
         sequence=active.dispatch_seq if active else None,
         accepted=active.accepted_at if active else None,
         stopping=active.stop_reason if active else None,
-        same=bool(old and old.spec == spec),
-        before=describe_definition(reader, old.spec, old.source) if old else None,
-        after=describe_definition(reader, spec, batch),
+        same=bool(
+            old and before == after and exclude_credential(old.spec) == exclude_credential(spec)
+        ),
+        before=before,
+        after=after,
         downstream=sorted(
             k.task_instance_id
             for k in engine.graph.downstream.get(key, ())
@@ -125,8 +141,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
     engine = view.engine
     at = datetime.now(UTC)
     if command.confirmation:
-        while (due := engine.get_next_time()) is not None and due < at:
-            engine.step_frame()
+        engine.advance_before(at)
     grants = json.dumps(
         dict(task_view=command.grants, task_execute=command.grants, read_temporary=[])
     )
@@ -163,19 +178,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
             chosen.append(replace(batch, tasks=tuple(tasks)))
     # The local continuation credential is reissued between preview and commit.
     frozen = [
-        encode_batch(
-            replace(
-                day,
-                tasks=tuple(
-                    replace(
-                        task, env=tuple((k, v) for k, v in task.env if k != "SEEDRAIL_CONTINUATION")
-                    )
-                    if task.task_id == "seeder"
-                    else task
-                    for task in day.tasks
-                ),
-            )
-        )
+        encode_batch(replace(day, tasks=tuple(exclude_credential(task) for task in day.tasks)))
         for day in command.days
     ]
     token = sha256(
@@ -192,6 +195,9 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
     if not chosen or selected - available:
         raise ProtocolError("invalid_selection", 422)
     specs = tuple(task for day in chosen for task in day.tasks)
+    # A queued comparison would leave the confirmed keys open to a later rerun.
+    if engine.has_graph_conflict(specs):
+        raise ProtocolError("version_pending")
     engine.graph.plan_changes(specs)
     engine.commit_inputs(at, HistoricalWindow(tuple(chosen)))
     return dict(submitted=[d.seed_id for d in chosen])

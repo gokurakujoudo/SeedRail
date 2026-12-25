@@ -59,6 +59,44 @@ it('opens the historical valuation execution even when a newer attempt exists', 
   await click('查看 valuation.A #2')
   expect(location.hash).toContain('run=6')
 })
+it('does not move keyboard focus from a completed dispatch to its automatic retry', async () => {
+  const net = openWorker()
+  await click('查看 market')
+  const stop = await screen.findByRole('button', { name: '停止执行' })
+  stop.focus()
+  const activity = net.data.workers as { current: Record<string, unknown>[] }
+  net.data.workers = {
+    ...activity,
+    current: [{ ...activity.current[0], execution_id: 9, execution_number: 3, dispatch_seq: 1 }],
+  }
+  await click('刷新视图')
+  await screen.findByRole('button', { name: '查看 valuation.A #3' })
+  expect(stop.isConnected).toBe(false)
+  expect(document.activeElement).not.toBe(screen.getByText('停止执行'))
+  expect(net.handle.mock.calls.some(([path]) => path.endsWith('/operations'))).toBe(false)
+})
+
+it.each(['Success', 'Cancelled'])(
+  'tracks the actual %s stop outcome outside the current history page',
+  async (state) => {
+    const net = openWorker()
+    await click('查看 market')
+    await click('下一页')
+    const stop = { status: 'stopping', request_id: 'stop-valuation', source: observed.source, execution_id: 1 }
+    net.data.control = stop
+    net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, finished_at: null } }
+    await click('停止执行')
+    await screen.findByText(/等待 Worker 确认/)
+    const activity = net.data.workers as { current: Record<string, unknown>[] }
+    net.data.workers = { ...activity, current: [] }
+    net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, state } }
+    await click('刷新视图')
+    await screen.findByText(new RegExp('原执行已结束.*' + state))
+    expect(screen.queryByText(/等待 Worker 确认/)).toBeNull()
+    expect(net.handle.mock.calls.filter(([path]) => path.endsWith('/operations'))).toHaveLength(1)
+  },
+)
+
 it('never treats an outdated or uncertain stop as a cancellation', async () => {
   const net = openWorker()
   await click('查看 market')

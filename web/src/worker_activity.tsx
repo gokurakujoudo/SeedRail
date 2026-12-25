@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Server, Square } from 'lucide-react'
 import { StatusBadge } from './desk_labels'
 import {
@@ -42,11 +42,28 @@ function stopMessage(reply: DeskReceipt) {
   return '未执行，' + reason
 }
 
+function StopProgress({ receipt }: { receipt: DeskReceipt }) {
+  const [done, finish] = useState(false)
+  const { data, error } = useSnapshot<DeskReceipt>(
+    'operations/' + encodeURIComponent(receipt.request_id),
+    receipt.source,
+    4000,
+    !done,
+  )
+  const execution = data?.execution
+  const ended = execution?.execution_id === receipt.execution_id && !!execution?.finished_at
+  useEffect(() => {
+    if (ended) finish(true)
+  }, [ended])
+  if (error) return <p role="alert">{error.message}</p>
+  return <p role="status">{ended ? '原执行已结束 · ' + execution!.state : stopMessage(receipt)}</p>
+}
+
 export function WorkerList() {
   const session = useContext(SessionContext)
   const [name, select] = useState(''),
     [offset, page] = useState(0)
-  const [notice, report] = useState(''),
+  const [notice, report] = useState<string | DeskReceipt>(''),
     [busy, lock] = useState(false)
   const path = name ? 'workers?' + new URLSearchParams({ name, offset: String(offset) }) : 'workers'
   const { data, error, refetch } = useSnapshot<Activity>(path)
@@ -83,7 +100,7 @@ export function WorkerList() {
         request_id: crypto.randomUUID(),
         guarded_binding: { worker: name, execution_id: row.execution_id, dispatch_seq: row.dispatch_seq },
       })
-      report(stopMessage(result))
+      report(result.status === 'stopping' && result.request_id ? result : stopMessage(result))
     } catch (e) {
       report((e as Error).message)
     } finally {
@@ -108,7 +125,7 @@ export function WorkerList() {
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i}>
+            <tr key={row.execution_id ? JSON.stringify([source, name, row.execution_id, row.dispatch_seq]) : i}>
               <td>{row.key.task_instance_id}</td>
               <td>{row.key.as_of_date}</td>
               <td>
@@ -167,7 +184,12 @@ export function WorkerList() {
         <small>最近观测　{showTime(data?.observed_at || '')}　·　每 4 秒同步</small>
       </div>
       {error && <p role="alert">{error.message}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice &&
+        (typeof notice === 'string' ? (
+          <p role="status">{notice}</p>
+        ) : (
+          !error && notice.source === data?.source && <StopProgress key={notice.request_id} receipt={notice} />
+        ))}
       {data && (!error || error.message.startsWith('连接中断')) && (
         <>
           {!data.items.length && <p className="empty">{data.limited ? '暂无可见节点' : '尚未配置 Worker'}</p>}

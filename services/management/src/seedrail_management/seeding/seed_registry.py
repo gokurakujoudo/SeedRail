@@ -81,7 +81,7 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | None:
-    """Resolve an immutable file through the active pointer only.
+    """Resolve an immutable file together with the active pointer's revision.
 
     :param db: Local template library.
     :param template: Group template identifier.
@@ -89,8 +89,9 @@ def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | Non
     :raises sqlite3.Error: The library is unavailable.
     """
     row: sqlite3.Row | None = db.execute(
-        """SELECT v.* FROM template_versions v JOIN seed_publications p
-      ON v.version=p.version WHERE p.template=?""",
+        """SELECT v.*, COALESCE(r.sequence,0) AS sequence FROM template_versions v
+        JOIN seed_publications p ON v.version=p.version
+        LEFT JOIN publication_revision r ON r.template=p.template WHERE p.template=?""",
         (template,),
     ).fetchone()
     return row

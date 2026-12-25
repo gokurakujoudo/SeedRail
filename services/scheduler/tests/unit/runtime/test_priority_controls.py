@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from scenarios.pricing_scenario import EXCHANGE, MINUTE, OPEN_TIME, SNAPSHOT, send_events
+from scenarios.pricing_scenario import ALERT, EXCHANGE, MINUTE, OPEN_TIME, SNAPSHOT, send_events
 from seedrail_contracts.management_messages import DeskControl, TemporaryTask
 from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_contracts.worker_dispatch import ExecutionReport
@@ -158,3 +158,38 @@ def test_reassign_forced_settlement():
     assert not closed.dispatches and closed.next_at is None and not any(closed.occupied.values())
     assert desk.tasks[EXCHANGE].state == TaskState.SUCCESS
     assert desk.tasks[EXCHANGE].spec.priority == 9999 and len(desk.executions) == 2
+
+
+@pytest.mark.parametrize("withdraw_first", [False, True])
+def test_replace_unaccepted_quotes(withdraw_first):
+    """Send the price failure alert even when a Worker withdrew before replacement.
+
+    :param withdraw_first: Whether the first host proved nonacceptance before the new Seed.
+    :returns: None.
+    :raises AssertionError: Withdrawal timing masks the corrected feed's business failure.
+    """
+    desk = StepScheduler()
+    host = WorkerSnapshot("market", 1, managed=True)
+    original = TaskSpec(EXCHANGE, expected_exit_codes=[0], retries=2)
+    alert = TaskSpec(ALERT, TaskDependency(EXCHANGE, TaskState.FAILURE))
+    first = send_events(desk, OPEN_TIME, original, alert, host).dispatches[0]
+    withdrawal = WorkerUpdate(first.execution_id, "market", 1, None)
+    if withdraw_first:
+        send_events(desk, OPEN_TIME, replace(host, online=False), withdrawal)
+    replacement = replace(original, priority=9500, retries=0)
+    frame = send_events(desk, OPEN_TIME, replacement)
+    if not withdraw_first:
+        assert frame.stop_requests == [first.execution_id]
+        frame = send_events(desk, OPEN_TIME, replace(host, online=False), withdrawal)
+    assert not frame.stop_requests and not frame.dispatches
+    assert frame.occupied == {"market": 0}
+    assert frame.completed[0].outcome == TaskState.ERROR
+    assert "superseded by a new task instance version" in (frame.completed[0].error or "")
+    next_host = WorkerSnapshot("spare", 1, managed=True)
+    correction = send_events(desk, OPEN_TIME, next_host).dispatches[0]
+    assert correction.task_instance_version == 1 and correction.attempt == 1
+    eid = correction.execution_id
+    failed = send_events(desk, OPEN_TIME, ExecutionStarted(eid), ExecutionFinished(eid, 9))
+    assert desk.tasks[EXCHANGE].state == TaskState.FAILURE
+    assert [e.key for e in failed.dispatches] == [ALERT]
+    assert failed.dispatches[0].inputs[0].execution_id == eid

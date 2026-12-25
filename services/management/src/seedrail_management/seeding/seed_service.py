@@ -206,6 +206,7 @@ class SeedService(HistoricalSeeds):
         )
         include = item.include
         expected = -1
+        observation = ""
         reason = ""
         reserved = ["seeder." + group, day] in runtime["reserved"]
         if include and not user and (same or reserved):
@@ -215,9 +216,19 @@ class SeedService(HistoricalSeeds):
             assert user
             user.require_access(EXECUTE, tuple(same["scope"]))
             expected = same["version"]
-            confirmation = sha256(
-                json.dumps([runtime["source"], group, day, expected, series, item.version]).encode()
-            ).hexdigest()
+            observation = same["observation"]
+            facts = [
+                runtime["source"],
+                group,
+                day,
+                expected,
+                series,
+                item.version,
+                version["sequence"],
+                observation,
+                key,
+            ]
+            confirmation = sha256(json.dumps(facts).encode()).hexdigest()
             if item.confirmation != confirmation:
                 return dict(
                     status="confirm",
@@ -277,6 +288,9 @@ class SeedService(HistoricalSeeds):
             key,
             document,
             expected=expected,
+            observation=observation,
+            parent=parent,
+            parent_execution=info["parent_execution"] or 0,
             source=runtime["source"],
             grants=json.dumps(sorted(user.allowed_folders(EXECUTE)) if user else []),
         )

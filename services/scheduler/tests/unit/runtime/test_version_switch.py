@@ -79,6 +79,44 @@ def test_protect_each_reserved_business_date():
     assert not scheduler.conflicts_with_scope(VENDOR, original.scope)
 
 
+def test_release_unchanged_rollover():
+    """Leave a retained Seeder available while only its sibling feed changes.
+
+    :returns: None.
+    :raises AssertionError: A final unchanged receipt also reserves the date.
+    """
+    engine = StepScheduler()
+    feed = TaskSpec(EXCHANGE, task_id="prices", argv=("feed", "uk"))
+    link = TaskSpec(
+        replace(EXCHANGE, task_instance_id="seeder.pricing.UK"),
+        task_id="seeder",
+        argv=("advance",),
+        initial_state=TaskState.PAUSED,
+    )
+    daily = SeedBatch(
+        1,
+        "close",
+        EXCHANGE.as_of_date,
+        "pricing",
+        "pricing.UK",
+        "v1",
+        (),
+        (feed, link),
+        scope=("", "london"),
+    )
+    send_events(engine, OPEN_TIME, LOCAL_WORKER, daily)
+    change = replace(daily, tasks=(replace(feed, priority=7777), link))
+    result = send_events(engine, OPEN_TIME, change)
+    assert result.stop_requests and engine.has_pending_key(EXCHANGE)
+    assert any(r.key == link.key and r.status == ImportStatus.UNCHANGED for r in result.receipts)
+    assert not engine.has_pending_key(link.key)
+    assert not engine.conflicts_with_scope(link.key, ("", "asia"))
+    assert link.key not in engine.list_reserved_seeders()
+    added = send_events(engine, OPEN_TIME, HistoricalWindow((replace(daily, tasks=(link,)),)))
+    assert added.receipts[0].status == ImportStatus.REPLACED
+    assert engine.tasks[link.key].task_instance_version == 1 and engine.switching == {EXCHANGE}
+
+
 def test_discard_original_window():
     """Keep yesterday's release timer from waking a corrected price import.
 

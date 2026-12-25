@@ -156,12 +156,13 @@ export function SeedWorkspace() {
                 </button>
               )}
             </header>
-            <h3>运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
+            <h3>所选编排运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
             <ValueGrid values={selected.parameters} />
             <SeedHistory
               canRead={!!source?.can_read}
               key={selected.series + batch}
               group={selected}
+              groups={groups}
               source={data!.source}
               initialBatch={batch}
             />

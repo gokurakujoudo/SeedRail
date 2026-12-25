@@ -188,5 +188,25 @@ def test_check_history_selection(tmp_path):
                 desk, path, dict(continuation, confirmation=new["confirmation"]), desk.admin
             )
             assert len(engine.tasks) == 2
+            friday = engine.tasks[InstanceKey("seeder.pricing.UK", date(2026, 2, 6))]
+            grant = dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]
+            assert friday.active_id and engine.executions[friday.active_id].dispatched_at
+            same = await send_action(
+                desk, path, dict(continuation, request_id="verify-link"), desk.admin
+            )
+            link = next(r for r in same["items"] if r["task"] == "seeder.pricing.UK")
+            assert link["same"] and grant not in str(same)
+            target = date.fromisoformat(friday.spec.argv[-1]).isoformat()
+            assert target == "2026-02-09"
+            response = await send_action(
+                desk,
+                "seeders/advance",
+                dict(day=target, execution=friday.active_id),
+                {"Authorization": "Bearer " + grant},
+            )
+            assert response["status"] == "registered"
+            monday = date.fromisoformat(target)
+            assert InstanceKey("seeder.pricing.UK", monday) in engine.tasks
+            assert InstanceKey("pricing.UK.prices", monday) in engine.tasks
 
     asyncio.run(run_scenario(tmp_path, check_window))
