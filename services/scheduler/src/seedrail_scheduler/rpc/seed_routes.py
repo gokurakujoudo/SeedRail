@@ -60,9 +60,11 @@ class SeedRoutes(GridQueries):
             rolling = spec.task_id == "seeder"
             if rolling and (old or spec.key in reserved):
                 continue
-            conflict = bool(
-                old and old.source and old.source.scope != batch.scope
-            ) or self.engine.conflicts_with_scope(spec.key, batch.scope)
+            conflict = (
+                reader.is_temporary_task(spec.key)
+                or bool(old and old.source and old.source.scope != batch.scope)
+                or self.engine.conflicts_with_scope(spec.key, batch.scope)
+            )
             restricted = any(not reader.permits_key(k) for k in iterate_targets(spec.depends))
             rows.append(
                 dict(
@@ -106,6 +108,8 @@ class SeedRoutes(GridQueries):
             raise ProtocolError("runtime_changed")
         allowed = set(json.loads(grants))
         for spec in batch.tasks:
+            if self.engine.operations.find_owner(spec.key) is not None:
+                raise ProtocolError("folder_conflict", 403)
             prior = self.engine.tasks.get(spec.key)
             old_path = prior.source.scope if prior and prior.source else ("",)
             if prior and old_path != batch.scope and not allowed.intersection(old_path):

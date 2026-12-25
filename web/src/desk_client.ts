@@ -101,6 +101,7 @@ export type WorkerRecord = {
 }
 export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
 export type DeskReceipt = {
+  can_reconfirm?: boolean
   key: TaskKey
   request_id: string
   status: string
@@ -204,8 +205,16 @@ export function canAccess(s: DeskSession, right: string) {
 export function changeView(route: RouteState) {
   location.hash = new URLSearchParams(route).toString()
 }
-export function openTask(key: TaskKey, source: string, params: RouteState = {}) {
-  changeView({ ...params, page: 'tasks', id: key.task_instance_id, date: key.as_of_date, source, run: '' })
+export function openTask(key: TaskKey, source: string, params: RouteState = {}, execution?: number, version?: number) {
+  changeView({
+    ...params,
+    page: 'tasks',
+    id: key.task_instance_id,
+    date: key.as_of_date,
+    source,
+    run: execution ? String(execution) : '',
+    runVersion: !execution && version != null ? String(version) : '',
+  })
 }
 export function readRoute(): RouteState {
   return Object.fromEntries(new URLSearchParams(location.hash.slice(1)))

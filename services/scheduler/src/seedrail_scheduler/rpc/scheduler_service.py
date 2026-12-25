@@ -108,7 +108,8 @@ class SchedulerService:
             submission_id.startswith("desk.")
             or batch.scope != ("",)
             or any(
-                self.driver.engine.conflicts_with_scope(t.key, batch.scope)
+                self.driver.engine.operations.find_owner(t.key) is not None
+                or self.driver.engine.conflicts_with_scope(t.key, batch.scope)
                 or (old := self.driver.engine.tasks.get(t.key))
                 and old.source
                 and old.source.scope != ("",)
@@ -174,6 +175,8 @@ class SchedulerService:
         if not private:
             verify_peer(request, self.config.token)
         engine = self.driver.engine
+        if private and request.query_params.get("source") != engine.source:
+            raise ProtocolError("runtime_changed")
         item = engine.executions.get(eid)
         if not item:
             raise ProtocolError("unknown_execution", 404)

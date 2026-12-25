@@ -27,6 +27,7 @@ class TemporaryTask(CommandFields):
     """Accept resolved fields only, without a caller-selected identity.
 
     :param as_of_date: Business date selected at the desk.
+    :param folder_id: Folder that owns the one-off task, or the root if empty.
     """
 
     as_of_date: date

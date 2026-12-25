@@ -229,7 +229,7 @@ function PreviewPanel({ id }: { id: string }) {
             {showText(r.status)}　{r.key?.task_instance_id}
           </p>
           {r.key && canAccess(session, 'view') && (
-            <button className="primary" onClick={() => openTask(r.key, r.source)}>
+            <button className="primary" onClick={() => openTask(r.key, r.source, {}, r.execution_id)}>
               查看任务实例
             </button>
           )}

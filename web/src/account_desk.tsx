@@ -17,22 +17,24 @@ export function AccountDesk() {
     edit = session.principal === 'admin'
   const { data, error, refetch } = useSnapshot<AccountList>('accounts')
   const [principal, chooseAccount] = useState(''),
+    [newName, setNewName] = useState(''),
     [password, setPassword] = useState(''),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState('')
   const [draft, setDraft] = useState<GrantRecord>()
   const record = data?.accounts.find((a) => a.principal === principal)
+  const duplicate = newName === 'admin' || data?.accounts.some((a) => a.principal === newName)
   const current = draft ?? record
   const paths: Record<string, string> = { '': 'Task Group Root' }
   function getPath(key: string): string {
     const dir = data?.folders.find((f) => f.folder_id === key)
     return dir ? getPath(dir.parent_id) + ' / ' + dir.name : (paths[key] ?? '已移除 · ' + key)
   }
-  const keys = [
-    ...new Set(['', ...(data?.folders.map((f) => f.folder_id) ?? []), ...Object.keys(current?.folders ?? {})]),
-  ]
+  const active = new Set(['', ...(data?.folders.map((f) => f.folder_id) ?? [])])
+  const keys = [...new Set([...active, ...Object.keys(record?.folders ?? {})])]
   function selectUser(name: string) {
     chooseAccount(name)
+    setNewName('')
     setDraft(undefined)
     setPassword('')
     setStatus('')
@@ -46,17 +48,28 @@ export function AccountDesk() {
   }
   async function postAction(action: string) {
     if (!edit || busy) return
-    const user = { principal, rights: current?.rights ?? [], folders: current?.folders ?? {} }
+    const creating = action === 'create'
+    const user = {
+      principal: creating ? newName : principal,
+      rights: current?.rights ?? [],
+      folders: current?.folders ?? {},
+    }
     setBusy(true)
     try {
-      await sendRequest('accounts', session, { action, user, password: action === 'password' ? password : '' })
+      await sendRequest('accounts', session, {
+        action,
+        user,
+        password: creating || action === 'password' ? password : '',
+      })
       setPassword('')
       setDraft(undefined)
       await refetch()
+      if (creating) selectUser(user.principal)
       notifyTabs('accounts')
       setStatus('账号已更新')
     } catch (e) {
-      setStatus((e as Error).message)
+      const message = (e as Error).message
+      setStatus(message === 'account_exists' ? '该账号已存在，请选择其他用户名' : message)
     } finally {
       setBusy(false)
     }
@@ -81,7 +94,15 @@ export function AccountDesk() {
             {!record && (
               <label>
                 用户名
-                <input value={principal} onChange={(e) => selectUser(e.target.value)} />
+                <input
+                  value={newName}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setNewName(e.target.value)
+                    setPassword('')
+                    setStatus('')
+                  }}
+                />
               </label>
             )}
             <label>
@@ -90,10 +111,14 @@ export function AccountDesk() {
                 autoComplete="new-password"
                 type="password"
                 value={password}
+                disabled={busy}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </label>
-            <button disabled={!principal || !password || busy} onClick={() => postAction('password')}>
+            <button
+              disabled={busy || !password || (!record && (!newName || duplicate))}
+              onClick={() => postAction(record ? 'password' : 'create')}
+            >
               {record ? '重置密码' : '开通账号'}
             </button>
             {record && (
@@ -109,7 +134,7 @@ export function AccountDesk() {
           </>
         )}
       </div>
-      <p role="status">{error?.message || status}</p>
+      <p role="status">{error?.message || (duplicate ? '该账号已存在，请选择其他用户名' : status)}</p>
       {current && (
         <>
           <h3>直接授权 · {current.principal}</h3>
@@ -137,7 +162,7 @@ export function AccountDesk() {
                               type="checkbox"
                               aria-label={getPath(key) + ' ' + label}
                               checked={rights.includes(right)}
-                              disabled={!edit || busy}
+                              disabled={!edit || busy || (!active.has(key) && !record?.folders[key]?.includes(right))}
                               onChange={(e) =>
                                 changeRight(
                                   key,

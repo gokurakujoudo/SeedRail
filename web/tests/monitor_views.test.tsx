@@ -119,7 +119,7 @@ it('marks a failed rerun as latest while retaining the earlier successful result
   fireEvent.click(best)
   await waitFor(() => expect(best.getAttribute('aria-pressed')).toBe('true'))
 })
-it('follows a Friday upstream while keeping the filtered list and pinned execution', async () => {
+it('keeps the filtered business dates across group pages and clears the filters', async () => {
   showPage()
   await screen.findByText('ABC')
   expect(screen.getByRole('button', { name: /#2 · v0.*活动执行.*最近执行/ })).toBeTruthy()
@@ -136,6 +136,12 @@ it('follows a Friday upstream while keeping the filtered list and pinned executi
   expect(location.hash).toContain('end=2026-02-09')
   await click('上一页')
   await click('清空筛选')
+  await waitFor(() => expect(location.hash).toBe('#page=tasks'))
+  expect((screen.getByLabelText('起始日') as HTMLInputElement).value).toBe('')
+})
+it('follows a Friday upstream while keeping the filtered list and pinned execution', async () => {
+  showPage('page=tasks&group=prices.A&start=2026-02-06&end=2026-02-09')
+  await screen.findByText('ABC')
   await click('任务详情 valuation.A 2026-02-09')
   await click(/#1 · v0/)
   await screen.findByText(/已有新执行/)
@@ -147,6 +153,8 @@ it('follows a Friday upstream while keeping the filtered list and pinned executi
   await screen.findByText('返回列表')
   await click(/quotes .*#3/)
   await waitFor(() => expect(location.hash).toContain('date=2026-02-06'))
+  expect(location.hash).toContain('run=44')
+  expect(location.hash).toContain('group=prices.A')
   await click('返回列表')
   await waitFor(() => expect(screen.queryByText('返回列表')).toBeNull())
   await click(/quotes .*要求/)
@@ -177,7 +185,7 @@ it('sends the task version and source displayed before the retry, never the sele
   await screen.findByText('最近提交与待处理请求')
 })
 it('separates an explicit reconfirmation from checking the original receipt', async () => {
-  net.data['operations/retry'] = { ...receipt, status: 'confirmation_required' }
+  net.data['operations/retry'] = { ...receipt, status: 'confirmation_required', can_reconfirm: true }
   net.data['operations/retry/reconfirm'] = failRequest('permission_denied')
   showPage('page=requests')
   await click(/valuation.A/)

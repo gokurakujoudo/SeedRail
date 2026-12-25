@@ -35,7 +35,7 @@ $cfg = 'C:/SeedRail/management.json'
 | `one_off_task_execute` | 创建临时任务、查看和操作同一授权范围的临时任务、查看其日志 |
 | `audit` | 全局只读，含账号授权、审计记录、配置、正式命令、临时任务和原始日志 |
 
-前六项按文件夹 ID 授予，父目录授权覆盖自身和子目录，多条授权取并集。文件夹与模板在创建时确定归属，之后仅允许原地重命名文件夹。CLI 使用 `task_view@目录ID`，不带 `@目录ID` 即授权 Task Group Root。可在“账号授权”中按目录选择。只授予 `audit` 不允许写入或运行。内建账号 `admin` 只能管理其他账号及授权，不能修改自己的凭据或获得业务权限。由本机管理员通过 `account -o principal admin -o action password -o config $cfg` 初始化或恢复密码。
+前六项按文件夹 ID 授予，父目录授权覆盖自身和子目录，多条授权取并集。文件夹与模板在创建时确定归属，之后仅允许原地重命名文件夹。CLI 使用 `task_view@目录ID`，不带 `@目录ID` 即授权 Task Group Root。可在“账号授权”中按目录选择。Web 管理接口 `POST /v1/accounts` 用 `create` 开通新账号，用 `password` 重置已有账号密码。重名创建返回 `409 account_exists`。目录删除后，Web 只能保留或缩减原有直接授权，不能追加授权。只授予 `audit` 不允许写入或运行。内建账号 `admin` 只能管理其他账号及授权，不能修改自己的凭据或获得业务权限。由本机管理员通过 `account -o principal admin -o action password -o config $cfg` 初始化或恢复密码。
 
 临时任务预览带 `folder_id`，根目录用空字符串。可选目录由 `GET /v1/one-off-folders` 返回。未提交的预览只限本人，登记后由同范围的执行人员共同操作，任何人都不能从历史取回完整临时命令。正式与临时任务的日志分别随对应执行权授权。环境变量值、平台凭据和内部启动命令不会进入任务详情。
 
@@ -92,13 +92,15 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `/instances` | 按 `as_of_date` 或含首尾的 `start`、`end` 以及 `group`、`state` 筛选。`offset` 和 `limit` 默认按实例分页，每页默认 50 条，最多 200 条。`tree=true` 时先筛选，再按整组分页。`total` 为实例数，`group_total` 为组数，`items` 按组和任务 ID 升序排列，同一任务下按业务日期倒序排列 |
 | `/instances/detail` | 传 `task_instance_id` 和 `as_of_date`。区分活动执行、最近执行、最佳结果、候选依赖、实际放行证据和当前可用动作 |
 | `/grid` | `group` 与 `anchor` 二选一，可指定 `start`、`end` 和 `limit`。未指定两端时，`center` 和 `center_id` 一起指定中心实例，前后各取五个业务日。`range_start` 和 `range_end` 返回实际筛选范围。截止日明确时，`forecasts` 单列尚未登记的预计方格，`projected` 区分推算和直接来源，`blocked_by` 标出中断源，`forecasts_truncated` 提示推算不完整。动态查询的 `expand` 是按点击顺序排列的 JSON 数组，每项包含 `key` 和 `direction`（`upstream` 或 `downstream`）。每格的 `parents` 合并当前候选 `candidate_parents` 和实际派发使用的 `evidence_parents`，均按权限过滤。`inputs` 最多列出最近 50 条可查的证据明细，不影响连线。`expandable` 列出可展开的方向，`masked` 标识无权进入详情的相邻任务，`restricted` 提示有受限关系，`truncated` 表示未返回全部格子 |
-| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例汇总。`execution_number` 是该版本内从 1 开始的执行序号。单次 Failure 可以与实例 Abolished 并存 |
+| `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例汇总。`execution_number` 是该版本内从 1 开始的执行序号。单次 Failure 可以与实例 Abolished 并存。仅可读旧版本时，旧执行仍保留原结果，当前 `instance_state` 返回空值 |
 | `/workers` | 分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
 | `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`，后者无需轮询 |
-| `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实 |
+| `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
 | `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
 
-日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
+Management 将授权时的 Scheduler 运行库标识传入日志请求。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
+
+正式 Seed 和离线发布不能覆盖已有临时任务。若模板生成的逻辑键与临时任务重合，接续预览将冲突项标为 `blocked`，提交时拒绝整批。
 
 ## 超时、重传和取消
 

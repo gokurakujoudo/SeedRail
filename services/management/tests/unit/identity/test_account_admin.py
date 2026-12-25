@@ -2,6 +2,7 @@
 
 import asyncio
 
+from config_examples import make_change, send_action
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from session_examples import PASSWORD, open_browser, sign_in
@@ -38,9 +39,7 @@ def test_administer_desk(tmp_path):
             user.update(principal="trader")
             assert (await browser.post("accounts", json=body)).status_code == 404
             assert (
-                await browser.post(
-                    "accounts", json=dict(body, action="password", password=PASSWORD)
-                )
+                await browser.post("accounts", json=dict(body, action="create", password=PASSWORD))
             ).is_success
             user.update(folders={"deleted": ["task_execute"]})
             assert (await browser.post("accounts", json=body)).status_code == 404
@@ -55,3 +54,86 @@ def test_administer_desk(tmp_path):
             assert (await desk.get("accounts")).is_success
 
     asyncio.run(run_scenario(tmp_path, manage_users))
+
+
+def test_register_operators(tmp_path):
+    """Distinguish account creation from password changes when two operators share a prefix.
+
+    :param tmp_path: Isolated Management and Scheduler stores.
+    :returns: None.
+    """
+
+    async def onboard_operators(wire, engine, host):
+        """Keep Ann's credentials intact when a second administrator submits a stale form.
+
+        :param wire: Test service network.
+        :param engine: Isolated Scheduler.
+        :param host: Simulated Worker.
+        :returns: None.
+        """
+        async with open_monitor(wire) as desk, open_browser(desk) as browser:
+            desk.service.sessions.set_password("admin", PASSWORD)
+            await sign_in(browser, "admin")
+            account = dict(principal="Ann", rights=[])
+            opening = dict(action="create", user=account, password=PASSWORD)
+            reset = dict(opening, action="password", password=PASSWORD + "2")
+            assert (await browser.post("accounts", json=reset)).status_code == 404
+            assert (await browser.post("accounts", json=opening)).is_success
+            duplicate = await browser.post("accounts", json=dict(reset, action="create"))
+            assert duplicate.status_code == 409 and duplicate.json()["code"] == "account_exists"
+            async with open_browser(desk) as operator:
+                assert (await sign_in(operator, "Ann"))["must_change"]
+            assert (await browser.post("accounts", json=reset)).is_success
+            account.update(principal="Anna")
+            assert (await browser.post("accounts", json=opening)).is_success
+            async with open_browser(desk) as operator:
+                assert (await sign_in(operator, "Ann", PASSWORD + "2"))["must_change"]
+                assert (await sign_in(operator, "Anna"))["must_change"]
+
+    asyncio.run(run_scenario(tmp_path, onboard_operators))
+
+
+def test_retain_history_grants(tmp_path):
+    """Keep or remove existing grants on a retired trading desk without adding new ones.
+
+    :param tmp_path: Disposable Management and Scheduler stores.
+    :returns: None.
+    """
+
+    async def retire_desk(wire, engine, host):
+        """Remove a seasonal desk before changing its operator's other duties.
+
+        :param wire: Test service network.
+        :param engine: Isolated Scheduler.
+        :param host: Simulated Worker.
+        :returns: None.
+        """
+        async with open_monitor(wire) as desk, open_browser(desk) as browser:
+            desk.service.sessions.set_password("admin", PASSWORD)
+            await sign_in(browser, "admin")
+            folder = await send_action(
+                desk,
+                "config/create_folder",
+                make_change("", name="Year end", parent_id=""),
+                desk.admin,
+            )
+            key = folder["folder_id"]
+            old = ["one_off_task_execute", "task_view"]
+            user = dict(principal="bob", rights=[], folders={key: old})
+            body = dict(action="grant", user=user)
+            assert (await browser.post("accounts", json=body)).is_success
+            await send_action(desk, "config/delete_folder", make_change("", **folder), desk.admin)
+            user.update(rights=["task_group_config_view"])
+            assert (await browser.post("accounts", json=body)).is_success
+            user.update(folders={key: ["one_off_task_execute"]})
+            assert (await browser.post("accounts", json=body)).is_success
+            user.update(folders={key: old})
+            assert (await browser.post("accounts", json=body)).status_code == 404
+            roster = (await browser.get("accounts")).json()["accounts"]
+            bob = next(r for r in roster if r["principal"] == "bob")
+            assert bob["folders"] == {key: ["one_off_task_execute"]}
+            assert bob["rights"] == ["task_group_config_view"]
+            user.update(folders={})
+            assert (await browser.post("accounts", json=body)).is_success
+
+    asyncio.run(run_scenario(tmp_path, retire_desk))

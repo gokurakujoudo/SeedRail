@@ -120,6 +120,8 @@ class RuntimeAccess:
         task = self.engine.versions[attempt.key][attempt.task_instance_version]
         if not self.permits_task(task, True):
             raise ProtocolError("unknown_execution", 404)
+        if not self.permits_key(attempt.key):
+            row["instance_state"] = None
         inputs = row["inputs"]
         row["inputs"] = [
             self.view.describe_input(f)

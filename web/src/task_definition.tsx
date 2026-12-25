@@ -1,6 +1,22 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { executionTitle, showExecution, openTask, ExecutionFact, TaskKey, showTime, useSnapshot } from './desk_client'
+import type { RouteState } from './desk_client'
 import { ValueGrid } from './seeders/seed_form'
+
+export function usePinnedRun(runs: ExecutionFact[] | undefined, route: RouteState) {
+  const version = route.runVersion || ''
+  const [pin, setPin] = useState<{ version: string; id: number }>()
+  const id = route.run ? Number(route.run) : pin?.version === version ? pin.id : undefined
+  // A Seeder receipt identifies a version, while dispatch evidence identifies an exact attempt.
+  const run =
+    id != null
+      ? runs?.find((entry) => entry.execution_id === id)
+      : runs?.filter((entry) => !version || entry.version === Number(version)).at(-1)
+  useEffect(() => {
+    if (id == null && run) setPin({ version, id: run.execution_id })
+  }, [id, version, run])
+  return run
+}
 
 type SeedPlan = {
   day: string
@@ -71,7 +87,9 @@ function SeedForecast({ run, source }: { run: ExecutionFact; source: string }) {
               <div key={t.key.task_instance_id}>
                 <div className="line">
                   {data.kind === 'actual' && t.version != null ? (
-                    <button onClick={() => openTask(t.key, source)}>{t.key.task_instance_id}</button>
+                    <button onClick={() => openTask(t.key, source, {}, undefined, t.version)}>
+                      {t.key.task_instance_id}
+                    </button>
                   ) : (
                     <b>{t.key.task_instance_id}</b>
                   )}

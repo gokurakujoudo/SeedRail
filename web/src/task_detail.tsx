@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React from 'react'
 import { ArrowLeft, ArrowUpRight, History } from 'lucide-react'
 import {
   changeView,
@@ -17,9 +17,10 @@ import {
   useSnapshot,
   ViewPage,
 } from './desk_client'
-import { TaskDefinition } from './task_definition'
+import { TaskDefinition, usePinnedRun } from './task_definition'
 import { StatusBadge } from './desk_labels'
-import { ControlPanel, ExecutionLog } from './execution_panel'
+import { ControlPanel } from './execution_panel'
+import { ExecutionOutcome, ExecutionOutput } from './execution_outcome'
 import './execution_history.css'
 
 function DependencyList({
@@ -79,12 +80,8 @@ export function TaskDetail({
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
   const historyView = useSnapshot<ViewPage<ExecutionFact>>('executions?' + args, source)
   const t = current.error ? undefined : current.data
-  const [pinned, setPinned] = useState(0)
   const runs = historyView.error ? undefined : historyView.data?.items
-  useEffect(() => {
-    if (!pinned && runs?.length) setPinned(runs.at(-1)!.execution_id)
-  }, [runs, pinned])
-  const run = runs?.find((e) => e.execution_id === Number(route.run || pinned))
+  const run = usePinnedRun(runs, route)
   const displayRun = (id: number) => {
     const match = runs?.find((item) => item.execution_id === id)
     const version = match && match.version !== t?.version ? 'v' + match.version + ' · ' : ''
@@ -92,10 +89,7 @@ export function TaskDetail({
   }
   const error = current.error || historyView.error
   const missing = t?.decision?.evidence.filter((fact) => !fact.state) || []
-  const chooseRun = (id?: number) => {
-    if (id) changeView({ ...back, id: task.task_instance_id, date: task.as_of_date, source, run: String(id) })
-  }
-  const follow = (key: TaskKey) =>
+  const follow = (key: TaskKey, evidence?: InputFact) =>
     openTask(
       key,
       source,
@@ -108,6 +102,8 @@ export function TaskDetail({
             status: '',
           }
         : back,
+      evidence?.execution_id,
+      evidence?.task_instance_version,
     )
   return (
     <section className="card detail">
@@ -202,9 +198,19 @@ export function TaskDetail({
                   </>
                 )}
               </div>
+              {runs && !run && (route.run || route.runVersion) && (
+                <p role="alert">
+                  {route.run ? '找不到指定执行' : '找不到指定版本 v' + route.runVersion}，请从历史中选择。
+                </p>
+              )}
+              {run && run.version !== t.version && (
+                <p className="notice">
+                  正在查看历史版本 v{run.version}，人工操作作用于当前版本 v{t.version}。
+                </p>
+              )}
               <ControlPanel
                 task={t}
-                disabled={!!error || stale || !runs}
+                disabled={!!error || stale || !run}
                 stopping={!!runs?.some((e) => e.stop_pending)}
               />
               <div className="line">
@@ -231,7 +237,7 @@ export function TaskDetail({
                       key={e.execution_id}
                       title={executionTitle(e.execution_id)}
                       aria-pressed={run === e}
-                      onClick={() => chooseRun(e.execution_id)}
+                      onClick={() => openTask(task, source, back, e.execution_id)}
                     >
                       <span>
                         {showExecution(e.execution_number)} · v{e.version}　{e.state}
@@ -245,9 +251,7 @@ export function TaskDetail({
               {run && (
                 <>
                   <TaskDefinition run={run} source={source} />
-                  <p>
-                    Worker　{run.worker || '—'}　·　退出码 {run.exit_code ?? '—'}　{run.reason}
-                  </p>
+                  <ExecutionOutcome run={run} />
                   <p>
                     开始 {showTime(run.started_at)}　结束 {showTime(run.finished_at)}
                   </p>
@@ -265,18 +269,14 @@ export function TaskDetail({
                           key={i}
                           title={executionTitle(e.execution_id)}
                           className="upstream"
-                          onClick={() => follow(e.key)}
+                          onClick={() => follow(e.key, e)}
                         >
                           {e.key.task_instance_id} · {e.key.as_of_date} · {showEvidence(e)}
                         </button>
                       ))}
                     </>
                   )}
-                  {!error && !stale ? (
-                    <ExecutionLog key={run.execution_id} id={run.execution_id} source={source} />
-                  ) : (
-                    <small>日志不可用或未授权</small>
-                  )}
+                  {!error && !stale ? <ExecutionOutput run={run} source={source} /> : <small>日志不可用或未授权</small>}
                 </>
               )}
             </>

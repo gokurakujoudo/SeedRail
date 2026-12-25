@@ -11,6 +11,7 @@ from rpc_examples import make_seed
 from rpc_scenarios import run_scenario
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_management.management_command import parse_grants
 
 
 async def exercise_recovery(wire, engine, host):
@@ -75,7 +76,15 @@ async def exercise_recovery(wire, engine, host):
             assert (await desk.post("operations", json=rerun)).json()["status"] == "pending_lookup"
         service.next_check = 0
         await service.run_cycle()
-        assert (await desk.get("operations/retry")).json()["status"] == "confirmation_required"
+        pending = (await desk.get("operations/retry")).json()
+        assert pending["status"] == "confirmation_required" and pending["can_reconfirm"]
+        service.sessions.replace_grants(parse_grants("alice", "audit,task_execute@elsewhere"))
+        restricted = (await desk.get("operations/retry")).json()
+        assert restricted["status"] == "confirmation_required" and not restricted["can_reconfirm"]
+        assert (await desk.post("operations/retry/reconfirm", json={})).status_code == 403
+        service.sessions.replace_grants(
+            parse_grants("alice", "audit,task_execute,one_off_task_execute")
+        )
         assert (await desk.post("operations", json=rerun)).json()[
             "status"
         ] == "confirmation_required"

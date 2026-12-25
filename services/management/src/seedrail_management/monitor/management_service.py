@@ -224,7 +224,13 @@ class ManagementService(BrowserRequests):
             user.require_access("read_temporary" if cmd.one_off else "read_formal", cmd.scope)
             if row[1] and "frame" not in (saved := json.loads(row[1])):
                 return dict(saved)
-            return await self.lookup_request(cmd)
+            result = await self.lookup_request(cmd)
+            result["can_reconfirm"] = result.get(
+                "status"
+            ) == "confirmation_required" and user.allows_access(
+                "one_off_task_execute" if cmd.one_off else "task_execute", cmd.scope
+            )
+            return result
         params = dict(request.query_params)
         access = json.dumps(
             {
@@ -249,7 +255,7 @@ class ManagementService(BrowserRequests):
             limit = int(params.get("limit", "65536"))
             if offset < 0 or not 1 <= limit <= 262144:
                 raise ProtocolError("invalid_range", 422)
-            await self.call_scheduler(
+            authorized = await self.call_scheduler(
                 "executions/"
                 + str(request.path_params["eid"])
                 + "?"
@@ -257,6 +263,7 @@ class ManagementService(BrowserRequests):
             )
             if self.sessions.check_request(request) != user:
                 raise ProtocolError("grants_changed", 403)
+            params["source"] = str(authorized["source"])
             with self.db:
                 self.store.write_event(
                     user.principal,

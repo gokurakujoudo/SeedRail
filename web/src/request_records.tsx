@@ -83,12 +83,14 @@ export function ReceiptDetail({ id }: { id: string }) {
               执行 {showExecution(r.execution.execution_number)}　{r.execution.state}
             </p>
           )}
-          {r.status === 'confirmation_required' && !result.error && (
+          {r.status === 'confirmation_required' && r.can_reconfirm && !result.error && (
             <button disabled={busy} onClick={confirmAgain}>
               确认重新发送原请求
             </button>
           )}
-          {r.key && canAccess(session, 'view') && <button onClick={() => openTask(r.key, r.source)}>查看实例</button>}
+          {r.key && canAccess(session, 'view') && (
+            <button onClick={() => openTask(r.key, r.source, {}, r.execution_id)}>查看实例</button>
+          )}
         </>
       )}
     </article>

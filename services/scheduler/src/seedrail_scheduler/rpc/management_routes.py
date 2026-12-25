@@ -189,9 +189,12 @@ class ManagementRoutes(SeedRoutes):
             raise ProtocolError("runtime_changed")
         receipt = self.engine.operations.find_receipt(principal, request_id)
         eid = receipt.get("execution_id") if receipt else None
-        return self.stamp_view(
-            receipt=receipt, execution=self.read_execution(eid) if isinstance(eid, int) else None
-        )
+        execution = self.read_execution(eid) if isinstance(eid, int) else None
+        if execution:
+            # A receipt tracks one attempt. Its replacement may belong to another folder.
+            execution.pop("instance_state")
+            execution.pop("inputs")
+        return self.stamp_view(receipt=receipt, execution=execution)
 
     async def submit_operation(self, request: Request) -> dict[str, object]:
         """Apply one authenticated request without yielding between lookup and commit.

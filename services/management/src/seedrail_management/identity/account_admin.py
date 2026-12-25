@@ -13,7 +13,7 @@ from .web_sessions import WebSessions
 class AccountUpdate(WireRecord):
     """Select one operation and its complete replacement grants."""
 
-    action: Literal["grant", "disable", "enable", "password", "revoke"]
+    action: Literal["create", "grant", "disable", "enable", "password", "revoke"]
     user: DeskIdentity
     password: str = ""
 
@@ -78,7 +78,8 @@ def mount_accounts(app: FastAPI, sessions: WebSessions) -> None:
 
         :param request: Protected browser session and selected account.
         :returns: Whether the requested change was applied.
-        :raises ProtocolError: The administrator is not authorized or the target is protected.
+        :raises ProtocolError: The account is protected, the requested operation no longer
+            matches its existence, or a grant would add rights to an unknown folder.
         :raises ValueError: The submitted identity is invalid.
         """
         body = await request.body()
@@ -90,19 +91,28 @@ def mount_accounts(app: FastAPI, sessions: WebSessions) -> None:
         name = user.principal
         if name == "admin":
             raise ProtocolError("protected_account", 403)
-        before = db.execute("SELECT rights FROM principals WHERE name=?", (name,)).fetchone()
-        if not before and item.action != "password":
-            raise ProtocolError("unknown_account", 404)
-        if item.action == "grant":
-            for key in user.folders:
-                folder_path(db, key)
-            sessions.replace_grants(user)
-        elif item.action == "password":
-            sessions.set_password(name, item.password)
-        elif item.action == "revoke":
-            sessions.store.set_access(DeskIdentity(principal=name, rights=frozenset()))
-        else:
-            sessions.set_enabled(name, item.action == "enable")
+        with db:
+            # Serialize the existence check with CLI provisioning and grant changes.
+            db.execute("BEGIN IMMEDIATE")
+            before = db.execute("SELECT rights FROM principals WHERE name=?", (name,)).fetchone()
+            if item.action == "create":
+                if before:
+                    raise ProtocolError("account_exists", 409)
+            elif not before:
+                raise ProtocolError("unknown_account", 404)
+            if item.action == "grant":
+                previous = DeskIdentity.model_validate_json(before[0]).folders
+                for key, rights in user.folders.items():
+                    # Retired folders retain history. Only existing grants may survive.
+                    if key not in previous or not rights.issubset(previous[key]):
+                        folder_path(db, key)
+                sessions.replace_grants(user)
+            elif item.action in ("create", "password"):
+                sessions.set_password(name, item.password)
+            elif item.action == "revoke":
+                sessions.store.set_access(DeskIdentity(principal=name, rights=frozenset()))
+            else:
+                sessions.set_enabled(name, item.action == "enable")
         with db:
             sessions.store.write_event(
                 actor.principal,
