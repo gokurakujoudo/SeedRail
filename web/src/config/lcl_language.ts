@@ -89,6 +89,7 @@ function registerLanguage(api: MonacoApi) {
     inherit: true,
     rules: [
       { token: 'attribute.name', foreground: '1A4E77' },
+      { token: 'task.name', foreground: '1A4E77', fontStyle: 'bold' },
       { token: 'string', foreground: '006A4C' },
       { token: 'type', foreground: '71439D', fontStyle: 'bold' },
       { token: 'number', foreground: '92490C' },
@@ -171,7 +172,7 @@ function registerLanguage(api: MonacoApi) {
   })
 }
 
-export function createLclModel(api: MonacoApi, source: string) {
+export function createLclModel(api: MonacoApi, source: string, publish?: (keys: TemplateAnalysis['keys']) => void) {
   if (!registered.has(api)) {
     registerLanguage(api)
     registered.add(api)
@@ -180,11 +181,22 @@ export function createLclModel(api: MonacoApi, source: string) {
   function refreshDiagnostics() {
     const analysis = analyzeTemplate(model.getValue())
     results.set(model, analysis)
+    publish?.(analysis.keys)
     api.editor.setModelMarkers(
       model,
       'seedrail-lcl',
-      analysis.issues.map((issue) => ({
+      analysis.issues.map(({ first, ...issue }) => ({
         ...issue,
+        relatedInformation: first && [
+          {
+            resource: model.uri,
+            message: 'First declaration of ' + first.text,
+            startLineNumber: first.line,
+            endLineNumber: first.line,
+            startColumn: first.start + 1,
+            endColumn: first.start + first.text.length + 1,
+          },
+        ],
         source: 'SeedRail LCL',
         severity: api.MarkerSeverity.Error,
       })),

@@ -46,6 +46,7 @@ class ConfigService:
             "read",
             "check",
             "preview",
+            "format",
             *EDIT_ACTIONS,
             "receipt",
         ):
@@ -172,6 +173,17 @@ class ConfigService:
             return library.apply_change(owner, action, item, user)
         check_target(library.db, user, action, item)
         row = library.read_version(item)
+        if action == "format":
+            if row["official"] is not None or row["owner"] != owner:
+                raise ProtocolError("branch_owner_required", 403)
+            result = await asyncio.to_thread(
+                run_preview, format_only=True, source=check_source(item.source or "")
+            )
+            self.verify_user(request, user)
+            check_target(library.db, user, action, item)
+            library.read_version(item.model_copy(update={"stamp": row["stamp"]}))
+            check_source(result.get("source", ""))
+            return result
         source = check_source(row["source"])
         if action == "read":
             return dict(row)

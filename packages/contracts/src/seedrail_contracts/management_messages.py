@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
-from .control_actions import ControlAction
+from .control_actions import ControlAction, validate_priority
 from .rpc_messages import WireRecord
 from .task_definitions import InstanceKey, TaskSpec
 from .template_fields import CommandFields
@@ -32,6 +32,7 @@ class TemporaryTask(CommandFields):
 
     as_of_date: date
     folder_id: str = ""
+    priority: int = Field(default=2000, ge=1000, le=8000, strict=True)
 
     def freeze_task(self, identity: str) -> TaskSpec:
         """Apply the Seeder rules and the native Worker executable checks.
@@ -56,12 +57,22 @@ class TemporaryTask(CommandFields):
         return spec
 
 
+class DispatchGuard(WireRecord):
+    """Identify one observed reservation, including an unacknowledged reassignment."""
+
+    worker: str = Field(min_length=1)
+    execution_id: int = Field(ge=1, strict=True)
+    dispatch_seq: int = Field(ge=1, strict=True)
+
+
 class DeskControl(WireRecord):
     """Describe an action against a displayed task version.
 
     :param key: Logical task and date.
     :param action: Operator intent.
     :param expected_version: Definition observed before acting.
+    :param guarded_binding: Exact Worker assignment to stop, if specified.
+    :param priority: Optional precedence for this logical instance.
     :param reason: Optional explanation retained in the restricted request.
     """
 
@@ -69,6 +80,20 @@ class DeskControl(WireRecord):
     action: ControlAction
     expected_version: int = Field(ge=0, strict=True)
     reason: str = Field(default="", max_length=500)
+    guarded_binding: DispatchGuard | None = None
+    priority: int | None = Field(default=None, strict=True, ge=0, le=9999)
+
+    @model_validator(mode="after")
+    def check_priority(self) -> Self:
+        """Reject overrides on actions that do not run the task.
+
+        :returns: The unchanged command.
+        :raises ValueError: The priority is not valid for this action.
+        """
+        if self.guarded_binding and self.action != ControlAction.CANCEL:
+            raise ValueError(f"Use cancel to stop a Worker dispatch. Received {self.action}.")
+        validate_priority(self.action, self.priority)
+        return self
 
 
 class OperatorCommand(WireRecord):
@@ -104,6 +129,8 @@ class OperatorCommand(WireRecord):
             self.temporary
         ):
             raise ValueError("Provide one control or one server-assigned temporary task.")
+        if self.control:
+            validate_priority(self.control.action, self.control.priority, self.one_off)
         return self
 
     def get_key(self) -> InstanceKey:

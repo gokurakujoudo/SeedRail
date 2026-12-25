@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { verifyHeader } from './compact_headers.mjs'
 import { chromium } from 'playwright-core'
 
 const browser = await chromium.launch({
@@ -19,6 +20,8 @@ try {
   await page.getByRole('heading', { name: '任务监控' }).waitFor()
   await grid('group', 'market_close.UK', 'market_close.UK.primary_quotes', '2026-12-11')
   await button('market_close.UK.primary_quotes 2026-12-11 Failure').waitFor()
+  const tools = ':scope > button, .dateRange, form > button, select, input[name=limit]'
+  await verifyHeader(page, '.matrixBar', tools, false)
   assert.equal(await page.locator('.matrixCell').count(), 80)
   assert.equal(await page.locator('.matrixAxis > div').count(), 10)
   assert.ok(
@@ -74,9 +77,7 @@ try {
     assert.ok(
       await cell.evaluate((el) => {
         const style = getComputedStyle(el)
-        return (
-          style.outlineColor === 'rgb(255, 122, 0)' && parseInt(style.outlineWidth) >= 3 && Number(style.zIndex) > 0
-        )
+        return style.outlineColor === 'rgb(0, 0, 0)' && parseInt(style.outlineWidth) >= 3 && Number(style.zIndex) > 0
       }),
     )
   await verifySelection(button('market_close.UK.choose_quotes 2026-12-11 Success'))
@@ -108,7 +109,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await page.setViewportSize({ width: 1440, height: 900 })
   assert.equal(await up.count(), 2)
-  assert.equal(await up.first().getAttribute('stroke-width'), '2')
+  assert.equal(await up.first().getAttribute('stroke-width'), '3')
   assert.equal(await page.locator('#tip-upstream').getAttribute('markerWidth'), '6')
   assert.equal(await down.count(), 1)
   assert.notEqual(await up.first().getAttribute('stroke'), await down.first().getAttribute('stroke'))
@@ -119,7 +120,9 @@ try {
   await button('DAG').click()
   const dag = page.getByRole('dialog', { name: '任务 DAG' })
   await dag.waitFor()
+  await verifyHeader(page, '.taskDag .dagHeader', '.dagTools > button', false)
   assert.ok((await dag.locator('.dagNode').count()) > 2)
+  assert.ok((await dag.locator('.dagNode time[datetime]').count()) > 2)
   const canvas = dag.locator('.dagViewport')
   const matrix = () =>
     dag.locator('.dagStage').evaluate((el) => {
@@ -176,6 +179,7 @@ try {
   )
   const carry = button('fund_nav.UK.carry_nav 2026-12-14 Success')
   await carry.waitFor()
+  await verifyHeader(page, '.matrixBar', tools, false)
   const friday = button('fund_nav.UK.publish_nav 2026-12-11 Success')
   assert.ok((await friday.boundingBox()).x < (await carry.boundingBox()).x)
   await friday.hover()

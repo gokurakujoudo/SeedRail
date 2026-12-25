@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, Query, Request
+from seedrail_contracts.historical_seeds import HistoricalRequest
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_messages import SchedulerSettings
 from seedrail_contracts.rpc_transport import ProtocolError, verify_peer
@@ -10,9 +11,11 @@ from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.domain.execution_records import TaskControl
 
+from .history_registration import register_window
 from .instance_tree import group_instances
 from .runtime_access import RuntimeAccess
 from .seed_routes import SeedRoutes
+from .worker_activity import read_activity
 from .worker_sessions import WorkerSessions
 
 
@@ -29,8 +32,10 @@ class ManagementRoutes(SeedRoutes):
         super().__init__(driver, sorted(settings.workers))
         self.token = settings.management_token
         self.router = APIRouter(prefix="/v1/management", dependencies=[Depends(self.check_peer)])
+        self.router.post("/history", response_model=None)(self.process_history)
         self.router.post("/forecast", response_model=None)(self.forecast_seed)
         self.router.get("/grid", response_model=None)(self.read_grid)
+        self.router.post("/grid/resolve", response_model=None)(self.read_grid)
         self.router.get("/seeders", response_model=None)(self.list_seeders)
         self.router.get("/identity", response_model=None)(self.read_identity)
         self.router.get("/workers", response_model=None)(self.read_workers)
@@ -42,6 +47,18 @@ class ManagementRoutes(SeedRoutes):
         self.router.post("/commands", response_model=None)(self.submit_operation)
         self.router.post("/seeds/{submission}", response_model=None)(self.register_seed)
         self.router.get("/seeds/{submission}", response_model=None)(self.read_seed)
+
+    async def process_history(self, request: Request) -> dict[str, object]:
+        """Compare or commit an entire selection as one frame.
+
+        :param request: Private message from the Management journal.
+        :returns: Confirmable plan or submitted days.
+        :raises ValueError: Invalid envelope or task.
+        :raises ProtocolError: Invalid observation or selection.
+        """
+        return register_window(
+            self, HistoricalRequest.model_validate_json(await request.body(), strict=True)
+        )
 
     async def check_peer(self, request: Request) -> None:
         """Require a configured management-only credential.
@@ -77,12 +94,17 @@ class ManagementRoutes(SeedRoutes):
             owner=owner, scope=task.source.scope if task and task.source else ("",)
         )
 
-    async def read_workers(self) -> dict[str, object]:
-        """Sample routing health without extending a lease.
+    async def read_workers(
+        self, access: str, name: str = "", offset: int = Query(0, ge=0)
+    ) -> dict[str, object]:
+        """Sample only visible assignments without extending a lease.
 
-        :returns: Configured peers including those that never registered.
+        :param access: Verified directory grants.
+        :param name: Optional node selected for inspection.
+        :param offset: Number of visible historical assignments to skip.
+        :returns: Worker summary and optionally current and historical rows.
         """
-        return self.stamp_view(items=[self.read_worker(n) for n in self.names])
+        return read_activity(self, RuntimeAccess(self, access), name, offset)
 
     async def list_instances(
         self,
@@ -225,10 +247,16 @@ class ManagementRoutes(SeedRoutes):
             return prior
         event: TaskControl | SeedBatch
         if command.control:
-            event = TaskControl(key, command.control.action, command.control.expected_version)
+            event = TaskControl(
+                key,
+                command.control.action,
+                command.control.expected_version,
+                priority=command.control.priority,
+                guarded_binding=command.control.guarded_binding,
+            )
         else:
             assert command.temporary
-            if key in engine.tasks:
+            if key in engine.tasks or engine.has_pending_key(key):
                 raise ProtocolError("temporary_identity_conflict")
             spec = command.temporary.freeze_task(command.identity)
             event = SeedBatch(

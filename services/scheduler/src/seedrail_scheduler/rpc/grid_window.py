@@ -49,30 +49,28 @@ def center_window(
     )
 
 
-def select_series(scope: GridScope, anchor: str) -> dict[str, set[str]]:
-    """Find the authorized rows of a dynamic view, including an entirely future range.
+def select_series(scope: GridScope, anchor: str) -> set[str]:
+    """Find authorized handoffs that could participate in a projected dependency.
+
+    A historical anchor can have an entirely future date range. New cross-group
+    relationships can only be identified after the active templates are evaluated.
 
     :param scope: Visible traversal of the selected dates.
     :param anchor: Persistent task ID.
-    :returns: Visible logical task IDs per group, excluding private neighbors.
+    :returns: Group identifiers with visible, registered Seeders.
     """
     reader = scope.reader
     tasks = reader.engine.tasks
-    if not scope.roots:
-        latest = max(
-            (k for k in tasks if k.task_instance_id == anchor and reader.permits_key(k)),
-            default=None,
-        )
-        if not latest:
-            return {}
-        scope = GridScope(reader, [latest], scope.limit)
-        scope.trace_links([])
-    groups: dict[str, set[str]] = {}
-    for key in scope.chosen - scope.masked:
-        source = tasks[key].source
-        if source:
-            groups.setdefault(source.task_group_id, set()).add(key.task_instance_id)
-    return groups
+    if not any(
+        key.task_instance_id == anchor and task.source and reader.permits_task(task)
+        for key, task in tasks.items()
+    ):
+        return set()
+    return {
+        item.source.task_group_id
+        for item in tasks.values()
+        if item.source and item.spec.task_id == "seeder" and reader.permits_task(item)
+    }
 
 
 def find_handoffs(
@@ -88,7 +86,7 @@ def find_handoffs(
     :returns: Internal inputs for Management only. Never pass bindings to the browser.
     """
     reader = scope.reader
-    groups: dict[str, set[str]] = {group: set()} if group else select_series(scope, anchor)
+    groups = {group} if group else select_series(scope, anchor)
     dates: dict[str, dict[date, list[str]]] = {name: {} for name in groups}
     for key, instance in reader.engine.tasks.items():
         if instance.source and instance.source.task_group_id in dates and key.as_of_date <= end:
@@ -137,7 +135,6 @@ def find_handoffs(
                             blocked=task.phase
                             if task.phase in TERMINAL_STATES or task.phase == TaskState.PAUSED
                             else None,
-                            rows=sorted(groups[name]),
                         )
                     )
             partial_days = {}

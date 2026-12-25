@@ -1,0 +1,101 @@
+/* The controls set the minimum size. Wrapped or touch rows can grow naturally. */
+:root {
+  --navigation-height: 44px;
+  --panel-height: calc(var(--control-height) + 2 * var(--space-2));
+  --panel-gap: var(--space-3);
+}
+
+.mast > .brand {
+  width: 108px;
+  max-height: 36px;
+  object-fit: contain;
+}
+
+.workspace :is(
+  .pageTitle, .cardTitle, .matrixBar, .filters, .configLine:not([role]),
+  .reviewHeader > .prBar:first-child, .reviewTabs, .seedDesk header.line,
+  .taskForm > h2:first-child, .accountDesk > .buttons:first-child, .detail > .line:has(h2)
+),
+.taskDag .dagHeader {
+  min-height: var(--panel-height);
+  min-width: 0;
+  align-items: center;
+  align-content: center;
+  row-gap: var(--space-2);
+  column-gap: var(--panel-gap);
+  padding-block: 0;
+  margin-block: 0;
+  flex-shrink: 0;
+}
+
+.workspace :is(.pageTitle, .matrixBar, .cardTitle, .filters, .configLine, .reviewTabs, .seedDesk header.line),
+.taskDag .dagHeader {
+  padding-inline: var(--space-3);
+}
+
+.workspace :is(.pageTitle, .matrixBar),
+.workspace .seedDesk article header.line {
+  padding-inline: 0;
+}
+
+.workspace .seedDesk article {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.workspace .reviewHeader {
+  padding-block: 0;
+}
+
+.workspace :is(.pageTitle h1, .matrixBar > strong, .reviewDesk > .configLine h2) {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.workspace :is(.cardTitle h2, .configLine h2, .reviewHeader h2, .seedDesk header h2, .taskForm > h2) {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.workspace :is(.pageTitle, .cardTitle, .matrixBar, .filters, .configLine, .reviewTabs, .seedDesk header.line)
+  :is(button, select, input):not(.dateRange *, [type='checkbox'], [type='radio']),
+.taskDag .dagHeader button {
+  height: var(--control-height);
+  min-height: var(--control-height);
+  padding-block: 0;
+  margin-block: 0;
+  white-space: nowrap;
+}
+
+.workspace :is(.cardTitle, .filters, .accountDesk > .buttons:first-child) {
+  flex-wrap: wrap;
+}
+
+.workspace :is(.filters, .accountDesk > .buttons:first-child) > label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.workspace :is(.filters, .accountDesk > .buttons:first-child) > label :is(input, select) {
+  min-width: 0;
+  margin-block: 0;
+}
+
+.workspace .matrixBar form {
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow: visible;
+}
+
+@media (max-width: 1000px) {
+  .workspace .matrixBar {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .workspace .matrixBar form {
+    justify-content: flex-start;
+    flex: 1 1 100%;
+  }
+}

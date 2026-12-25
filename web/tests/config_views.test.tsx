@@ -80,6 +80,8 @@ beforeEach(() => {
     editor: {
       createModel: () => ({ getValue: () => text, dispose: vi.fn() }),
       create: () => ({
+        onDidChangeCursorPosition: vi.fn(),
+        onDidScrollChange: vi.fn(),
         onDidChangeModelContent: (fn: () => void) => {
           updateCode = fn
         },

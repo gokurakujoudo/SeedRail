@@ -1,38 +1,18 @@
 import React, { useContext, useState } from 'react'
 import { CalendarPlus, Play, Sprout } from 'lucide-react'
-import {
-  canAccess,
-  SessionContext,
-  sendRequest,
-  showTime,
-  useSnapshot,
-  openTask,
-  readRoute,
-  type ExecutionFact,
-} from '../desk_client'
+import { SessionContext, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
 import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries, type SeederInstance } from './seed_form'
-import { TemplateSource } from './template_source'
+import { SeedHistory, labels } from './seed_history'
 import './seed_styles.css'
 
 type SeedResult = {
+  batch?: string
   status: string
   series: string
   confirmation?: string
   group: string
   day: string
   existing: SeederInstance
-}
-const labels: Record<string, string> = {
-  active: '激活',
-  inactive: '模板未激活',
-  paused: '已暂停',
-  broken: '断链',
-  waiting: '等待切换',
-  pending: '待核实',
-  registered: '已登记',
-  rejected: '登记失败',
-  inactive_group: '模板未激活，已跳过',
-  existing_seeder: '已保留同日 Seeder',
 }
 
 function showValues(parameters: Record<string, unknown>) {
@@ -50,6 +30,7 @@ export function SeedWorkspace() {
     'seeders',
   )
   const [choice, choose] = useState(''),
+    [batch, track] = useState(''),
     [mode, setMode] = useState(
       /^[1-9]\d*$/.test(target.execution) && target.source && target.template ? 'linked' : 'info',
     ),
@@ -104,8 +85,9 @@ export function SeedWorkspace() {
       if (result.status === 'confirm') throw Error('同日实例已变化，请刷新后重新确认。')
       await refetch()
       choose(result.series)
+      track(result.batch ?? '')
       show('info')
-      report(labels[result.status])
+      report(result.batch ? '补登记请求 · ' + result.batch.slice(0, 12) : labels[result.status])
     } catch (e) {
       report((e as Error).message)
     } finally {
@@ -131,6 +113,7 @@ export function SeedWorkspace() {
             className="seedChoice"
             onClick={() => {
               choose(g.series)
+              track('')
               show('info')
             }}
           >
@@ -151,7 +134,7 @@ export function SeedWorkspace() {
             locked={mode === 'rerun' ? selected : undefined}
             prefill={prefill}
             busy={busy}
-            submit={(body) => perform('run', body)}
+            submit={(body, route) => perform(route ?? 'run', body)}
             close={() => show('info')}
           />
         ) : selected ? (
@@ -173,9 +156,16 @@ export function SeedWorkspace() {
                 </button>
               )}
             </header>
-            <h3>运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
+            <h3>所选编排运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
             <ValueGrid values={selected.parameters} />
-            <SeedHistory canRead={!!source?.can_read} key={selected.series} group={selected} source={data!.source} />
+            <SeedHistory
+              canRead={!!source?.can_read}
+              key={selected.series + batch}
+              group={selected}
+              groups={groups}
+              source={data!.source}
+              initialBatch={batch}
+            />
           </>
         ) : linked ? (
           <p role="status">
@@ -191,70 +181,5 @@ export function SeedWorkspace() {
         )}
       </article>
     </section>
-  )
-}
-
-function SeedHistory({ group, source, canRead }: { group: SeedSeries; source: string; canRead: boolean }) {
-  const [id, setId] = useState('')
-  const run = group.history.find((h) => h.created === id) ?? group.link ?? group.history[0]
-  const canView = canAccess(useContext(SessionContext), 'view')
-  return (
-    <>
-      <header className="line">
-        <h3>
-          Seeder 参数 · {run.day} · main v{run.official}
-        </h3>
-        {canRead && <TemplateSource key={run.version} template={group.template} version={run.version} />}
-        {run.instance?.current && canView && (
-          <button onClick={() => openTask({ task_instance_id: 'seeder.' + run.group, as_of_date: run.day }, source)}>
-            查看任务实例
-          </button>
-        )}
-      </header>
-      {run.include ? (
-        <ValueGrid
-          values={{
-            next_seeder_date: run.target,
-            ...Object.fromEntries(
-              Object.entries(run.seeder).filter(([k, v]) => !['key', 'task_id', 'env', 'cwd'].includes(k) && v != null),
-            ),
-          }}
-        />
-      ) : (
-        <p>{labels[run.reason] ?? '本次只生成普通任务'}</p>
-      )}
-      <h3>Seed 历史 · {group.history.length}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>业务日期</th>
-            <th>组 ID</th>
-            <th>触发</th>
-            <th>普通任务</th>
-            <th>登记结果</th>
-            <th>Seeder 状态</th>
-            <th>请求时间</th>
-          </tr>
-        </thead>
-        <tbody>
-          {group.history.map((h) => (
-            <tr key={h.created} aria-selected={run.created === h.created} onClick={() => setId(h.created)}>
-              <td>
-                <button className="textButton">{h.day}</button>
-              </td>
-              <td>{h.group}</td>
-              <td>{h.actor ?? '自动'}</td>
-              <td>{h.count}</td>
-              <td>{labels[h.status]}</td>
-              <td>
-                {h.instance && 'v' + h.instance.version + ' · ' + h.instance.state}{' '}
-                {labels[h.reason] ?? (!h.include ? '仅普通任务' : '')}
-              </td>
-              <td>{showTime(h.created)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
   )
 }

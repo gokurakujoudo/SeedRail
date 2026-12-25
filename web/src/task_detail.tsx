@@ -18,6 +18,7 @@ import {
   ViewPage,
 } from './desk_client'
 import { TaskDefinition, usePinnedRun } from './task_definition'
+import { VersionComparison } from './version_comparison'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel } from './execution_panel'
 import { ExecutionOutcome, ExecutionOutput } from './execution_outcome'
@@ -175,6 +176,7 @@ export function TaskDetail({
                     '有效结果 ' +
                       (t.best_result.execution_id ? displayRun(t.best_result.execution_id) : t.best_result.state)}
                 {runs && <span>执行次数 {runs.length}</span>}
+                {t.priority != null && <span>派发优先级 {t.priority}</span>}
               </p>
               <div className="notice">
                 <b>
@@ -217,6 +219,7 @@ export function TaskDetail({
                 <h3>
                   <History size={16} /> 执行历史
                 </h3>
+                {runs && !stale && <VersionComparison key={source + String(args)} runs={runs} task={task} />}
                 {run && run.execution_id !== t.latest_id && (
                   <small title={executionTitle(t.latest_id)}>
                     已有新执行 {displayRun(t.latest_id)}，当前视图保持不变

@@ -65,7 +65,7 @@ def test_self_cycle_conflicts_and_immutable_definition():
     assert register_batch(graph, [TaskSpec(a), TaskSpec(a)]) == {a}
     assert register_batch(graph, [TaskSpec(a, priority=1)]) == {a}
     assert graph.tasks[a].spec.priority == 1
-    assert graph.versions[a][0].spec.priority == 0
+    assert graph.versions[a][0].spec.priority == 3000
 
 
 def register_batch(graph, specs):

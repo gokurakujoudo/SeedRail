@@ -48,7 +48,7 @@ describeField(
 )
 describeField('tasks.initial_state', 'str', '默认 "Initialized"。设为 "Paused" 可在 Seed 后等待人工恢复。')
 describeField('tasks.tags', 'list[str]', '筛选能满足全部标签的 Worker。')
-describeField('tasks.priority', 'int', '任务的派发优先级，默认为 0。')
+describeField('tasks.priority', 'int', '派发优先级为 0 至 9999 的整数，默认 3000。符合派发条件时数值大的先派发。')
 describeField('tasks.not_before', 'datetime | None', '最早启动时刻。用 at_time 合并日期和带时区的时刻。')
 describeField('tasks.deadline', 'datetime | None', '派发截止时刻，须带时区且不早于 not_before。')
 describeField('tasks.timeout', 'timedelta | None', '进程树的运行时限，须为正时长。')

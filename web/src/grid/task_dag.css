@@ -129,16 +129,24 @@ dialog.taskDag {
   font-size: 13px;
 }
 .dagNode small {
+  flex: 1;
   font-weight: 400;
   font-size: 11px;
 }
 .dagNode span {
-  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font: 11px Arial, sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dagNode i {
+.dagNode time {
   margin-left: auto;
+  color: var(--sub);
+  font-size: 10px;
+}
+.dagNode i {
   flex: none;
   width: 8px;
   height: 8px;

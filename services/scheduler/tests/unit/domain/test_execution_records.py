@@ -3,6 +3,7 @@
 import pytest
 from scenarios.cash_scenario import BALANCE, CUTOFF
 from scenarios.settlement_scenario import make_settlement_key
+from seedrail_contracts.management_messages import DispatchGuard
 from seedrail_contracts.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     TaskControl,
@@ -19,6 +20,19 @@ def test_reject_ambiguous_rerun():
     """
     with pytest.raises(ValueError, match="rerun.*roll_balance.*Mark as Ready.*Force Rerun"):
         TaskControl(BALANCE, "rerun")
+
+
+@pytest.mark.parametrize("action", ["pause", "resume", "force_rerun"])
+def test_reject_misdirected_stop(action):
+    """Keep a cash Worker stop from controlling another attempt after a retry.
+
+    :param action: Instance action sent with a dispatch-specific stop guard.
+    :returns: None.
+    :raises AssertionError: The scheduler accepts a guard that the operation would ignore.
+    """
+    guard = DispatchGuard(worker="cash", execution_id=41, dispatch_seq=1)
+    with pytest.raises(ValueError, match=f"cancel.*{action}.*roll_balance"):
+        TaskControl(BALANCE, action, 0, guarded_binding=guard)
 
 
 @pytest.mark.parametrize(

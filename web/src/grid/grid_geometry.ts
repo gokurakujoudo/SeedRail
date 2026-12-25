@@ -5,7 +5,7 @@ export const width = 48,
   left = 192,
   top = 46,
   square = 24
-type CellPosition = { x: number; y: number; t: GridCell }
+type CellPosition = { x: number; y: number }
 type GridPoint = [number, number]
 type CellLink = { a: string; b: string }
 
@@ -49,7 +49,7 @@ export function connectCells<T extends CellLink>(
   const x = center.x + width / 2
   const y = center.y + height / 2
   const gap = square / 2 + 1
-  const focusGap = square / 2 + 3
+  const focusGap = square / 2 + 4
   const routes = links.flatMap((link) => {
     const incoming = link.b === focus
     const peer = coords.get(incoming ? link.a : link.b)

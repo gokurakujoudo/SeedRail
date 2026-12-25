@@ -4,6 +4,7 @@ import heapq
 from dataclasses import replace
 from datetime import datetime
 
+from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import (
     TERMINAL_STATES,
@@ -84,6 +85,11 @@ class StepScheduler(VersionScheduler):
         if direct:
             self._waiting.append(VersionRequest(direct, None))
         self._waiting.extend(VersionRequest(e.tasks, e) for e in events if isinstance(e, SeedBatch))
+        self._waiting.extend(
+            VersionRequest(tuple(t for d in e.days for t in d.tasks), e.days[0], e.days)
+            for e in events
+            if isinstance(e, HistoricalWindow)
+        )
         self.process_requests()
 
         # A completion takes precedence over a simultaneous timeout.
@@ -169,7 +175,7 @@ class StepScheduler(VersionScheduler):
                 frame.control_errors.append(" ".join(frame.rejected[start:]))
             case _:
                 # Registration consumed every TaskSpec before this event pass.
-                assert not isinstance(event, (TaskSpec, SeedBatch))
+                assert not isinstance(event, (TaskSpec, SeedBatch, HistoricalWindow))
                 record_feedback(self, event)
 
     def _evaluate_task(self, task: TaskInstance) -> None:

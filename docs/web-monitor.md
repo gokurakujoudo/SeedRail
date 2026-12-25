@@ -1,8 +1,10 @@
-# SeedRail 0.0.10 · 本机 Web 监控台
+# SeedRail 0.0.11 · 本机 Web 监控台
+
+从 Seeder 页发起[历史补登记](historical-seeds.md)。切换到[任务 Grid](runtime-grid.md)可核对接续来源和依赖，任务详情可比较不同版本。Worker 页点击节点名查看当前派发和历史。停止按钮只作用于选中的派发，收到停止确认后才释放槽位。
 
 Management 直接提供登录页和业务 API。值班员可以追查周一估值在等哪一天的行情，查看获授权的执行日志，提交临时核对，或对当前任务实例执行人工操作。[配置管理](config-editor.md)包括模板文件、单文件编辑、版本比较、[配置 PR 与文件夹审批策略](config-reviews.md)。配置与运行独立授权。参阅[两种 Grid 和执行预览](runtime-grid.md)。
 
-桌面监控台的顶部导航高 44 像素。任务、Worker、配置、Seeder 和请求页面共用 2、4、8、12、16 像素的间距。任务列表每行高 30 像素，Grid 的日期列宽 48 像素，任务行高 36 像素。列表、Grid 和详情可独立滚动，切换选中项时保留工作区。
+桌面监控台的顶部导航高 44 像素，单行标题和工具栏统一高 36 像素，控件高 28 像素。窄窗口允许操作栏折行，触屏保留较大的点击区域。任务、Worker、配置、Seeder 和请求页面共用 2、4、8、12、16 像素的间距。任务列表每行高 30 像素，Grid 的日期列宽 48 像素，任务行高 36 像素。列表、Grid 和详情可独立滚动，切换选中项时保留工作区。
 
 ## 安装和开通账号
 
@@ -12,7 +14,7 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.10-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.11-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password

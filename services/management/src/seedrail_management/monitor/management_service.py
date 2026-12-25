@@ -273,14 +273,12 @@ class ManagementService(BrowserRequests):
                     context=f"{stream} offset={offset} limit={limit}",
                 )
         else:
-            if path == "workers":
-                user.require_access("task_view", ("",))
-            elif not user.allows_access("read_temporary"):
+            if not user.allows_access("read_temporary"):
                 user.require_access("task_view")
             params["access"] = access
         if "eid" in request.path_params:
             path = path.replace("{eid:int}", str(request.path_params["eid"]))
         result = await self.call_scheduler(path + "?" + urlencode(params))
         if path == "grid":
-            await enrich_grid(self.db, user, result, int(params.get("limit", "600")))
+            await enrich_grid(self.db, user, result, params, self.seed_service.delivery)
         return result

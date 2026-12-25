@@ -1,10 +1,13 @@
 """Record dependency evidence, task attempts and simulated worker events."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 
 from seedrail_contracts.control_actions import ControlAction as ControlAction
+from seedrail_contracts.control_actions import validate_priority
+from seedrail_contracts.historical_seeds import HistoricalWindow
+from seedrail_contracts.management_messages import DispatchGuard
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import TERMINAL_STATES, InstanceKey, TaskSpec, TaskState
 from seedrail_contracts.worker_dispatch import ExecutionReport, StopReason
@@ -151,12 +154,14 @@ class TaskInstance:
     :param state: State visible to downstream tasks.
     :param decision: Most recent dependency verdict, if evaluated.
     :param retry_at: Earliest time an automatic retry may start.
-    :param retries_used: Retries consumed since seed or the last forced run.
+    :param retries_used: Automatic retries consumed for the current version.
     :param active_id: Only open execution, if any.
     :param result_id: Execution supporting the visible result, if any.
     :param attempts: Execution IDs in creation order.
     :param abolished_through: Last attempt number covered by a withdrawal, initially zero.
     :param phase: Scheduling phase of the most recent attempt or withdrawal.
+    :param historical: Whether a historical submission introduced this version.
+    :param registered_priority: Original dispatch precedence before any manual revisions.
     :param best_result: Highest-ranked valid result, even while hidden by a new attempt.
     """
 
@@ -173,6 +178,8 @@ class TaskInstance:
     abolished_through: int = field(init=False, default=0)
     phase: TaskState = field(init=False)
     best_result: TaskResult | None = field(init=False, default=None)
+    registered_priority: int | None = None
+    historical: bool = False
 
     def __post_init__(self) -> None:
         """Start scheduling at the supplied initial state.
@@ -185,14 +192,17 @@ class TaskInstance:
         if self.state in TERMINAL_STATES:
             self.best_result = TaskResult(self.state, self.result_id, self.task_instance_version)
 
-    def update_phase(self, phase: TaskState, completed: TaskExecution | None = None) -> None:
-        """Advance the current attempt and keep the best completed execution as evidence.
+    def get_registered_spec(self) -> TaskSpec:
+        """Recover the business definition independently of operator priority changes.
 
-        Waiting and active work mask all previous outcomes. A terminal phase
-        publishes the highest-ranked result, taking the latest on a tie.
-        An operator withdrawal has no completed execution and invalidates all
-        successes through the current attempt number. An abolished attempt
-        alone does not withdraw earlier successes.
+        :returns: Original frozen definition to compare with an ordinary Seed.
+        """
+        if self.registered_priority is None:
+            return self.spec
+        return replace(self.spec, priority=self.registered_priority)
+
+    def update_phase(self, phase: TaskState, completed: TaskExecution | None = None) -> None:
+        """Prefer active work, then the best valid outcome, breaking ties by recency.
 
         :param phase: Scheduling progress, including any delay before a retry.
         :param completed: Attempt closed by this event, if any.
@@ -219,10 +229,8 @@ class TaskInstance:
             candidate = TaskResult(
                 outcome, completed.execution_id if completed else None, self.task_instance_version
             )
-            if (
-                self.best_result is None
-                or candidate.get_priority() >= self.best_result.get_priority()
-            ):
+            best = self.best_result
+            if best is None or candidate.get_priority() >= best.get_priority():
                 self.best_result = candidate
         self.state, self.result_id = phase, None
         if phase in TERMINAL_STATES:
@@ -237,18 +245,22 @@ class TaskControl:
 
     :param key: Logical instance selected by the operator.
     :param expected_version: Definition seen by a remote operator.
+    :param guarded_binding: Optional Worker binding for a targeted cancellation.
+    :param priority: Optional override applied only when the effective value changes.
     :param action: Action to apply after worker reports.
     """
 
     key: InstanceKey
     action: ControlAction
     expected_version: int | None = None
+    priority: int | None = None
+    guarded_binding: DispatchGuard | None = None
 
     def __post_init__(self) -> None:
         """Validate the requested action before it can bypass normal scheduling.
 
         :returns: None.
-        :raises ValueError: The action does not identify a supported operator command.
+        :raises ValueError: The action, dispatch guard or requested priority is invalid.
         """
         try:
             object.__setattr__(self, "action", ControlAction(self.action))
@@ -257,14 +269,14 @@ class TaskControl:
                 f"Unknown action {self.action!r} for {self.key}. "
                 "For manual execution, choose Mark as Ready or Force Rerun."
             ) from exc
+        if self.guarded_binding and self.action != ControlAction.CANCEL:
+            raise ValueError(f"Worker stops require cancel. Received {self.action} for {self.key}.")
+        validate_priority(self.action, self.priority)
 
 
 @dataclass(frozen=True)
 class ExecutionSuperseded:
     """Confirm that a new task version has stopped the old execution.
-
-    The scheduler may emit this immediately for an undispatched attempt.
-    Dispatched work requires confirmation that the worker has stopped it.
 
     :param execution_id: Old attempt that can no longer start or run.
     """
@@ -276,6 +288,7 @@ type SchedulerEvent = (
     WorkerUpdate
     | TaskSpec
     | SeedBatch
+    | HistoricalWindow
     | WorkerSnapshot
     | ExecutionAccepted
     | ExecutionStarted

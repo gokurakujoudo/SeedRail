@@ -140,7 +140,9 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
               <input
                 name={k}
                 type={i < 2 ? 'datetime-local' : i < 6 ? 'number' : 'text'}
-                min={i > 2 && i < 6 ? 0 : undefined}
+                min={k === 'priority' ? 1000 : i > 2 && i < 6 ? 0 : undefined}
+                max={k === 'priority' ? 8000 : undefined}
+                placeholder={k === 'priority' ? '默认 2000 · 1000–8000' : undefined}
               />
             </label>
           ))}
@@ -217,6 +219,7 @@ function PreviewPanel({ id }: { id: string }) {
       {r?.status === 'preview' && !view.error && (
         <>
           <p>核对原命令后再确认。提交后无法从历史中取回完整命令。</p>
+          <p>派发优先级　{String(r.definition?.priority ?? 2000)}</p>
           <pre>{JSON.stringify(r.definition, null, 2)}</pre>
           <button className="primary" disabled={sending || blocked || view.isFetching} onClick={confirmPreview}>
             确认提交

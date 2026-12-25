@@ -111,7 +111,7 @@ function SignIn({
               退出登录
             </button>
           )}
-          <footer>SeedRail　/　0.0.10　·　本机服务</footer>
+          <footer>SeedRail　/　0.0.11　·　本机服务</footer>
         </form>
       </section>
     </main>

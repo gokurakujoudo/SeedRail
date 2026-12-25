@@ -39,6 +39,7 @@ export type TaskRecord = {
   key: TaskKey
   source: string
   version: number
+  priority?: number | null
   limited?: boolean
   restricted?: boolean
   owner?: string
@@ -57,6 +58,9 @@ export type TaskRecord = {
   best_result?: { state: string; execution_id: number; task_instance_version: number }
 }
 export type ExecutionFact = {
+  version_created_at?: string
+  version_origin?: string
+  priority_summary?: Record<string, number>
   definition?: {
     depends?: FeedNode
     expected_exit_codes?: number[] | null
@@ -102,6 +106,9 @@ export type WorkerRecord = {
 export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
 export type DeskReceipt = {
   can_reconfirm?: boolean
+  priority?: number
+  previous_priority?: number
+  remaining_retries?: number
   key: TaskKey
   request_id: string
   status: string
@@ -140,6 +147,17 @@ export const actions: RouteState = {
   temporary: '新建临时任务',
 }
 export const meanings: RouteState = {
+  history_changed: '原任务或派发已变化，请返回重新预览',
+  version_pending: '选中的业务日正在换版，请等待完成后重试',
+  empty_window: '日期段内没有该组的业务日',
+  inverted_window: '所选任务最晚启动早于最早启动，请调整截止时间或换版范围',
+  scheduler_unavailable: '无法连接 Scheduler，请稍后核对登记回执',
+  invalid_range: '请核对起止业务日，日期段内不能生成接续 Seeder',
+  request_changed: '请求内容已改变，请重新预览',
+  folder_conflict: '任务与其他目录存在权限冲突，请核对登记范围',
+  invalid_deadline: '请填写带时区的最晚启动时间',
+  invalid_selection: '请核对要换版的任务',
+  unknown_worker: '节点不可见，请返回列表',
   series_changed: '当前模板会改变已保存参数。如需新建编排，请使用手工 Seed。',
   inactive_group: '任务组未激活或已禁用，不能执行 Seed',
   seeder_changed: 'Seeder 已变化，请刷新后重新确认',
@@ -196,8 +214,7 @@ export function canAccess(s: DeskSession, right: string) {
   const grants = [...s.rights, ...Object.values(s.folders ?? {}).flat()]
   const read = ['audit', 'task_execute', 'task_view', 'one_off_task_execute']
   if (right === 'accounts') return s.principal === 'admin' || s.rights.includes('audit')
-  if (right === 'workers') return s.rights.some((r) => read.slice(0, 3).includes(r))
-  if (right === 'view') return grants.some((r) => read.includes(r))
+  if (right === 'workers' || right === 'view') return grants.some((r) => read.includes(r))
   if (right === 'config_view') return grants.some((r) => r.startsWith('task_group_config_') || r === 'audit')
   if (right === 'seeders') return grants.some((r) => r === 'task_execute' || r === 'audit')
   return grants.includes(right === 'temporary' ? 'one_off_task_execute' : right)

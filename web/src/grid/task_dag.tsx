@@ -1,6 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Crosshair, Maximize, Minus, Network, Plus, X } from 'lucide-react'
+import { showTime } from '../desk_client'
 import { getId, type GridCell } from './grid_order'
 import { layoutTasks, nodeHeight, nodeWidth } from './dag_layout'
 import './task_dag.css'
@@ -232,6 +233,10 @@ const DagDrawing = React.memo(function DagDrawing({ plan, focus, selectNode }: D
       {plan.nodes.map(({ id, x, y, cell }) => {
         const name = cell.key.task_instance_id
         const group = cell.masked ? '' : cell.group
+        const updated = cell.masked ? null : cell.state_changed_at
+        const local = updated && new Date(updated)
+        const stamp = local && local.toTimeString().slice(0, 8)
+        const title = cell.masked ? name : cell.task_id || name
         const label = [name, cell.key.as_of_date, cell.state].join(' ')
         return (
           <button
@@ -239,17 +244,24 @@ const DagDrawing = React.memo(function DagDrawing({ plan, focus, selectNode }: D
             className="dagNode"
             aria-pressed={id === focus.id}
             aria-label={label}
-            title={label}
+            title={updated ? label + ' · 状态更新 ' + showTime(updated) : label}
             disabled={cell.masked}
             style={{ left: x, top: y, width: nodeWidth, height: nodeHeight }}
             onClick={() => selectNode(id, x, y)}
           >
-            <b>{group && name.startsWith(group + '.') ? name.slice(group.length + 1) : name}</b>
-            <small>{group}</small>
+            <b>{title}</b>
             <span>
-              {cell.key.as_of_date.slice(2)}
+              <small>{group}</small>
+              {cell.key.as_of_date}
+            </span>
+            <span>
               <i className="stateSwatch" data-state={cell.state} />
               {cell.state}
+              {local && (
+                <time dateTime={updated!} title={showTime(updated!)}>
+                  {String(local.getMonth() + 1).padStart(2, '0')}/{String(local.getDate()).padStart(2, '0')} {stamp}
+                </time>
+              )}
             </span>
           </button>
         )

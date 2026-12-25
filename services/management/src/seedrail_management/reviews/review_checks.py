@@ -69,7 +69,7 @@ def queue_attempt(db: sqlite3.Connection, pr: int, revision: int) -> None:
     :raises sqlite3.Error: The attempt could not be queued.
     """
     db.execute(
-        "INSERT INTO review_checks(pr,revision,started,checker) VALUES(?,?,?,'0.0.10')",
+        "INSERT INTO review_checks(pr,revision,started,checker) VALUES(?,?,?,'0.0.11')",
         (pr, revision, current_time()),
     )
 

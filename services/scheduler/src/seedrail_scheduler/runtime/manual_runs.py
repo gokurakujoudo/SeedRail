@@ -4,19 +4,58 @@ from dataclasses import replace
 
 from seedrail_contracts.task_definitions import TERMINAL_STATES, TaskState
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskInstance
+from seedrail_scheduler.domain.frame_events import StateChange
+from seedrail_scheduler.domain.status_events import record_instance
 
 from .execution_lifecycle import ExecutionLifecycle
 
 
-def request_run(runtime: ExecutionLifecycle, task: TaskInstance, action: ControlAction) -> None:
+def revise_priority(runtime: ExecutionLifecycle, task: TaskInstance, value: int) -> TaskInstance:
+    """Apply a priority-only version without rerunning the template or importing a new Seed.
+
+    :param runtime: Single writer processing the validated command.
+    :param task: Existing terminal task or undispatched wait.
+    :param value: New dispatch priority, distinct from the current value.
+    :returns: Published version awaiting its first manual execution.
+    """
+    key = task.spec.key
+    reason = f"Dispatch priority for {key} changed from {task.spec.priority} to {value}."
+    if task.active_id is not None:
+        outcome = TaskState.ERROR if task.phase == TaskState.PAUSED else TaskState.ABOLISHED
+        runtime.finish_execution(task, outcome, superseded=True, error=reason)
+    history = runtime.graph.versions[key]
+    current = TaskInstance(
+        replace(task.spec, priority=value),
+        task_instance_version=len(history),
+        source=task.source,
+        registered_priority=task.get_registered_spec().priority,
+    )
+    # A manual release bypasses the seed-only initial state and skip expression.
+    current.state = current.phase = TaskState.INITIALIZED
+    current.best_result = task.best_result
+    history.append(current)
+    runtime.tasks[key] = current
+    frame = runtime.current_frame
+    frame.changes.append(StateChange(key, task.state, current.state, reason))
+    record_instance(frame.notifications, current, task.state, reason)
+    return current
+
+
+def request_run(
+    runtime: ExecutionLifecycle,
+    task: TaskInstance,
+    action: ControlAction,
+    priority: int | None,
+) -> None:
     """Bypass the start window and dependency checks for one execution.
 
-    Mark as Ready keeps the waiting execution, including an automatic retry.
-    Force Rerun starts a fresh attempt with its full retry allowance.
+    A priority change creates a fresh version. Otherwise a release keeps the
+    pending execution, including a delayed retry. A forced run never retries.
 
     :param runtime: Scheduler processing the current frame.
     :param task: Registered instance after processing worker reports.
     :param action: Mark as Ready or Force Rerun.
+    :param priority: Optional override for this task and business date.
     :returns: None. The frame records rejected requests without changing the task.
     """
     rejected = runtime.current_frame.rejected
@@ -38,9 +77,11 @@ def request_run(runtime: ExecutionLifecycle, task: TaskInstance, action: Control
         if task.state not in TERMINAL_STATES or active is not None:
             rejected.append(f"{message} Stop execution {task.active_id} first.")
             return
+    if priority is not None and priority != task.spec.priority:
+        task = revise_priority(runtime, task, priority)
+        active = None
+    if active is None:
         active = runtime.queue_execution(task)
-        # Each forced run has the full retry allowance from the task definition.
-        task.retries_used = 0
 
     runtime.executions[active.execution_id] = replace(active, manual_action=action)
     task.retry_at = task.decision = None

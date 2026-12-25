@@ -3,7 +3,7 @@ import { getId, type GridCell } from './grid_order'
 
 export const nodeWidth = 172
 export const nodeHeight = 64
-const columnStep = nodeWidth + 80
+const layerGap = 48
 const padding = 32
 
 type TaskNode = {
@@ -81,6 +81,8 @@ function assignColumns(nodes: TaskNode[]) {
 
 function placeRoutes(nodes: TaskNode[], edges: TaskEdge[]) {
   assignColumns(nodes)
+  const density = nodes.reduce((max, n) => Math.max(max, n.inputs.length, n.outputs.length), 0)
+  const columnStep = nodeWidth + Math.max(layerGap, Math.min(88, density * 8))
   const layers: LayerPoint[][] = []
   const anchors = new Map<TaskNode, LayerPoint>()
   const paths = new Map<TaskEdge, LayerPoint[]>()

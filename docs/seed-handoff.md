@@ -1,4 +1,4 @@
-# SeedRail 0.0.10 · 从任务模板到 Scheduler
+# SeedRail 0.0.11 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -78,7 +78,7 @@ tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_
 - A 用 Y 的 `next_bd` 计算启动窗口。周五和周一两批 A 都在 12 月 22 日周二 09:00（UTC+8）开放，命令各自收到原业务日期。
 - B 用 `tasks.B.skip_when: calendar_z.this_or_next_bd(as_of_date) != as_of_date` 跳过 Z 休市日。周五正常执行，周一在登记时跳过。若只允许当日启动，还要像示例一样配置 `deadline`。
 
-`skip_when` 默认为 `False`，必须求值为布尔值。为 `True` 时，仍完整校验任务、命令和依赖图。Scheduler 激活该版本时创建首次执行并当帧记为 `Skipped`，优先于 `Paused`，不占 Worker 槽位。省略 `required` 的下游接受此结果，显式要求 `Success` 的下游仍等待。人工 Force Rerun 和后续重试都不会再检查该条件。重新导入同一定义不会重复跳过。
+`skip_when` 默认为 `False`，必须求值为布尔值。为 `True` 时，仍完整校验任务、命令和依赖图。Scheduler 激活该版本时创建首次执行并当帧记为 `Skipped`，优先于 `Paused`，不占 Worker 槽位。省略 `required` 的下游接受此结果，显式要求 `Success` 的下游仍等待。人工 Force Rerun 跳过该条件，只运行一次，不自动重试。重新导入同一定义不会重复跳过。
 
 ## Seeder 任务管理
 
@@ -89,7 +89,7 @@ tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_
 5. 仅当同一 `task_group_id + as_of_date` 已有 Seeder 且手工选择生成接续时需要确认。确认后旧活动执行取消，已派发时先等停止回报，再创建新版本。自动接续保留已有 Seeder 并记录原因，仍然登记当日普通任务。补上周五不会取消未来周二的 Seeder，需要取消时从该日记录打开任务实例单独操作。
 6. `task_execute` 和全局 `audit` 可查看历史。编排状态取业务日期最晚的接续，同日取最新版本。等待时间、依赖、重试及执行中显示激活，Paused 显示已暂停，终态无后继显示断链。仅补普通任务和登记被拒的请求不改变接续。同组同日的 Seeder 即使还在等其他任务完成换版，也已占用该日期。此时新的人工登记不能覆盖它，待换版完成后再刷新确认。自动接续仍会登记普通任务。登记和执行结果分别展示。网络回执丢失后，服务按原请求 ID 查询，不盲目重发。
 
-本机部署需在 Management 所用的 Python 环境安装 Seeder，Worker 能访问该解释器和回环端口。管理页通过 `GET /v1/seeders` 读取编排、`GET /v1/seeders/fields` 读取参数声明，写入使用 `POST /v1/config/publish` 或 `POST /v1/seeders/run`。运行请求包含 `template`、激活版本标识 `version`、`day`、`parameters`、可选 `expressions`、`include` 和 `request_id`。收到 confirm 时，核对目标后以同一请求附上 `confirmation`。Worker 使用专用的 `advance` 端点。
+本机部署需在 Management 所用的 Python 环境安装 Seeder，Worker 能访问该解释器和回环端口。管理页通过 `GET /v1/seeders` 读取编排、`GET /v1/seeders/fields` 读取参数声明，写入使用 `POST /v1/config/publish` 或 `POST /v1/seeders/run`。运行请求包含 `template`、激活版本标识 `version`、`day`、`parameters`、可选 `expressions`、`include` 和 `request_id`。收到 confirm 时，核对目标后以同一请求附上 `confirmation`。Worker 通过 `POST /v1/seeders/advance` 提交目标业务日 `day` 与当前执行 ID `execution`。`execution` 必须为正整数，由 Scheduler 在每次派发时填写 `SEEDRAIL_PARENT_EXECUTION`。自动重试或强制重跑会分配新 ID，上一轮的迟到请求将被拒绝。手工修改优先级产生新版本时，仍使用最初登记的接续授权，并核对当前有效版本与执行 ID。
 
 ## 预览与导出
 

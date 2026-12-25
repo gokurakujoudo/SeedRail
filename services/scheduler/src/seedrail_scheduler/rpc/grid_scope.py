@@ -67,6 +67,18 @@ class GridScope:
         self.children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
         self.prior_parents: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
         self.prior_children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
+        self.planned: dict[InstanceKey, set[InstanceKey]] = {}
+
+    def add_projections(self, projected: dict[InstanceKey, set[InstanceKey]]) -> None:
+        """Index only prospective keys that have not been registered yet.
+
+        :param projected: Authorized forecast keys and dependency targets.
+        :returns: None. Candidate links never enter the dispatch graph.
+        """
+        self.planned = projected
+        for child, parents in projected.items():
+            for parent in parents:
+                self.prior_children[parent].add(child)
 
     def find_neighbors(self, key: InstanceKey, direction: GridDirection) -> Iterator[InstanceKey]:
         """Join current definitions to visible dispatches from superseded versions.
@@ -77,11 +89,17 @@ class GridScope:
         """
         graph = self.reader.engine.graph
         if direction == "upstream":
-            neighbors = self.prior_parents.get(key, set()).union(graph.upstream[key])
+            neighbors = self.prior_parents.get(key, set()).union(
+                self.planned[key] if key in self.planned else graph.upstream[key]
+            )
         else:
             neighbors = self.prior_children.get(key, set()).union(graph.downstream.get(key, ()))
         for target in sorted(neighbors):
+            if target in self.planned:
+                yield target
+                continue
             if target not in graph.tasks:
+                self.restricted.add(key)
                 continue
             if self.reader.is_temporary_task(target) and not self.reader.permits_key(target):
                 continue
@@ -103,7 +121,7 @@ class GridScope:
             parent, child = (target, key) if direction == "upstream" else (key, target)
             self.parents[child].add(parent)
             self.children[parent].add(child)
-            if self.reader.permits_key(target):
+            if target in self.planned or self.reader.permits_key(target):
                 self.directions.setdefault(target, set()).add(direction)
                 visible.append(target)
             else:

@@ -78,6 +78,13 @@ export function ReceiptDetail({ id }: { id: string }) {
             原回执　
             <StatusBadge state={r.status} />　{r.reason}
           </p>
+          {r.priority != null && (
+            <p>
+              派发优先级　
+              {r.previous_priority != null && r.previous_priority !== r.priority && r.previous_priority + ' → '}
+              {r.priority}　剩余自动重试 {r.remaining_retries}
+            </p>
+          )}
           {r.execution && (
             <p title={executionTitle(r.execution_id)}>
               执行 {showExecution(r.execution.execution_number)}　{r.execution.state}

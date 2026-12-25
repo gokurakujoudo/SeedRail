@@ -1,0 +1,96 @@
+.historyCheck {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: var(--space-3);
+}
+.historyCheck .line {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.historyCheck header b:last-child {
+  margin-left: auto;
+  color: #005b49;
+}
+.historyTable {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.historyTable thead {
+  position: sticky;
+  top: 0;
+  background: #eef6f2;
+  z-index: 1;
+}
+.historyTable td,
+.historyTable th {
+  padding: 3px 8px;
+  height: 32px;
+}
+.historyTable tr[aria-selected='true'] {
+  background: #e1f4eb;
+}
+.historyTable label {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-2);
+  align-items: center;
+}
+.historyDelta {
+  flex: 0 1 48%;
+  min-height: 130px;
+  overflow: auto;
+}
+.historyDecision {
+  max-height: 40%;
+  overflow: auto;
+  background: #fff6e0;
+  border: 1px solid #ebd5a3;
+  padding: var(--space-3);
+  border-radius: 4px;
+}
+.historyDecision p {
+  margin: 4px 0;
+}
+.historyCheck footer {
+  justify-content: flex-end;
+}
+.historyChoice {
+  display: flex;
+  align-items: end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.historyChoice label {
+  display: grid;
+  gap: var(--space-1);
+}
+.historyChoice input {
+  min-width: 158px;
+}
+.historyLog {
+  max-height: 15rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+}
+.invalidWindow {
+  color: #a82b19;
+  font-weight: 600;
+}
+.historyCheck p.invalidWindow {
+  max-height: 5rem;
+  overflow: auto;
+}
+.batchReceipt,
+.batchReceipt header {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-start;
+}
+.batchReceipt {
+  flex-direction: column;
+}

@@ -6,12 +6,16 @@ import sqlite3
 from datetime import datetime
 from functools import lru_cache
 from typing import Any
+from urllib.parse import urlencode
 
-from seedrail_contracts.rpc_transport import ProtocolError
+import httpx
+from seedrail_contracts.grid_projections import GridProjection
+from seedrail_contracts.rpc_transport import ProtocolError, send_message
 
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import DeskIdentity, template_path
+from ..seeding.seed_delivery import SeedDelivery
 from ..seeding.seed_registry import read_publication
 
 
@@ -63,13 +67,15 @@ def append_dates(
         if not start or day >= start:
             registered = set(plan["registered"].get(day, []))
             for name in batch["names"]:
-                if name in registered or (plan["rows"] and name not in plan["rows"]):
+                if name in registered:
                     continue
                 output.append(
                     dict(
                         key=dict(task_instance_id=name, as_of_date=day),
                         group=plan["group"],
                         seeder=parent,
+                        official=plan.get("official"),
+                        parents=batch.get("parents", {}).get(name, []),
                         expected_at=expected,
                         projected=index > 0,
                         blocked=blocked,
@@ -86,22 +92,61 @@ def append_dates(
             expected = batch["not_before"]
 
 
+def match_origins(db: sqlite3.Connection, result: dict[str, Any]) -> None:
+    """Join only verified automatic submissions to their visible originating attempts.
+
+    :param db: Private Management journal.
+    :param result: Single authorized Scheduler view, including private receipt identities.
+    :returns: None. No private request identities or credentials reach the browser.
+    :raises sqlite3.Error: The journal could not be read.
+    """
+    origins = result.pop("_origins")
+    attempts = origins["attempts"]
+    links = {cell["submission"] for cell in origins["children"]}
+    parents = {
+        row[0]: (row[1], row[2])
+        for row in db.execute(
+            """SELECT id,parent,json_extract(info,'$.parent_execution') FROM seed_runs
+            WHERE id IN (SELECT value FROM json_each(?)) AND parent<>''
+            AND json_extract(info,'$.runtime_source')=?""",
+            (json.dumps(sorted(links)), result["source"]),
+        )
+    }
+    cells = {(c["key"]["task_instance_id"], c["key"]["as_of_date"]): c for c in result["items"]}
+    for child in origins["children"]:
+        record = parents.get(child["submission"])
+        if record:
+            parent, eid = record
+            attempt = attempts.get(str(eid))
+            if attempt and attempt["parent"] == parent:
+                edge = dict(key=attempt["key"], version=attempt["version"])
+                if attempt["detail"]:
+                    edge.update(execution_id=eid, execution_number=attempt["number"])
+                key = child["key"]
+                cells[key["task_instance_id"], key["as_of_date"]]["created_by"] = edge
+
+
 async def enrich_grid(
-    db: sqlite3.Connection, user: DeskIdentity, result: dict[str, Any], limit: int
+    db: sqlite3.Connection,
+    user: DeskIdentity,
+    result: dict[str, Any],
+    params: dict[str, str],
+    delivery: SeedDelivery,
 ) -> None:
     """Strip private bindings even if an isolated prediction is unavailable.
 
     :param db: Management template library.
     :param user: Current folder grants, checked independently of historical grants.
     :param result: Internal Scheduler snapshot to sanitize before the Web response.
-    :param limit: Combined maximum of registered and projected cells.
+    :param params: Original grid selection including verified read grants.
+    :param delivery: Internal read-only connection to the Scheduler.
     :returns: None. Failures leave registered facts intact and signal incomplete projections.
     :raises sqlite3.Error: The current template publication could not be checked.
     """
     plans = result.pop("handoffs")
     output: list[dict[str, Any]] = []
     incomplete = False
-    remaining = limit - result["total"]
+    versions: dict[str, sqlite3.Row] = {}
     for plan in plans:
         template = plan["template"]
         version = read_publication(db, template)
@@ -123,8 +168,55 @@ async def enrich_grid(
             incomplete = True
             continue
         incomplete |= report.get("truncated", False)
-        append_dates(output, plan, report.get("days", []), result["range_start"])
-        if len(output) > remaining:
+        versions[template] = version
+        plan["official"] = version["official"]
+        append_dates(
+            output,
+            plan,
+            report.get("days", []),
+            None if params.get("anchor") else result["range_start"],
+        )
+        if len(output) > 4000:
             incomplete = True
             break
-    result.update(forecasts=output[:remaining], forecasts_truncated=incomplete)
+    forecasts: list[dict[str, Any]] = []
+    if output:
+        # Suppress ambiguous future keys instead of drawing a guessed dependency.
+        selected = {(i["key"]["task_instance_id"], i["key"]["as_of_date"]): i for i in output}
+        if len(selected) != len(output):
+            incomplete = True
+            seen: set[tuple[str, str]] = set()
+            for item in output:
+                key = (item["key"]["task_instance_id"], item["key"]["as_of_date"])
+                if key in seen:
+                    selected.pop(key, None)
+                seen.add(key)
+        payload = GridProjection.model_validate(
+            dict(
+                source=result["source"],
+                revision=result["revision"],
+                candidates=[dict(key=o["key"], parents=o["parents"]) for o in selected.values()],
+            )
+        )
+        try:
+            response = await send_message(
+                delivery.client,
+                delivery.peer,
+                "management/grid/resolve?" + urlencode(params),
+                payload,
+            )
+        except httpx.HTTPError:
+            incomplete = True
+        else:
+            if any(row != read_publication(db, t) for t, row in versions.items()):
+                incomplete = True
+            else:
+                result.update(response.json())
+                result.pop("handoffs")
+                incomplete |= result["truncated"]
+                for row in result["_predictions"]:
+                    key = row["key"]
+                    forecasts.append(selected[key["task_instance_id"], key["as_of_date"]] | row)
+    result.pop("_predictions")
+    match_origins(db, result)
+    result.update(forecasts=forecasts, forecasts_truncated=incomplete)

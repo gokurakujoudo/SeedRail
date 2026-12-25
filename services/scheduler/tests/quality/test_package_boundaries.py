@@ -44,4 +44,4 @@ def test_service_boundary(tmp_path, service):
         capture_output=True,
         timeout=20,
     )
-    assert b"0.0.10" in result.stdout
+    assert b"0.0.11" in result.stdout

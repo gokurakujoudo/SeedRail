@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
+from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_messages import WorkerPulse
 from seedrail_contracts.rpc_transport import ProtocolError
@@ -71,6 +72,17 @@ class ServiceRuntime(SQLiteScheduler):
             (name, pulse.store_id, pulse.boot, pulse.health.generation),
         )
 
+    def advance_before(self, at: datetime) -> None:
+        """Commit earlier timers before validating an operation for this frame.
+
+        :param at: Server receipt time. Equal-time events stay in the input frame.
+        :returns: None.
+        :raises sqlite3.Error: A timer frame could not be saved.
+        :raises RuntimeError: Another writer advanced the journal.
+        """
+        while (due := self.get_next_time()) is not None and due < at:
+            self.step_frame()
+
     def commit_inputs(
         self, at: datetime, *events: SchedulerEvent, operation: OperatorCommand | None = None
     ) -> None:
@@ -84,11 +96,12 @@ class ServiceRuntime(SQLiteScheduler):
         :raises sqlite3.Error: The entire transaction rolled back.
         :raises RuntimeError: Another writer advanced the journal.
         """
-        while (due := self.get_next_time()) is not None and due < at:
-            self.step_frame()
+        self.advance_before(at)
         payload = encode_inputs(events)
         with self._write_revision() as rev:
-            for item in events:
+            for item in (
+                d for e in events for d in (e.days if isinstance(e, HistoricalWindow) else (e,))
+            ):
                 if isinstance(item, SeedBatch) and item.submission_id:
                     self._db.execute(
                         "INSERT INTO submissions VALUES(?,?)",
@@ -108,15 +121,23 @@ class ServiceRuntime(SQLiteScheduler):
             save_frame(self._db, self, frame, rev + 1)
             if operation:
                 self.operations.save_receipt(
-                    operation, frame, self.tasks.get(operation.get_key()), rev + 1, previous
+                    operation,
+                    frame,
+                    self.tasks.get(operation.get_key()),
+                    rev + 1,
+                    previous,
+                    target.spec.priority if target else None,
                 )
             self._revision += 1
 
-    def submit_batch(self, submission: str, batch: SeedBatch) -> list[object]:
+    def submit_batch(
+        self, submission: str, batch: SeedBatch, at: datetime | None = None
+    ) -> list[object]:
         """Compare a retry against the original request, not its trace label.
 
         :param submission: Unique business submission identifier.
         :param batch: Resolved immutable definitions.
+        :param at: Time already used to validate live registration guards.
         :returns: Most recent per-task receipts.
         :raises ProtocolError: The identifier was reused for another payload.
         :raises ValueError: A command is not valid for a Worker.
@@ -144,7 +165,7 @@ class ServiceRuntime(SQLiteScheduler):
                     env=task.env,
                     cwd=task.cwd,
                 )
-            self.commit_inputs(datetime.now(UTC), item)
+            self.commit_inputs(at or datetime.now(UTC), item)
         return self.read_receipts(submission)
 
     def read_receipts(self, submission: str) -> list[object]:
@@ -168,7 +189,16 @@ class ServiceRuntime(SQLiteScheduler):
         :param name: Selected Worker name.
         :returns: All reserved slots for that Worker.
         """
-        return [self.executions[eid] for eid in sorted(self._slots[name])]
+        # Reconcile existing bookings first. Pending sends retain the committed frame order.
+        pending = [
+            row[0]
+            for row in self._db.execute(
+                "SELECT execution_id FROM dispatch_intents WHERE worker=? ORDER BY frame_id,ordinal",
+                (name,),
+            )
+        ]
+        known = sorted(self._slots[name].difference(pending))
+        return [self.executions[eid] for eid in (*known, *pending)]
 
     def make_order(self, attempt: TaskExecution) -> DispatchRequest:
         """Freeze the exact dispatched task version, including manual bypasses.
@@ -179,6 +209,9 @@ class ServiceRuntime(SQLiteScheduler):
         """
         spec = self.versions[attempt.key][attempt.task_instance_version].spec
         assert attempt.worker
+        env = dict(spec.env)
+        if spec.task_id == "seeder" and "SEEDRAIL_CONTINUATION" in env:
+            env["SEEDRAIL_PARENT_EXECUTION"] = str(attempt.execution_id)
         return DispatchRequest(
             source=self.source,
             execution_id=attempt.execution_id,
@@ -187,7 +220,7 @@ class ServiceRuntime(SQLiteScheduler):
             attempt=attempt.attempt,
             worker=attempt.worker,
             argv=spec.argv,
-            env=spec.env,
+            env=tuple(sorted(env.items())),
             cwd=spec.cwd,
             deadline=spec.deadline,
             manual=bool(attempt.manual_action),

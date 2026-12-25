@@ -147,6 +147,8 @@ class DeskActions:
                 key=item.key,
                 action=item.action,
                 expected_version=item.expected_version,
+                priority=item.priority,
+                guarded_binding=item.guarded_binding,
                 reason=item.reason,
             )
         if isinstance(item, PreviewConfirmation):
@@ -179,7 +181,10 @@ class DeskActions:
             temporary=task,
             identity=uuid4().hex if task else "",
         )
-        if isinstance(item, ActionInput) and item.expected_source not in (None, source):
+        if isinstance(item, ActionInput) and (
+            item.expected_source not in (None, source)
+            or (item.guarded_binding and not item.expected_source)
+        ):
             raise ProtocolError("runtime_changed")
         if self.sessions.check_request(request) != user:
             raise ProtocolError("grants_changed", 403)

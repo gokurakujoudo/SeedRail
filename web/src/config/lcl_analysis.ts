@@ -3,9 +3,9 @@ import { getField, hostNames, initialStates, nativeCatalog, scalarTypes } from '
 import { checkBinding, scanLine, SourceToken } from './lcl_scanner'
 import { findSymbol, inferExpression } from './lcl_types'
 
-type StaticIssue = IRange & { message: string }
+type StaticIssue = IRange & { message: string; first?: SourceToken }
 type FieldDeclaration = { key: SourceToken; value: SourceToken[] }
-type ReportIssue = (token: SourceToken, reason: string) => void
+type ReportIssue = (token: SourceToken, reason: string, first?: SourceToken) => void
 const closer = new Map([
   ['(', ')'],
   ['[', ']'],
@@ -135,6 +135,12 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(first, 'Set ' + path + ' to "Initialized" or "Paused".')
   if (inTask && field === 'retries' && /^-\d+$/.test(literal))
     report(first, 'Set ' + path + ' to zero or a positive integer.')
+  if (inTask && field === 'priority') {
+    const digits = literal.replace(/[()_]/g, '')
+    const n = (digits.startsWith('-') ? -1 : 1) * Number(digits.replace(/^[+-]/, ''))
+    if ((n < 0 || n > 9999) && actual === 'int')
+      report(first, 'Set ' + path + ' to an integer from 0 to 9999. Higher values dispatch first.')
+  }
   if (inTask && field === 'argv' && first.text === '[' && value.length === 2)
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
@@ -181,10 +187,11 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
 
 export function analyzeTemplate(source: string) {
   const issues: StaticIssue[] = []
-  const report: ReportIssue = ({ start, line, text }, message) => {
+  const report: ReportIssue = ({ start, line, text }, message, first) => {
     if (issues.length < 100)
       issues.push({
         message,
+        first,
         startLineNumber: line,
         endLineNumber: line,
         startColumn: start + 1,
@@ -195,14 +202,20 @@ export function analyzeTemplate(source: string) {
   const types = new Map<string, string>()
   const definitions = new Map<string, FieldDeclaration>()
   const sections = new Map<string, SourceToken>()
+  const keys = new Map<string, SourceToken>()
   const disabled = declarations.some(
     ({ key, value }) => key.text === 'enabled' && value[0].text.toLowerCase() === 'false',
   )
   for (const row of declarations) {
     const { key, value } = row
     const [root, name, field] = key.text.split('.')
+    const first = keys.get(key.text)
+    if (first) {
+      report(key, `Declare ${key.text} only once. Its first definition is on line ${first.line}.`, first)
+      continue
+    }
+    keys.set(key.text, key)
     if (disabled && !['enabled', 'task_group_template_id'].includes(root)) continue
-    if (definitions.has(key.text) && getField(key.text)) report(key, 'Declare ' + key.text + ' only once.')
     definitions.set(key.text, row)
     if (name && ['parameters', 'tasks'].includes(root)) sections.set(root + '.' + name, key)
     if (root === 'parameters' && field === 'type') {
@@ -240,5 +253,5 @@ export function analyzeTemplate(source: string) {
     }
   }
   for (const row of definitions.values()) validateField(row, types, report)
-  return { issues, types }
+  return { issues, types, keys: declarations.map((row) => row.key) }
 }

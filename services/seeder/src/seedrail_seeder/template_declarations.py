@@ -69,11 +69,6 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
             raise ValueError(
                 f"Move the task ID expression to tasks.<name>.task_instance_id_template for each task in {config.root_origin.name}."
             )
-        if root not in sections and path not in {
-            "task_group_template_id",
-            "task_group_id_template",
-        }:
-            continue
         if len(config.history[path]) > 1:
             raise ValueError(
                 f"Declare {path} only once in {config.root_origin.name}. Each file defines one task group."

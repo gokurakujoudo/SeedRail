@@ -7,6 +7,29 @@ from typing import Any
 from seedrail_contracts.rpc_transport import ProtocolError
 
 
+def verify_parent(
+    runtime: dict[str, Any], source: str | None, submission: str, execution: int
+) -> None:
+    """Require the same live Seeder before and after template evaluation.
+
+    :param runtime: Current Scheduler observation.
+    :param source: Database that owns the original grant.
+    :param submission: Initial registration retained across manual priority changes.
+    :param execution: Exact positive execution ID sent by the Worker.
+    :returns: None for a currently dispatched Seeder from the expected database.
+    :raises ProtocolError: The runtime changed or the authorized attempt is no longer current.
+    """
+    if source != runtime["source"] or not any(
+        item["submission"] == "desk." + submission
+        and item["current"]
+        and item["active"] == execution
+        and item["dispatched"]
+        and not item["busy"]
+        for item in runtime["items"]
+    ):
+        raise ProtocolError("seeder_changed")
+
+
 def select_main(
     db: sqlite3.Connection, template: str, version: str, activate: bool, target: str = ""
 ) -> None:
@@ -58,7 +81,7 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | None:
-    """Resolve an immutable file through the active pointer only.
+    """Resolve an immutable file together with the active pointer's revision.
 
     :param db: Local template library.
     :param template: Group template identifier.
@@ -66,8 +89,9 @@ def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | Non
     :raises sqlite3.Error: The library is unavailable.
     """
     row: sqlite3.Row | None = db.execute(
-        """SELECT v.* FROM template_versions v JOIN seed_publications p
-      ON v.version=p.version WHERE p.template=?""",
+        """SELECT v.*, COALESCE(r.sequence,0) AS sequence FROM template_versions v
+        JOIN seed_publications p ON v.version=p.version
+        LEFT JOIN publication_revision r ON r.template=p.template WHERE p.template=?""",
         (template,),
     ).fetchone()
     return row

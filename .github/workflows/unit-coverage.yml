@@ -1,0 +1,79 @@
+name: 单元测试覆盖率
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-coverage:
+    name: Python 3.14 · Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: 从项目声明安装单元测试依赖
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          packages = set()
+          for path in [Path("packages/contracts"), *Path("services").glob("*")]:
+              manifest = path / "pyproject.toml"
+              if manifest.is_file():
+                  project = tomllib.loads(manifest.read_text(encoding="utf-8"))["project"]
+                  packages.update(project["dependencies"])
+                  for extra in ("rpc", "dev"):
+                      packages.update(project.get("optional-dependencies", {}).get(extra, ()))
+          # The test runner copies all five local packages into its own temporary workspace.
+          external = sorted(spec for spec in packages if not spec.startswith("seedrail-"))
+          subprocess.run([sys.executable, "-m", "pip", "install", *external], check=True)
+      - name: 检查语句和分支覆盖率
+        shell: python
+        run: |
+          import html
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          command = [sys.executable, "-IB", "services/scheduler/tests/run_tests.py", "-o", "suite", "unit"]
+          header, total, missing = "", "", []
+          with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace") as runner:
+              for line in runner.stdout:
+                  print(line, end="", flush=True)
+                  if line.startswith("Name ") and "BrPart" in line:
+                      header = line.rstrip()
+                  elif re.match(r"^TOTAL\s+\d", line):
+                      total = line.rstrip()
+                  elif re.match(r"^src[\\/].+\.py\s+\d+\s+\d+\s+\d+\s+\d+\s+[\d.]+%\s+\S", line):
+                      missing.append(line.rstrip())
+              status = runner.wait()
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              print("## Python 单元测试覆盖率\n", file=output)
+              if header and total:
+                  print("总计及未覆盖的文件、行号与分支" if missing else "总计", file=output)
+                  table = "\n".join([header, *missing, total])
+                  print("\n<pre>" + html.escape(table) + "</pre>", file=output)
+              else:
+                  print("未取得完整覆盖率报告，请查看上方测试日志。", file=output)
+              print("\n验收标准为语句和分支全部覆盖。", file=output)
+          if status:
+              sys.exit(status)
+          if not header or not total or missing or not re.search(r"\s100\.00%$", total):
+              sys.exit("Expected complete statement and branch coverage.")

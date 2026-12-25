@@ -5,10 +5,12 @@ from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
+from seedrail_contracts.grid_projections import GridProjection
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
+from .grid_origins import read_origins
 from .grid_scope import GridScope, parse_expansions
 from .grid_status import read_cell_status
 from .grid_window import center_window, find_handoffs
@@ -75,7 +77,9 @@ class GridQueries(RuntimeViews):
         if dynamic:
             candidates = incoming.intersection(scope.parents[key])
         else:
-            candidates = frozenset(p for p in incoming if reader.permits_key(p))
+            candidates = frozenset(
+                p for p in incoming if p in scope.planned or reader.permits_key(p)
+            )
             if len(candidates) != len(incoming):
                 scope.restricted.add(key)
         used: set[InstanceKey] = set()
@@ -115,6 +119,7 @@ class GridQueries(RuntimeViews):
         return dict(
             cell,
             group=source.task_group_id if source else None,
+            task_id=spec.task_id,
             version=task.task_instance_version,
             attempts=len(task.attempts) if detail else None,
             not_before=spec.not_before,
@@ -139,6 +144,7 @@ class GridQueries(RuntimeViews):
         limit: int = 600,
         center: date | None = None,
         center_id: str = "",
+        projection: GridProjection | None = None,
     ) -> dict[str, object]:
         """Trace current dependencies and recorded dispatches in one observation.
 
@@ -151,6 +157,7 @@ class GridQueries(RuntimeViews):
         :param limit: Budget for visible cells.
         :param center: Optional business date chosen from a task instance.
         :param center_id: Task whose frozen calendar supplies the default limits.
+        :param projection: Internal second read with authorized projected candidates.
         :returns: Each cell's visible parents, the current and recorded subsets,
             and up to 50 authorized input facts from the same revision.
         :raises ProtocolError: The selection is ambiguous or outside the supported limits.
@@ -184,7 +191,25 @@ class GridQueries(RuntimeViews):
             key=lambda k: (k.as_of_date, k.task_instance_id),
             reverse=True,
         )
+        planned: dict[InstanceKey, set[InstanceKey]] = {}
+        if projection:
+            if (
+                projection.source != self.engine.source
+                or projection.revision != self.engine.read_revision()
+            ):
+                raise ProtocolError("grid_changed")
+            planned = {
+                row.key: set(row.parents) for row in projection.candidates if row.key not in tasks
+            }
+            seeds.extend(
+                k
+                for k in planned
+                if (not anchor or k.task_instance_id == anchor)
+                and (not start or k.as_of_date >= start)
+                and (not end or k.as_of_date <= end)
+            )
         scope = GridScope(reader, seeds, limit)
+        scope.add_projections(planned)
         if anchor and scope.roots:
             # Current dispatches follow the live graph. Only replaced definitions
             # can contribute extra links, even when a task has many retries.
@@ -194,14 +219,31 @@ class GridQueries(RuntimeViews):
                         scope.prior_parents[key].add(fact.key)
                         scope.prior_children[fact.key].add(key)
             scope.trace_links(steps)
-        cells = [self.read_cell(scope, key, bool(anchor)) for key in sorted(scope.chosen)]
+        cells = [
+            self.read_cell(scope, key, bool(anchor))
+            for key in sorted(scope.chosen - planned.keys())
+        ]
+        forecasts = [
+            dict(
+                key=key,
+                parents=sorted(
+                    scope.parents[key] if anchor else parents.intersection(scope.chosen)
+                ),
+                restricted=key in scope.restricted or (not anchor and bool(parents - scope.chosen)),
+                expandable=scope.list_expansions(key) if anchor else [],
+            )
+            for key, parents in planned.items()
+            if key in scope.chosen
+        ]
         return self.stamp_view(
             items=cells,
+            _origins=read_origins(scope),
+            _predictions=forecasts,
             truncated=scope.truncated,
             total=len(cells),
             range_start=start,
             range_end=end,
             handoffs=find_handoffs(scope, group, anchor, start, end)
-            if end and not scope.truncated
+            if end and not projection and not scope.truncated
             else [],
         )

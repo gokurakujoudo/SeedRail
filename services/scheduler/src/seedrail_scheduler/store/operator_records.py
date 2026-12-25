@@ -61,6 +61,7 @@ class OperatorRecords:
         task: TaskInstance | None,
         revision: int,
         previous: TaskState | None,
+        previous_priority: int | None,
     ) -> None:
         """Record acceptance or rejection before releasing the frame transaction.
 
@@ -68,6 +69,7 @@ class OperatorRecords:
         :param frame: Completed scheduling step.
         :param task: Current logical instance, absent for unknown keys.
         :param previous: Logical state before this request.
+        :param previous_priority: Dispatch precedence before applying this request.
         :param revision: Committed frame number.
         :returns: None.
         :raises sqlite3.Error: The entire frame must be rolled back.
@@ -113,6 +115,14 @@ class OperatorRecords:
             frame=revision,
             processed_at=frame.at.isoformat(),
         )
+        if task and eid and (not control or control.action in ("mark_as_ready", "force_rerun")):
+            result.update(
+                previous_priority=previous_priority,
+                priority=task.spec.priority,
+                remaining_retries=0
+                if control and control.action == "force_rerun"
+                else task.spec.retries - task.retries_used,
+            )
         self.db.execute(
             "INSERT INTO operator_receipts VALUES(?,?,?,?)",
             (

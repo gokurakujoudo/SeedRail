@@ -32,12 +32,12 @@ it('separates competing feeds and sends different arrows from the chosen feed to
     if (Math.abs(from.y - to.y) === height) {
       expect(start[0]).toBe(from.x + width / 2)
       expect(end[0]).toBe(start[0])
-      expect(Math.abs(start[1] - end[1])).toBe(height - square - 4)
+      expect(Math.abs(start[1] - end[1])).toBe(height - square - 5)
       ports.add((b === focus ? end : start).join(','))
       continue
     }
-    expect(start[0]).toBe(from.x + width / 2 + side * (square / 2 + (a === focus ? 3 : 1)))
-    expect(end[0]).toBe(to.x + width / 2 + side * (square / 2 + (b === focus ? 3 : 1)))
+    expect(start[0]).toBe(from.x + width / 2 + side * (square / 2 + (a === focus ? 4 : 1)))
+    expect(end[0]).toBe(to.x + width / 2 + side * (square / 2 + (b === focus ? 4 : 1)))
     expect(Math.abs(start[1] - from.y - height / 2)).toBeLessThan(square / 2)
     expect(Math.abs(end[1] - to.y - height / 2)).toBeLessThan(square / 2)
     ports.add((b === focus ? end : start).join(','))
@@ -64,8 +64,8 @@ it('routes weekend carries, long corrections and earlier dates through clear gut
     const first = coords.get(a)!
     const last = coords.get(b)!
     const direction = Math.sign(last.x - first.x)
-    expect(points[0][0]).toBe(first.x + width / 2 + direction * (square / 2 + (a === focus ? 3 : 1)))
-    expect(points.at(-1)![0]).toBe(last.x + width / 2 - direction * (square / 2 + (b === focus ? 3 : 1)))
+    expect(points[0][0]).toBe(first.x + width / 2 + direction * (square / 2 + (a === focus ? 4 : 1)))
+    expect(points.at(-1)![0]).toBe(last.x + width / 2 - direction * (square / 2 + (b === focus ? 4 : 1)))
     for (let i = 1; i < points.length; i++) {
       const [x, y] = points[i - 1]
       const [xx, yy] = points[i]
