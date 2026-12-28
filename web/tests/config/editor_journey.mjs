@@ -1,5 +1,96 @@
 import assert from 'node:assert/strict'
 
+export async function inspectComparison(page) {
+  await page.locator('.monaco-diff-editor.side-by-side').waitFor()
+  await page.waitForFunction(() =>
+    ['backup', 'exchange'].every((word) => window.monaco.editor.getModels().some((m) => m.getValue().includes(word))),
+  )
+  await inspectLineNumbers(page)
+  await page.getByRole('button', { name: '统一', exact: true }).click()
+  await page.locator('.monaco-diff-editor:not(.side-by-side)').waitFor()
+  await inspectLineNumbers(page)
+}
+
+async function inspectLineNumbers(page) {
+  const originals = await page.evaluate(() => {
+    const models = window.monaco.editor.getModels()
+    const sources = models.map((model) => model.getValue())
+    for (const [i, model] of models.entries()) model.setValue('# Price checks\n'.repeat(105) + sources[i])
+    return sources
+  })
+  for (const zoom of [1, 1.25]) {
+    await page.evaluate((zoom) => {
+      document.body.style.zoom = String(zoom)
+      for (const editor of window.monaco.editor.getEditors()) {
+        editor.layout()
+        editor.setPosition({ lineNumber: 100, column: 1 })
+        editor.revealLineInCenter(100)
+      }
+    }, zoom)
+    const gutter = page.locator('.codeSurface .line-numbers:visible')
+    await gutter.filter({ hasText: /^100$/ }).first().waitFor()
+    const wrapped = await gutter.filter({ hasText: /^\d+$/ }).evaluateAll((numbers) =>
+      numbers.flatMap((number) => {
+        const text = document.createRange()
+        text.selectNodeContents(number)
+        const glyphs = text.getBoundingClientRect()
+        const box = number.getBoundingClientRect()
+        const lineHeight = parseFloat(getComputedStyle(number).lineHeight)
+        return number.offsetHeight > lineHeight || glyphs.left < box.left - 1 || glyphs.right > box.right + 1
+          ? [number.textContent]
+          : []
+      }),
+    )
+    assert.deepEqual(wrapped, [], 'Line numbers must fit their gutter at zoom ' + zoom)
+  }
+  await page.evaluate((sources) => {
+    document.body.style.zoom = ''
+    for (const [i, model] of window.monaco.editor.getModels().entries()) model.setValue(sources[i])
+  }, originals)
+}
+
+async function inspectHelperSignatures(page, original) {
+  const demo =
+    'demo: (name, book, day) -> ["python", "-c", "import sys; print(*sys.argv[1:]); print(sys.version)", name, book, f"{day}"]'
+  const example = [
+    original,
+    demo,
+    'tasks.sample.task_instance_id_template: "nav.sample"',
+    'tasks.sample.argv: demo(task_id, portfolio, as_of_date)',
+    'tasks.next.task_instance_id_template: "nav.next"',
+    'tasks.next.argv: demo()',
+  ].join('\n')
+  const replaceSource = (source) =>
+    page.evaluate((value) => window.monaco.editor.getEditors()[0].getModel().setValue(value), source)
+  await replaceSource(example)
+  await page.waitForFunction(() =>
+    window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).some((m) => m.message.includes('name, book, day')),
+  )
+  await replaceSource(example.replace('demo()', 'demo(task_id, portfolio, as_of_date)'))
+  await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
+  await page.getByRole('button', { name: '格式化', exact: true }).click()
+  await page.waitForFunction(() =>
+    window.monaco.editor
+      .getEditors()[0]
+      .getValue()
+      .includes('-> ' + String.fromCharCode(92) + '\n    [ '),
+  )
+  await page.evaluate(() => {
+    const editor = window.monaco.editor.getEditors()[0]
+    const model = editor.getModel()
+    editor.focus()
+    editor.setPosition(model.getPositionAt(model.getValue().indexOf('demo(task_id') + 1))
+    editor.trigger('keyboard', 'editor.action.showHover', {})
+  })
+  await page
+    .locator('.monaco-hover')
+    .getByText(/callable\(name: str, book: str, day: date\) → list\[str\]/)
+    .first()
+    .waitFor()
+  await page.keyboard.press('Escape')
+  await replaceSource(original)
+}
+
 export async function inspectFormatting(page) {
   const outline = page.locator('.templateOutline')
   const getText = () => page.evaluate(() => window.monaco.editor.getEditors()[0].getValue())
@@ -32,5 +123,7 @@ export async function inspectFormatting(page) {
   })
   await page.keyboard.press('Control+z')
   assert.equal(await getText(), original)
+  await inspectHelperSignatures(page, original)
+  await inspectLineNumbers(page)
   await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
 }

@@ -88,6 +88,110 @@ tasks.backup.argv: ["fallback"]
     assert format_template(result)["source"] == result
 
 
+def test_layout_pricing_helper():
+    """Group the price command by arguments even if a previous layout split the wrong ones.
+
+    :returns: None.
+    :raises AssertionError: An argument or comment moves or a second pass changes the helper.
+    """
+    source = r"""demo: (name, book, day) -> ["C:/Desk Operations/seedrail/venv/Scripts/python.exe", "-c", \
+    "import sys; print(*sys.argv[1:]); print('Sample record checked', file=sys.stderr)", name, \
+    book, f"{day}"]  # Check the desk feed"""
+    expected = r"""demo: (name, book, day) -> \
+    [ \
+        "C:/Desk Operations/seedrail/venv/Scripts/python.exe", \
+        "-c", \
+        "import sys; print(*sys.argv[1:]); print('Sample record checked', file=sys.stderr)", \
+        name, \
+        book, \
+        f"{day}" \
+    ]  # Check the desk feed"""
+    assert format_template(source) == dict(source=expected)
+    assert format_template(source.replace("\\\n    ", "")) == dict(source=expected)
+    assert format_template(expected) == dict(source=expected)
+
+
+def test_align_manual_arguments():
+    """Keep the operator's short multiline command readable after a long argument is removed.
+
+    :returns: None.
+    :raises AssertionError: Command items and the closing bracket use the same indentation.
+    """
+    expected = r"""tasks.fx.argv: \
+    [ \
+        "quotes", \
+        portfolio \
+    ]"""
+    assert format_template(expected.replace("    ", "")) == dict(source=expected)
+    assert format_template(expected) == dict(source=expected)
+
+
+def test_layout_nav_dependencies():
+    """Keep related dependency keys and values together, with aligned container boundaries.
+
+    :returns: None.
+    :raises AssertionError: A child is split by width or a closing delimiter is misplaced.
+    """
+    expected = r"""tasks.universe.depends: \
+    { \
+        "rule": "ALL", \
+        "children": \
+            [ \
+                { \
+                    "task_instance_id": f"{task_group_id}.carry_nav", \
+                    "as_of_date": as_of_date, \
+                    "required": "SuccessGroup" \
+                }, \
+                { \
+                    "rule": "ANY", \
+                    "children": \
+                        [ \
+                            {"task_instance_id": "primary", "as_of_date": as_of_date}, \
+                            {"task_instance_id": "reserve", "as_of_date": as_of_date} \
+                        ] \
+                } \
+            ] \
+    }"""
+    source = " ".join(line.rstrip("\\").strip() for line in expected.splitlines())
+    assert format_template(source) == dict(source=expected)
+    assert format_template(expected) == dict(source=expected)
+
+
+def test_layout_operating_windows():
+    """Keep the alternative opening times intact on either side of a conditional.
+
+    :returns: None.
+    :raises AssertionError: A short nested call is broken across the condition.
+    """
+    source = (
+        'tasks.prices.not_before: at_time(as_of_date, "09:10+08:00") '
+        'if source == "exchange" else at_time(as_of_date, "09:12+08:00")'
+    )
+    expected = r"""tasks.prices.not_before: at_time(as_of_date, "09:10+08:00") \
+    if source == "exchange" \
+    else at_time(as_of_date, "09:12+08:00")"""
+    assert format_template(source) == dict(source=expected)
+    assert format_template(expected) == dict(source=expected)
+
+
+def test_layout_market_literals():
+    """Retain inline notes, long indivisible arguments and the final optional comma.
+
+    :returns: None.
+    :raises AssertionError: An inline note becomes detached or the literal is split.
+    """
+    directory = "London Stock Exchange/" * 5
+    source = 'tasks.fx.argv: ["read", \\ # vendor file\n"' + directory + 'ticks.csv",]'
+    expected = (
+        'tasks.fx.argv: \\\n    [ \\\n        "read", \\  # vendor file\n'
+        '        "' + directory + 'ticks.csv", \\\n    ]'
+    )
+    assert format_template(source) == dict(source=expected)
+    assert format_template(expected) == dict(source=expected)
+    cwd = 'tasks.fx.cwd: "' + directory + '"'
+    assert format_template(cwd) == dict(source='tasks.fx.cwd: \\\n    "' + directory + '"')
+
+
 @pytest.mark.parametrize(
     "source,issue,line",
     [

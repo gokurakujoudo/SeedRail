@@ -46,7 +46,7 @@ it('restricts market dates to task fields and checks the weekly skip predicate',
   expect(helper.issues).toEqual([])
   expect(readErrors(pricing.replace('next_seeder_date', 'as_of_date'))).toContain('seed_next')
   expect(readErrors(pricing + '\ntasks.close.skip_when: business_calendar.is_bd(as_of_date)')).toContain('Only seeder')
-  expect(helper.types.get('next_date')).toBe('callable')
+  expect(helper.types.get('next_date')).toBe('callable(cal: BDCalendar, d: date) → date')
   expect(readErrors(pricing + '\ntasks.close.skip_when: desk_calendar.this_or_next_bd(as_of_date) != as_of_date')).toBe(
     '',
   )
@@ -82,8 +82,8 @@ it('treats the first-day comparison as a condition, not the type of the dependen
   const source = pricing + '\n' + field + ': ' + previous + ' if as_of_date > prior else None'
   const report = analyzeTemplate(source)
   expect(report.issues).toEqual([])
-  expect(report.types.get(field)).toBe('dict | None')
-  expect(readErrors(source.replace('else None', 'else False'))).toContain('dict | bool')
+  expect(report.types.get(field)).toBe('dict[str, str | date] | None')
+  expect(readErrors(source.replace('else None', 'else False'))).toContain('dict[str, str | date] | bool')
   expect(readErrors(source.replace('else None', 'else ' + previous))).toBe('')
   expect(readErrors(source.replace('else None', 'else None if count else None'))).toBe('')
 })
@@ -191,14 +191,14 @@ parameters.region_code.default: "UK"
     wire: 'bytes',
     marker: 'str',
     holidays: 'BDCalendar',
-    choices: 'set',
+    choices: 'set[str]',
     args: 'unknown',
     label: 'str',
     open_day: 'unknown',
     readable: 'str',
     flags: 'int',
-    'tasks.close.env': 'dict',
-    keys: 'tuple',
+    'tasks.close.env': 'dict[str, str]',
+    keys: 'tuple[()]',
     region_code: 'unknown',
   })
 })
@@ -252,7 +252,7 @@ it('limits errors in damaged files and leaves cyclic or dynamically bound types 
   expect(Object.fromEntries(analyzeTemplate(source).types)).toMatchObject({
     feed: 'unknown',
     target: 'unknown',
-    field: 'list',
+    field: 'list[unknown]',
     rate: 'unknown',
     var: 'unknown',
     unknown_call: 'unknown',
