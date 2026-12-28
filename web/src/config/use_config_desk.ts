@@ -16,6 +16,7 @@ export function useConfigDesk() {
   const session = useContext(SessionContext)
   const [catalog, setCatalog] = useState<ConfigCatalog>({ templates: [], versions: [], folders: [], files: [] })
   const pending = useRef(0)
+  const previewRequest = useRef(0)
   const [page, setPage] = useState<'files' | 'source' | 'history'>('files')
   const [reviewPage, openReview] = useState<number | 'list' | 'policy' | 'new'>()
   const [current, setCurrent] = useState('')
@@ -44,6 +45,7 @@ export function useConfigDesk() {
   const callConfig = <T>(action: string, item: object = {}) => requestConfig<T>(session, action, item)
   const readVersion = (row: VersionSummary) => callConfig<VersionRecord>('read', getReference(row))
   const editText = useCallback((value: string) => {
+    previewRequest.current++
     setText(value)
     setReport(undefined)
   }, [])
@@ -74,6 +76,7 @@ export function useConfigDesk() {
     setTemplate('')
     setNotice('')
     setError('')
+    previewRequest.current++
     setReport(undefined)
     changePage('files')
   }
@@ -138,7 +141,7 @@ export function useConfigDesk() {
       event.returnValue = true
     }
     function guardLink(event: MouseEvent) {
-      if ((event.target as Element).closest('.mast a, .profileMenu button') && !leaveEditor()) {
+      if ((event.target as Element).closest('.mast a, .profileMenu button:not([data-switch])') && !leaveEditor()) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -200,8 +203,22 @@ export function useConfigDesk() {
     setMode('编辑')
     setNotice('已载入 ' + showVersion(row) + '，保存后才会修改当前支线。')
   }
-  async function simulateGroup(day?: string, parameters?: Record<string, unknown>) {
-    setReport(await callConfig<PreviewReport>(day ? 'preview' : 'check', { ...getReference(opened!), day, parameters }))
+  async function simulateGroup(
+    day?: string,
+    parameters?: Record<string, unknown>,
+    expressions?: Record<string, string>,
+  ) {
+    const serial = ++previewRequest.current
+    // A failed date evaluation omits the form schema. Keep only the current version's declarations.
+    const form = day && report ? { enabled: report.enabled, parameters: report.parameters } : undefined
+    setReport(form)
+    const result = await callConfig<PreviewReport>(day ? 'preview' : 'check', {
+      ...getReference(opened!),
+      day,
+      parameters,
+      expressions,
+    })
+    if (serial === previewRequest.current) setReport({ ...form, ...result })
   }
   return {
     catalog,

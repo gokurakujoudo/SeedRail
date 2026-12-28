@@ -1,7 +1,14 @@
 import React, { useContext, useState } from 'react'
-import { CalendarPlus, Play, Sprout } from 'lucide-react'
+import { CalendarPlus, Sprout } from 'lucide-react'
 import { SessionContext, changeView, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
-import { SeedForm, ValueGrid, type SeedTemplate, type SeedSeries } from './seed_form'
+import {
+  SeedForm,
+  ValueGrid,
+  displayBindings,
+  type SeedTemplate,
+  type SeedSeries,
+  type LockedOrigin,
+} from './seed_form'
 import { SeedHistory, labels } from './seed_history'
 import './seed_styles.css'
 
@@ -9,6 +16,11 @@ type SeedResult = {
   batch?: string
   status: string
   series: string
+}
+
+function currentBindings(group: SeedSeries) {
+  const row = group.link || group.history[0]
+  return row ? displayBindings(row) : group.parameters
 }
 
 function showValues(parameters: Record<string, unknown>) {
@@ -23,6 +35,7 @@ export function SeedWorkspace() {
   const session = useContext(SessionContext)
   const [target] = useState(readRoute)
   const [request, identify] = useState('')
+  const [origin, lock] = useState<LockedOrigin>()
   const { data, error, refetch } = useSnapshot<{ templates: SeedTemplate[]; groups: SeedSeries[]; source: string }>(
     'seeders',
   )
@@ -33,21 +46,25 @@ export function SeedWorkspace() {
     ),
     [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
-  const groups = data?.groups ?? [],
-    templates = data?.templates ?? []
+  const groups = error ? [] : (data?.groups ?? []),
+    templates = error ? [] : (data?.templates ?? [])
   const linked = mode === 'linked'
   const record = useSnapshot<ExecutionFact>('executions/' + target.execution, target.source, 0, linked)
   const definition = !record.error && linked ? record.data?.definition : undefined
   const match = definition?.template === target.template && definition?.group === target.group ? definition : undefined
-  const selected = linked
-    ? match &&
-      groups.find(
-        (g) =>
-          g.template === match.template &&
-          g.history.some((run) => run.group === match.group) &&
-          Object.keys(g.parameters).length === Object.keys(match.parameters).length &&
-          Object.entries(g.parameters).every(([key, value]) => match.parameters[key] === value),
+  const linkedOrigin =
+    match &&
+    groups
+      .filter((g) => g.template === match.template && g.group === match.group)
+      .flatMap((g) => g.history)
+      .find((run) =>
+        match.submission
+          ? 'desk.' + run.origin === match.submission
+          : Object.keys(run.parameters).length === Object.keys(match.parameters).length &&
+            Object.entries(run.parameters).every(([key, value]) => match.parameters[key] === value),
       )
+  const selected = linked
+    ? linkedOrigin && groups.find((g) => g.history.includes(linkedOrigin))
     : (groups.find((g) => g.series === choice) ?? groups[0])
   const canRun = templates.some((t) => t.can_run)
   const prefill =
@@ -99,9 +116,9 @@ export function SeedWorkspace() {
               show('info')
             }}
           >
-            <b>{g.template}</b>
+            <b>{g.group}</b>
             <span className={'linkState ' + g.status}>{labels[g.status]}</span>
-            <small>{showValues(g.parameters)}</small>
+            <small>{showValues(currentBindings(g))}</small>
           </button>
         ))}
         {!groups.length && <p>暂无编排记录</p>}
@@ -118,11 +135,11 @@ export function SeedWorkspace() {
           </p>
         )}
         {prefill && <p>该参数组合尚无编排记录。已载入实例参数，请选择业务日期。</p>}
-        {mode === 'new' || mode === 'rerun' || prefill ? (
+        {!error && (mode === 'new' || mode === 'rerun' || prefill) ? (
           <SeedForm
             key={mode}
             templates={templates.filter((t) => t.can_run)}
-            locked={mode === 'rerun' ? selected : undefined}
+            locked={mode === 'rerun' ? origin : undefined}
             prefill={prefill}
             busy={busy}
             submit={perform}
@@ -132,23 +149,11 @@ export function SeedWorkspace() {
           <>
             <header className="line">
               <h2>
-                {selected.template} <span className={'linkState ' + selected.status}>{labels[selected.status]}</span>
+                {selected.group} <span className={'linkState ' + selected.status}>{labels[selected.status]}</span>
               </h2>
-              {canRun && data && (
-                <button
-                  disabled={!source?.version || !source.can_run}
-                  onClick={() => {
-                    choose(selected.series)
-                    show('rerun')
-                  }}
-                >
-                  <Play size={14} />
-                  指定日期重跑
-                </button>
-              )}
             </header>
             <h3>所选编排运行参数 · {source?.published ? '激活版本 v' + source.published : '模板未激活'}</h3>
-            <ValueGrid values={selected.parameters} />
+            <ValueGrid values={currentBindings(selected)} />
             <SeedHistory
               canRead={!!source?.can_read}
               key={selected.series + batch}
@@ -156,6 +161,23 @@ export function SeedWorkspace() {
               groups={groups}
               source={data!.source}
               initialBatch={batch}
+              initialOrigin={linkedOrigin?.origin}
+              rerun={
+                source?.can_run && source.version
+                  ? (series, row) => {
+                      choose(series.series)
+                      lock({
+                        series: series.series,
+                        template: series.template,
+                        group: row.group,
+                        parameters: displayBindings(row),
+                        origin: row.origin,
+                        day: row.day,
+                      })
+                      show('rerun')
+                    }
+                  : undefined
+              }
             />
           </>
         ) : linked ? (

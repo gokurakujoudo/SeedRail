@@ -121,6 +121,7 @@ export function inferFields(
         }
       }
       if (head.type) return head.type
+      if (/^tasks\.[^.]+$/.test(word)) return 'Dependency'
       if (scope.local.has(word)) return scope.local.get(word)!
       if (definitions.has(word) || types.has(word)) return resolveType(word, depth + 1)
       const item = getSymbol(word)
@@ -131,6 +132,11 @@ export function inferFields(
       if (conditional.length !== 3) return 'unknown'
       inferChild(conditional[1])
       return joinTypes([inferChild(conditional[0]), inferChild(conditional[2])])
+    }
+    if (/^tasks\.[^.]+$/.test(word) || ['at_least', 'exactly'].includes(word)) return 'Dependency'
+    if (word.startsWith('groups.') || word === 'groups') {
+      if (tail === 'business_calendar') return 'BDCalendar'
+      return tokens.some((token) => token.text === '.') ? 'Dependency' : 'GroupReference'
     }
     if (word === 'not') {
       inferChild(tokens.slice(1))

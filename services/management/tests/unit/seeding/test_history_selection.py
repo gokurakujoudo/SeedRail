@@ -16,7 +16,16 @@ def test_hide_previous_desk():
     :returns: None.
     :raises AssertionError: A regional operator learns the other desk's execution details.
     """
-    info = dict(template="pricing", parameters={}, day="2026-12-01", scope=["", "us"], seeder={})
+    info = dict(
+        template="pricing",
+        group="pricing()",
+        runtime_source="live",
+        include=False,
+        parameters={},
+        day="2026-12-01",
+        scope=["", "us"],
+        seeder={},
+    )
     quote = dict(
         day=info["day"],
         task="london",
@@ -43,10 +52,19 @@ def test_hide_previous_desk():
         db.execute(
             "INSERT INTO seed_runs VALUES('desk','uk-us',?,'registered')", (json.dumps(info),)
         )
-        rows = collect_series(db, [], {"us", "uk"})
+        rows = collect_series(db, [], {"us", "uk"}, runtime_source="live")
         action = rows[0]["history"][0]["actions"][0]
         assert action["choice"] == "replaced" and action["target"] == 4
         assert action["worker"] == "london-feed"
-        restricted = collect_series(db, [], {"us"})
+        restricted = collect_series(db, [], {"us"}, runtime_source="live")
         assert restricted[0]["history"][0]["actions"] == []
         assert "london-feed" not in str(restricted)
+        for source, day in (("live", "2026-12-07"), ("retired", "2026-12-08")):
+            data = dict(info, day=day, runtime_source=source, include=True)
+            db.execute(
+                "INSERT INTO seed_runs VALUES(?,'uk-us',?,'waiting')", (source, json.dumps(data))
+            )
+        active = dict(submission="desk.live", current=True, active=100, state="Running")
+        group = collect_series(db, [active], runtime_source="live")[0]
+        assert group["status"] == "active" and group["link"]["day"] == "2026-12-07"
+        assert len(group["history"]) == 3 and group["history"][0]["instance"] is None

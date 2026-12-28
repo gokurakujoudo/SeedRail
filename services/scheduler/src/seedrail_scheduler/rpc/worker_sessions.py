@@ -38,6 +38,8 @@ class WorkerSessions:
         :returns: None.
         """
         self.engine = engine
+        self.last_cycle: datetime | None = None
+        self.invalid_times: set[int] = set()
         self.links: dict[str, WorkerLink] = {}
         self.last_health: dict[str, WorkerHealth] = {}
 
@@ -166,10 +168,11 @@ class WorkerSessions:
                 )
                 if x
             ]
+            if any(x.utcoffset() is None for x in times) or times != sorted(times):
+                self.invalid_times.add(eid)
+                raise ProtocolError("invalid_evidence")
             if (
-                any(x.utcoffset() is None for x in times)
-                or times != sorted(times)
-                or bool(fact.reason) != bool(fact.finished_at)
+                bool(fact.reason) != bool(fact.finished_at)
                 or fact.reason == "exit"
                 and (not fact.started_at or fact.exit_code is None)
                 or fact.reason == "expired"
@@ -183,3 +186,4 @@ class WorkerSessions:
         self.engine.commit_inputs(
             datetime.now(UTC), WorkerUpdate(eid, name, order.dispatch_seq, fact)
         )
+        self.invalid_times.discard(eid)

@@ -40,6 +40,7 @@ export function ReviewDecisions({
       setMessage('')
       setTrial('')
     })
+  const skips = round.checks.at(-1)?.results.filter((item) => item.after.skipped).length ?? 0
   const events = round.events.filter((e) => !e.data.side)
   return (
     <div className="decisionDesk">
@@ -78,6 +79,7 @@ export function ReviewDecisions({
           {voter && (
             <section>
               <h3>评审决定</h3>
+              {skips > 0 && <p>本轮有 {skips} 项跳过，批准时须填写放行说明。</p>}
               <label>
                 关联情景
                 <select value={trial} onChange={(e) => setTrial(e.target.value)}>
@@ -99,7 +101,10 @@ export function ReviewDecisions({
                 />
               </label>
               <div className="prBar">
-                <button disabled={!['passed', 'partial'].includes(r.checks)} onClick={() => decide('approve')}>
+                <button
+                  disabled={!['passed', 'partial', 'skipped'].includes(r.checks) || (skips > 0 && !message.trim())}
+                  onClick={() => decide('approve')}
+                >
                   <Check size={14} />
                   批准
                 </button>

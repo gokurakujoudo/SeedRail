@@ -11,6 +11,7 @@ from seedrail_contracts.task_definitions import SUCCESS_GROUP, InstanceKey, Task
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
 from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskInstance
 
+from .repair_sources import observe_source
 from .runtime_views import RuntimeViews
 
 
@@ -169,6 +170,7 @@ class RuntimeAccess:
                 task_id=spec.task_id,
                 not_before=spec.not_before,
                 deadline=attempt.deadline_override or spec.deadline,
+                registered_deadline=spec.deadline,
                 timeout=spec.timeout,
                 **priorities,
                 tags=sorted(spec.tags),
@@ -181,7 +183,45 @@ class RuntimeAccess:
                 scope=source.scope,
                 submission=source.submission_id if spec.task_id == "seeder" else None,
             )
+            if self.permits_task(task, write=True) and set(source.scope).intersection(
+                self.grants["one_off_task_execute"]
+            ):
+                observation = observe_source(self.engine, eid, source.scope)
+                if observation:
+                    row["repair"], row["repair_blocked"] = observation
+                    row["repair_timeout"] = (
+                        spec.timeout.total_seconds() if spec.timeout is not None else None
+                    )
+        row["repair_links"] = self.list_repairs(
+            self.engine.versions[spec.key][0].attempts[0] if temporary else eid
+        )
         return row
+
+    def list_repairs(self, eid: int) -> list[dict[str, Any]]:
+        """Return linked attempt identities without copying command arguments.
+
+        :param eid: Selected formal attempt or first attempt of a one-off command.
+        :returns: Only references with detail access on the other side of the link.
+        """
+        links: list[dict[str, Any]] = []
+        for (linked,) in self.engine.operations.db.execute(
+            "SELECT formal_id FROM repair_links WHERE temporary_id=? "
+            "UNION ALL SELECT temporary_id FROM repair_links WHERE formal_id=?",
+            (eid, eid),
+        ):
+            attempt = self.engine.executions[linked]
+            task = self.engine.versions[attempt.key][attempt.task_instance_version]
+            if self.permits_task(task, True) and self.permits_key(attempt.key):
+                links.append(
+                    dict(
+                        key=attempt.key,
+                        execution_id=linked,
+                        execution_number=attempt.attempt,
+                        version=attempt.task_instance_version,
+                        state=attempt.state,
+                    )
+                )
+        return links
 
     def list_releases(self, task: TaskInstance) -> list[InstanceKey]:
         """Preview branches that the proposed correction would newly satisfy.

@@ -248,9 +248,9 @@ it('receives a second tab notification without posting anything', async () => {
   showPage('page=new&preview=tmp77')
   await screen.findByText(/check.exe/)
   net.data['temporary-tasks/previews/tmp77'] = receipt
-  new MockChannel().postMessage('tmp77')
+  new MockChannel().postMessage('preview')
   await screen.findByText('提交记录')
-  expect(net.handle.mock.calls.every(([, o]) => o.method === 'GET')).toBe(true)
+  expect(net.handle.mock.calls.every(([p, o]) => p === '/v1/session/bind' || o.method === 'GET')).toBe(true)
 })
 it('decodes split Chinese bytes and rejects a changed stream or truncated offset', async () => {
   net.data['executions/2/logs'] = (url: URL) => {

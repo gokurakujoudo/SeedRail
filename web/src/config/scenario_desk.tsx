@@ -57,12 +57,13 @@ export function ScenarioDesk({
         template: review.template,
         pr: review.pr,
         revision: round.revision,
-        samples: parseSamples([draft]),
+        samples: parseSamples([{ ...draft, skip_reason: undefined }]),
       })
       setResult(results[0])
     })
   }
   const saved = result && scenarios.some((c) => c.id === result.trial)
+  const latest = round.checks.at(-1)?.results ?? []
   const check = round.checks.find((c) => current?.id.startsWith('formal:' + c.attempt + ':'))
   return (
     <div className="scenarioDesk">
@@ -75,6 +76,12 @@ export function ScenarioDesk({
                 <h3>
                   {i ? <Users size={14} /> : <ClipboardCheck size={14} />}
                   {label} · {items.length}
+                  {i === 0 && latest.some((item) => item.after.skipped) && (
+                    <small>
+                      本轮通过 {latest.filter((item) => !item.after.error).length} · 跳过{' '}
+                      {latest.filter((item) => item.after.skipped).length}
+                    </small>
+                  )}
                 </h3>
                 {items.map((item) => (
                   <div key={item.id} className="scenarioEntry">
@@ -83,7 +90,9 @@ export function ScenarioDesk({
                       <small>
                         {item.report.sample.day ?? '仅检查标识'} · {item.origin}
                       </small>
-                      <small className={item.report.after.error ? 'errorText' : 'passText'}>
+                      <small
+                        className={item.report.after.skipped ? '' : item.report.after.error ? 'errorText' : 'passText'}
+                      >
                         {showOutcome(item.report.after)}
                       </small>
                     </button>

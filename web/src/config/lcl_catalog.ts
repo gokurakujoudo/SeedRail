@@ -9,7 +9,9 @@ export const languageKeywords = new Set(
   'if else not or and for in is raise try except finally assert with as true false none True False None'.split(' '),
 )
 export const hostNames = new Set(
-  'as_of_date task_id task_group_id business_calendar next_seeder_date at_time duration seed_next'.split(' '),
+  'as_of_date task_id task_group_id business_calendar next_seeder_date at_time duration seed_next groups status at_least exactly'.split(
+    ' ',
+  ),
 )
 
 function describeField(path: string, type: string, description: string) {
@@ -17,19 +19,18 @@ function describeField(path: string, type: string, description: string) {
 }
 
 describeField('__LCL_VERSION__', 'int', '可选。只支持 1，须写在第一条声明。')
-describeField('task_group_template_id', 'str', '必填。固定的模板标识，与文件夹位置无关。')
-describeField('task_group_id_template', 'str', '必填。按组模板标识和参数生成任务组 ID。业务日期仅在任务字段中使用。')
+describeField('task_group_template_id', 'str', '固定模板标识。省略时取首次登记的文件名，不含 .lclcfg。')
+describeField(
+  'identity_parameters',
+  'list[str]',
+  '按顺序生成组 ID 的参数名。省略时为空列表。同组的其他参数不区分业务身份。',
+)
 describeField('enabled', 'bool', '默认 True。False 只校验组头，跳过整个组，已登记的任务不受影响。')
 describeField('parameters', 'section', '按 parameters.参数名.字段 声明。表达式直接引用参数名。')
 describeField('parameters.type', 'str', '必填。每个参数单独声明 "str"、"int"、"bool" 或 "float"。')
 describeField('parameters.display_title', 'str', '预览表单中的显示名，省略时使用参数名。')
 describeField('parameters.default', 'scalar', '默认值须与参数类型一致。省略时必须在 Seed 时传值。')
 describeField('tasks', 'section', '按 tasks.任务名.字段 配置单个任务。')
-describeField(
-  'tasks.task_instance_id_template',
-  'str',
-  '必填。求值后的 ID 和业务日期共同确定逻辑任务，组 ID 需显式引用。',
-)
 describeField('seeder', 'section', '每份启用的模板须声明一个接续任务，使用 seeder.<字段>。')
 describeField(
   'tasks.argv',
@@ -56,14 +57,14 @@ describeField('tasks.retries', 'int', '自动重试次数，默认为 0。每次
 describeField('tasks.retry_delay', 'timedelta', '从实际结束时刻算起的重试间隔，不能为负。')
 describeField(
   'tasks.depends',
-  'dict[str, str | date | int | list[str] | list[dict] | None] | None',
-  '按 task_instance_id 和 as_of_date 指定上游。组合条件用 rule 和 children，计数条件另填 n。required 省略时允许成功组或 Skipped。可指定 SuccessGroup（含人工确认）、FailureGroup（含废弃、逾期）、单一状态或具体状态列表。',
+  'Dependency | None',
+  '引用 tasks.load 或 groups.prices(portfolio).load。用 & 和 | 组合，at_least 和 exactly 计数。as_of_date 默认同日，required 默认允许成功或跳过。',
 )
 describeField('tasks.env', 'dict[str, str]', '命令的环境变量，键和值都是文本。禁止在配置中传密。')
 describeField('tasks.cwd', 'str | None', '业务命令在 Worker 上的工作目录。')
 
 for (const [path, item] of fieldCatalog) {
-  if (path.startsWith('tasks.') && !['tasks.task_instance_id_template', 'tasks.env', 'tasks.cwd'].includes(path))
+  if (path.startsWith('tasks.') && !['tasks.env', 'tasks.cwd'].includes(path))
     fieldCatalog.set(path.replace('tasks.', 'seeder.'), item)
 }
 describeField('seeder.business_calendar', 'BDCalendar', '必填。仅用于 Seeder，按此日历推算下一业务日。')
@@ -88,6 +89,20 @@ addValues('task_id', 'str', '当前 tasks 下的任务名。')
 addValues('task_group_id', 'str', '本次 Seed 已渲染的任务组 ID。')
 addValues('next_seeder_date', 'date', 'Seeder 根据 business_calendar.next_bd(as_of_date) 算出的下一业务日。')
 addValues('business_calendar', 'BDCalendar', '当前 Seeder 的接续日历。')
+addValues('seeder.business_calendar', 'BDCalendar', '当前组接续日历，可用于跨日依赖。')
+addValues('groups', 'GroupReferences', '按有序身份参数定位跨组上游。连字符模板名用 groups["market-close"]。')
+addValues('status', 'StatusCatalog', '依赖要求的终态或父状态。')
+addValues('status.Success', 'TaskStatus', '自然成功或人工确认成功。')
+addValues('status.Success.Natural', 'TaskStatus', '仅接受业务命令自然成功。')
+addValues('status.Success.Manual', 'TaskStatus', '仅接受人工确认成功。')
+addValues('status.Failure', 'TaskStatus', '命令失败、错误、逾期或废弃。')
+addValues('status.Failure.ExitCode', 'TaskStatus', '命令退出码与预期不符。')
+addValues('status.Failure.Error', 'TaskStatus', '执行错误。')
+addValues('status.Failure.Overdue', 'TaskStatus', '超过最晚启动时刻。')
+addValues('status.Failure.Abolished', 'TaskStatus', '已废弃结果。')
+addValues('status.Skipped', 'TaskStatus', '跳过执行。')
+addValues('status.Cancelled', 'TaskStatus', '已取消。')
+addValues('at_least exactly', 'Dependency', '依次传入计数门槛和多个候选条件。')
 addValues('seed_next', 'list[str]', '构造同组下一业务日的 Seeder 命令，日期必须向前推进。', 'day: date')
 addValues('at_time', 'datetime', '将业务日期与带时区的时刻组合。', 'day: date, clock: str')
 addValues(

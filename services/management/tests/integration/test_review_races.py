@@ -75,16 +75,17 @@ def test_delay_old_checks(tmp_path, monkeypatch):
     started, release = Event(), Event()
     compare = review_checks.compare_sample
 
-    def delay_check(pair, sample):
+    def delay_check(pair, sample, publications):
         """Coordinate a late response without relying on timing assumptions.
 
         :param pair: Immutable source pair.
+        :param publications: Active calendar sources for the current round.
         :param sample: Business inputs.
         :returns: Real Seeder outcome.
         """
         started.set()
         assert release.wait(15)
-        return compare(pair, sample)
+        return compare(pair, sample, publications)
 
     async def resubmit_prices():
         """Observe both attempts through independent HTTP requests.
@@ -145,7 +146,7 @@ def test_compare_thresholds(tmp_path):
             PRICING
             + """tasks.prices.initial_state: "Paused"
 tasks.prices.expected_exit_codes: [2, 0]
-tasks.prices.depends: {"rule":"AT_LEAST_N","n":1,"children":[{"task_instance_id":"fx","as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date)},{"task_instance_id":"rates","as_of_date":as_of_date}]}
+tasks.prices.depends: at_least(1, groups.fx().fix(as_of_date=calendars.ALL_WEEKDAYS.prev_bd(as_of_date)), groups.rates().fix)
 """
         )
         async with open_market(tmp_path) as desk:
@@ -153,7 +154,7 @@ tasks.prices.depends: {"rule":"AT_LEAST_N","n":1,"children":[{"task_instance_id"
             weekend = dict(day="2026-02-07", parameters=dict(portfolio="UK", source="exchange"))
             _, ref = await propose_prices(
                 desk,
-                source=source.replace('"n":1', '"n":2').replace("exchange", "backup"),
+                source=source.replace("at_least(1", "at_least(2").replace("exchange", "backup"),
                 samples=[FRIDAY_CLOSE, weekend],
             )
             detail = await send_action(desk, "review", ref)

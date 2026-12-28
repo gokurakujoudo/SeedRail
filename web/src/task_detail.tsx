@@ -10,6 +10,7 @@ import {
   showText,
   showEvidence,
   describeRequirement,
+  describeObservation,
   showExecution,
   executionTitle,
   showTime,
@@ -18,6 +19,7 @@ import {
   useSnapshot,
   ViewPage,
 } from './desk_client'
+import { RepairLinks } from './repair_links'
 import { TaskDefinition, usePinnedRun } from './task_definition'
 import { VersionComparison } from './version_comparison'
 import { StatusBadge } from './desk_labels'
@@ -44,7 +46,7 @@ function DependencyList({
       <button className="upstream" onClick={() => follow(key)}>
         <ArrowUpRight size={15} />
         {key.task_instance_id} · {key.as_of_date} · 要求 {describeRequirement(node.required)}{' '}
-        {fact ? ' · ' + (fact.state || '未登记') : ''}
+        {fact ? ' · ' + describeObservation(node.required, fact) : ''}
       </button>
     )
   }
@@ -83,6 +85,12 @@ export function TaskDetail({
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
   const historyView = useSnapshot<ViewPage<ExecutionFact>>('executions?' + args, source)
   const t = current.error ? undefined : current.data
+  const overview = !route.grid && route.overviewBack?.startsWith('page=overview&') ? route.overviewBack : ''
+  React.useEffect(() => {
+    if (overview && route.seenVersion && t && t.version != null && String(t.version) !== route.seenVersion) {
+      changeView({ ...Object.fromEntries(new URLSearchParams(overview)), notice: 'changed' })
+    }
+  }, [t, route.seenVersion, overview])
   const runs = historyView.error ? undefined : historyView.data?.items
   const run = usePinnedRun(runs, route)
   const displayRun = (id: number) => {
@@ -111,9 +119,12 @@ export function TaskDetail({
   return (
     <section className="card detail">
       {route.id && (
-        <button className="textButton" onClick={() => changeView(back)}>
+        <button
+          className="textButton"
+          onClick={() => changeView(overview ? Object.fromEntries(new URLSearchParams(overview)) : back)}
+        >
           <ArrowLeft size={16} />
-          {route.grid ? '收起详情' : '返回列表'}
+          {overview ? '返回总览' : route.grid ? '收起详情' : '返回列表'}
         </button>
       )}
       {error && <p role="alert">数据未更新 · {error.message}</p>}
@@ -250,6 +261,7 @@ export function TaskDetail({
               </div>
               {run && (
                 <>
+                  <RepairLinks run={run} source={source} disabled={stale || !!error} />
                   <TaskDefinition run={run} source={source} />
                   <ExecutionOutcome run={run} />
                   <p>

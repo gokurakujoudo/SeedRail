@@ -1,7 +1,10 @@
 """Validate version names and reject recognizable secrets without echoing values."""
 
 import re
+from functools import lru_cache
 
+from lclang.config import ConfigDefinition, parse_config
+from lclang.lang.ast import LclConstant
 from seedrail_contracts.rpc_transport import ProtocolError
 
 CONTENT_LIMIT = 256 * 1024
@@ -11,6 +14,23 @@ SECRET = re.compile(
     r"://[^/\s]+:[^/\s]+@|(?:gh[pousr]_|sk-|akia)[a-z0-9_-]{12,}|"
     r"eyJ[\w-]+\.[\w-]+\.[\w-]+)"
 )
+
+
+@lru_cache(maxsize=64)
+def check_disabled(source: str) -> bool:
+    """Read a published template's literal switch without evaluating task expressions.
+
+    :param source: Validated active main file or an empty string for an inactive template.
+    :returns: True only for an explicit false switch, including parenthesized literals.
+    :raises Exception: The stored publication is no longer valid LCL.
+    """
+    return "enabled" in source and any(
+        isinstance(d, ConfigDefinition)
+        and d.name == "enabled"
+        and isinstance(d.expression, LclConstant)
+        and d.expression.value is False
+        for d in parse_config(source.removeprefix("\ufeff")).declarations
+    )
 
 
 def check_content(value: str) -> str:

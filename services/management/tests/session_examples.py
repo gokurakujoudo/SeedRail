@@ -27,8 +27,11 @@ async def sign_in(browser, name="alice", password=PASSWORD):
     :param password: Private password.
     :returns: Session metadata.
     """
+    browser.headers.pop("X-SeedRail-Tab", None)
+    browser.headers.pop("X-SeedRail-CSRF", None)
     reply = await browser.post("session/login", json=dict(principal=name, password=password))
     assert reply.status_code == 200, reply.text
     info = reply.json()
+    browser.headers["X-SeedRail-Tab"] = info["tab"]
     browser.headers["X-SeedRail-CSRF"] = info["csrf"]
     return info

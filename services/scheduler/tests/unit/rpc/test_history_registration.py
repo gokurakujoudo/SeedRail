@@ -232,3 +232,52 @@ def test_preserve_paused_dependency(tmp_path):
         assert {r["status"] for r in engine.read_receipts("desk.close")} == {"rejected"}
 
     asyncio.run(run_scenario(tmp_path, reorder_quotes))
+
+
+def test_preserve_omitted_feed(tmp_path):
+    """Keep an unselected feed out of the approval while its revision is pending.
+
+    :param tmp_path: Private registration and pricing journals.
+    :returns: None.
+    :raises AssertionError: An omitted feed blocks the plan or hides a retired job.
+    """
+
+    async def register_reconciliation(wire, engine, host):
+        """Add a reconciliation while a Worker stops the old price feed.
+
+        :param wire: Scheduler management endpoints.
+        :param engine: Market trading session.
+        :param host: Test node handling the pending feed.
+        :returns: None.
+        :raises AssertionError: The plan touches a job outside its scope.
+        """
+        day = date(2026, 11, 6)
+        feed = TaskSpec(InstanceKey("quotes", day), argv=("feed",), task_id="quotes")
+        retired = TaskSpec(
+            InstanceKey("fax", day), argv=("fax",), task_id="fax", initial_state=TaskState.PAUSED
+        )
+        summary = replace(
+            retired, key=InstanceKey("summary", day), task_id="summary", argv=("nav",)
+        )
+        batch = SeedBatch(1, "close", day, "uk", "uk", "v1", (), (feed, retired))
+        engine.commit_inputs(datetime.now(UTC), batch)
+        execution = engine.tasks[feed.key].active_id
+        engine.commit_inputs(datetime.now(UTC), replace(feed, argv=("backup",)))
+        assert engine.switching == {feed.key}
+        command = HistoricalRequest(
+            days=(replace(batch, seed_id="new", tasks=(summary,)),),
+            grants=("",),
+            omitted_names=("quotes",),
+        )
+        desk = wire.scheduler.management
+        plan = register_window(desk, command)
+        assert [(i["task"], i["decision"]) for i in plan["items"]] == [
+            ("summary", "add"),
+            ("fax", "keep"),
+        ]
+        assert plan["items"][1]["after"] is None
+        register_window(desk, command.model_copy(update={"confirmation": plan["confirmation"]}))
+        assert summary.key in engine.tasks and engine.switching == {feed.key}
+        assert engine.tasks[feed.key].active_id == execution
+
+    asyncio.run(run_scenario(tmp_path, register_reconciliation))

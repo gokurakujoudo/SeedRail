@@ -94,7 +94,7 @@ def test_render_rollover(monkeypatch):
         patch.setattr(sys, "stdout", SimpleNamespace(buffer=stream))
         serve_preview()
     report = json.loads(stream.getvalue())
-    assert report["preview"]["group"] == "pricing.HK"
+    assert report["preview"]["group"] == 'pricing("HK")'
     tasks = report["preview"]["tasks"]
     assert "20260209" in tasks[1]["argv"] and "<snapshot>" not in str(tasks)
     assert "seedrail-snapshot-" not in str(report)
@@ -151,15 +151,11 @@ def test_quote_integral_weight():
     ("source", "error"),
     [
         (
-            (
-                ROLLOVER
-                + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
-            ),
+            (ROLLOVER + 'tasks.prices.argv: ["price"]\n'),
             "duplicate_instance_key",
         ),
         (
-            PRICING
-            + 'tasks.prices.depends: {"task_instance_id":"pricing.HK.prices","as_of_date":as_of_date}\n',
+            PRICING + "tasks.prices.depends: tasks.prices\n",
             "dependency_cycle",
         ),
         (PRICING.replace("pricing", "wrong"), "invalid"),

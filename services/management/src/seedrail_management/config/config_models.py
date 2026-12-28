@@ -28,6 +28,7 @@ class ManagementSettings(WireRecord):
 class ConfigRequest(WireRecord):
     """Select one group, an optional snapshot and a named branch.
 
+    :param filename: Original import basename when no explicit template ID is given.
     :param template: Stable task_group_template_id.
     :param branch: User-chosen branch name for creation.
     :param version: Opaque snapshot identifier scoped to the template.
@@ -45,6 +46,7 @@ class ConfigRequest(WireRecord):
     :param name: Display name for a shared folder.
     """
 
+    filename: str = Field(default="", max_length=255)
     template: str = Field(default="", max_length=128)
     branch: str = Field(default="", max_length=100)
     version: str = ""
@@ -60,3 +62,13 @@ class ConfigRequest(WireRecord):
     name: str = Field(default="", max_length=100)
     pr: int = 0
     revision: int = 0
+
+
+class PreviewRequest(ConfigRequest):
+    """Accept exact typed expressions only on the isolated editor preview route.
+
+    :param expressions: LCL values evaluated with the selected business date. The
+        interpreter rejects duplicate bindings and mismatched declared types.
+    """
+
+    expressions: dict[str, str] = Field(default_factory=dict[str, str])

@@ -1,0 +1,278 @@
+.shiftDesk,
+.shiftQueue,
+.shiftList,
+.shiftHealth {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.shiftDesk,
+.shiftList {
+  flex: 1;
+}
+.shiftDesk .shiftToolbar {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  padding: 0;
+}
+.shiftToolbar select {
+  max-width: 18em;
+}
+.shiftToolbar small {
+  margin-left: auto;
+}
+.shiftLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 27%, 480px);
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  border: 0;
+}
+.shiftLayout,
+.shiftHealth,
+.shiftQueue {
+  gap: var(--space-3);
+}
+.shiftStates,
+.shiftReasons,
+.shiftList,
+.shiftHealth section {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+}
+.shiftStates {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  overflow: auto;
+  max-height: 30%;
+  flex-shrink: 0;
+}
+.shiftDesk :is(.shiftStates, .shiftReasons, .shiftChoices, td) button {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 3px;
+  font-weight: 500;
+  padding: var(--space-2) var(--space-3);
+}
+.shiftDesk .shiftStates button {
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  border-bottom-color: #edf3ef;
+}
+.shiftStates .badge {
+  font-size: 12px;
+  background: none;
+  padding: 0;
+}
+.shiftStates b {
+  font-size: 14px;
+}
+.shiftDesk button:is(:hover, [aria-pressed='true']):not(:disabled),
+.shiftDesk tr.isSelected {
+  background: var(--wash);
+  color: var(--pine);
+}
+.shiftDesk button[aria-pressed='true'] {
+  border-color: #9cc5b6;
+  font-weight: 650;
+}
+.shiftReasons,
+.shiftChoices,
+.shiftList footer,
+.shiftTicks,
+.shiftHealth h3,
+.shiftTotals,
+.shiftTabs,
+.shiftHealth p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.shiftReasons,
+.shiftChoices,
+.shiftList footer {
+  padding: var(--space-2) var(--space-3);
+  flex-wrap: wrap;
+}
+.shiftChoices {
+  border-bottom: 1px solid var(--line);
+}
+.shiftList footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+.shiftList footer button {
+  padding: var(--space-2);
+}
+.shiftScroll,
+.shiftHealth {
+  overflow: auto;
+}
+.shiftScroll {
+  flex: 1;
+  min-height: 0;
+}
+.shiftScroll table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+.shiftScroll :is(td, th) {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid #edf2f0;
+  text-align: left;
+}
+.shiftScroll th {
+  background: #f4f8f6;
+  color: var(--sub);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 12px;
+}
+.shiftDesk td button {
+  font-weight: 600;
+  color: var(--pine);
+  padding-inline: 0;
+}
+.shiftDesk td:first-child button {
+  max-width: 34em;
+  white-space: normal;
+  text-align: left;
+}
+.shiftDesk td:last-child button {
+  padding-inline: var(--space-2);
+}
+.shiftEmpty {
+  padding: var(--space-5);
+  text-align: center;
+}
+.shiftHealth section {
+  padding: 0 var(--space-3) var(--space-3);
+}
+.shiftHealth h3 {
+  min-height: var(--panel-height);
+}
+.shiftHealth h3 :is(small, button) {
+  margin-left: auto;
+  font-weight: 400;
+}
+.shiftHealth p,
+.shiftTicks {
+  font-size: 12px;
+  color: var(--sub);
+  min-height: 24px;
+}
+.shiftTicks,
+.shiftTotals,
+.shiftMetrics span {
+  justify-content: space-between;
+}
+.shiftMetrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2) var(--space-4);
+}
+.shiftMetrics span {
+  display: flex;
+  gap: var(--space-2);
+  border-bottom: 1px solid #edf3ef;
+}
+.shiftMetrics b {
+  font-weight: 600;
+}
+.shiftDesk .isLate {
+  color: #a84214;
+}
+.shiftTotals b {
+  font-size: 17px;
+}
+.shiftTotals span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  background: #3372c2;
+}
+.shiftTotals span:nth-child(2)::before {
+  background: #058163;
+}
+.shiftTotals span:last-child::before {
+  display: none;
+}
+.shiftBars {
+  display: flex;
+  height: 68px;
+  border-bottom: 1px solid #c1d7cf;
+  background: repeating-linear-gradient(to top, #edf3ef 0 1px, transparent 1px 33%);
+}
+.shiftBars span {
+  flex: 1;
+  display: flex;
+  align-items: end;
+}
+.shiftBars span:hover {
+  background: #dce9f0;
+}
+.shiftBars i {
+  flex: 1;
+  background: #3372c2;
+}
+.shiftBars i + i {
+  background: #058163;
+}
+.shiftDesk .shiftHost {
+  width: 100%;
+  display: block;
+  text-align: left;
+  font-weight: 400;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.shiftHost small {
+  display: block;
+}
+.shiftTabs {
+  display: none;
+}
+@media (max-width: 1220px) {
+  .shiftStates {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1060px) {
+  .shiftTabs {
+    display: flex;
+  }
+  .shiftLayout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .shiftDesk[data-panel='queue'] .shiftHealth,
+  .shiftDesk[data-panel='health'] .shiftQueue {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .shiftStates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shiftReasons {
+    overflow: auto;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .shiftToolbar select {
+    max-width: 12em;
+  }
+}

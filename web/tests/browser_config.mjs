@@ -139,7 +139,7 @@ try {
   await alice.getByLabel('模拟业务日').fill('2026-02-09')
   await alice.getByLabel(/Portfolio/).fill('A')
   await button(alice, '运行模拟').click()
-  await alice.getByText(/pricing.A.*模拟任务/).waitFor()
+  await alice.getByText(/pricing\("A"\).*模拟任务/).waitFor()
   await button(bob, '另存为新支线').click()
   await bob.getByLabel('新支线名').fill('纽约')
   await button(bob, '确认另存为新支线').click()
@@ -171,7 +171,7 @@ try {
   await button(admin, '导入模板').click()
   assert.equal(await admin.getByLabel('正式版本号').count(), 0)
   await admin.getByLabel('任务组模板文件').setInputFiles({
-    name: 'original.lclcfg',
+    name: 'quotes.lclcfg',
     mimeType: 'text/plain',
     buffer: Buffer.from('__LCL_VERSION__: 1\ntask_group_template_id: "quotes"\nenabled: False\n'),
   })

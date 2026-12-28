@@ -5,9 +5,11 @@ import { EditorActions, FormatResult, SourceEditor } from './source_editor'
 import { PreviewPanel } from './preview_panel'
 import type { ConfigDesk } from './use_config_desk'
 import { showTime } from '../desk_client'
+import { useReferences } from './reference_peek'
 
 export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
   const row = d.opened!
+  const references = useReferences(d)
   const disabledGroup = /^enabled\s*:\s*False\s*(?:#.*)?$/m.test(d.text)
   const [load, setLoad] = useState('')
   const actions = useRef<EditorActions>(null)
@@ -101,6 +103,7 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
               </button>
             </>
           )}
+          {references.controls}
           <button disabled={d.busy || d.dirty || d.stale} onClick={() => d.runAction(() => d.simulateGroup())}>
             检查并预览
           </button>
@@ -108,6 +111,7 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
         <SourceEditor
           key={d.generation}
           actions={actions}
+          navigation={references.navigation}
           value={d.text}
           original=""
           mode="编辑"
@@ -178,10 +182,14 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
         <PreviewPanel
           busy={d.busy}
           report={d.report}
-          simulateGroup={(day, parameters) => void d.runAction(() => d.simulateGroup(day, parameters))}
+          simulateGroup={(day, parameters, expressions) =>
+            void d.runAction(() => d.simulateGroup(day, parameters, expressions))
+          }
         />
       )}
-      <small>支线保存后，有配置权限的用户均可查看。请只填写非敏感连接名，由业务程序在 Worker 本机取密。</small>
+      <small>
+        Ctrl + 单击 / F12 查看定义　Shift + F12 查下游　Esc 返回　·　支线保存后配置用户可查看，请只填写非敏感连接名。
+      </small>
     </>
   )
 }

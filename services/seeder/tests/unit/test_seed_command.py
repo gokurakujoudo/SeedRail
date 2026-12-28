@@ -34,7 +34,7 @@ def test_export_next_market_day(tmp_path, capsys, monkeypatch):
     preview = json.loads(capsys.readouterr().out)
     assert (
         preview["task_group_template_id"] == "pricing"
-        and preview["task_group_id"] == "pricing.Hong Kong"
+        and preview["task_group_id"] == 'pricing("Hong Kong")'
     )
     assert len(preview["tasks"]) == 2 and not list(tmp_path.glob("*.json"))
     policies = {task["task_id"]: task["expected_exit_codes"] for task in preview["tasks"]}
@@ -103,7 +103,7 @@ def test_preview_native_overrides(tmp_path, capsys):
         "B",
     ]
     assert run_command(args) == 0
-    assert json.loads(capsys.readouterr().out)["task_group_id"] == "pricing.B"
+    assert json.loads(capsys.readouterr().out)["task_group_id"] == 'pricing("B")'
     assert not target.exists()
     assert run_command(["seed", "--help"]) == 0
     assert "parameters.NAME" in capsys.readouterr().out

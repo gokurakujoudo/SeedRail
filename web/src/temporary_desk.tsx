@@ -14,6 +14,7 @@ import {
   showText,
   useSnapshot,
 } from './desk_client'
+import { RepairWarning, type RepairSource } from './repair_links'
 import { ReceiptDetail } from './request_records'
 
 const numbers = ['priority', 'retries']
@@ -42,9 +43,28 @@ export function buildTask(data: FormData, argv: string[]) {
 }
 
 export function TemporaryDesk({ route }: { route: RouteState }) {
+  if (route.preview) return <PreviewPanel key={route.preview} id={route.preview} />
+  if (route.repair) return <CopyCommand key={route.source + '/' + route.repair} route={route} />
+  return <CommandForm />
+}
+
+function CopyCommand({ route }: { route: RouteState }) {
+  const { data, error } = useSnapshot<RepairSource>('executions/' + encodeURIComponent(route.repair), route.source)
+  if (error) return <p role="alert">{error.message}</p>
+  if (!data) return <p>正在核对原任务…</p>
+  if (!data.repair || !data.definition?.argv || data.repair_blocked || data.repair.source !== route.source)
+    return <p role="alert">{showText(data.repair_blocked ? 'repair_in_flight' : 'repair_changed')}</p>
+  return <CommandForm original={data} />
+}
+
+function CommandForm({ original }: { original?: RepairSource }) {
+  const [pinned] = useState(original)
+  const definition = pinned?.definition
+  const folder = definition?.scope.at(-1)
+  const changed = JSON.stringify(pinned?.repair) !== JSON.stringify(original?.repair)
   const session = useContext(SessionContext)
   const folders = useSnapshot<Record<string, string>>('one-off-folders')
-  const [args, setArgs] = useState(['']),
+  const [args, setArgs] = useState(definition?.argv ?? ['']),
     [issue, setIssue] = useState(''),
     [busy, setBusy] = useState(false)
   async function createPreview(e: React.FormEvent<HTMLFormElement>) {
@@ -54,6 +74,11 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
     try {
       if (!folders.data || folders.error) throw Error('请先确认运行目录')
       const task = buildTask(new FormData(e.currentTarget), args)
+      if (pinned) {
+        if (changed || folder === undefined || !(folder in folders.data)) throw Error(showText('repair_changed'))
+        task.folder_id = folder
+        task.repair = pinned.repair
+      }
       const preview = await sendRequest<DeskReceipt>('temporary-tasks/preview', session, task)
       setArgs([''])
       changeView({ page: 'new', preview: preview.preview_id! })
@@ -63,13 +88,22 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
       setBusy(false)
     }
   }
-  if (route.preview) return <PreviewPanel key={route.preview} id={route.preview} />
   return (
     <form className="card taskForm" onSubmit={createPreview}>
       <h2>运行命令</h2>
+      {pinned?.repair && (
+        <>
+          <button type="button" onClick={() => openTask(pinned.key, pinned.repair!.source, {}, pinned.execution_id)}>
+            返回原任务 · {pinned.key.task_instance_id} · v{pinned.version}
+          </button>
+          <small>工作目录和环境未复制。时间窗口、依赖、重试和优先级使用临时任务默认值。</small>
+          <RepairWarning repair={pinned.repair} />
+          {changed && <p role="alert">{showText('repair_changed')}</p>}
+        </>
+      )}
       <label>
         运行目录
-        <select name="folder_id">
+        <select name="folder_id" disabled={!!pinned} value={folder}>
           {Object.entries(folders.data ?? {}).map(([id, name]) => (
             <option key={id} value={id}>
               {name}
@@ -79,7 +113,7 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
       </label>
       {folders.error && <p role="alert">{folders.error.message}</p>}
       <div className="fields">
-        <DateControl title="业务日期" name="as_of_date" required />
+        <DateControl title="业务日期" name="as_of_date" value={pinned?.key.as_of_date} required />
         <label>
           初始状态
           <select name="initial_state">
@@ -113,11 +147,15 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
       <div className="fields">
         <label>
           Worker 标签
-          <input name="tags" placeholder="多个标签以英文逗号分隔" />
+          <input name="tags" defaultValue={definition?.tags?.join(',')} placeholder="多个标签以英文逗号分隔" />
         </label>
         <label>
           期待退出码
-          <input name="expected_exit_codes" placeholder="[0, 2] 或留空" />
+          <input
+            name="expected_exit_codes"
+            defaultValue={JSON.stringify(definition?.expected_exit_codes ?? undefined)}
+            placeholder="[0, 2] 或留空"
+          />
         </label>
       </div>
       <small>期待退出码留空时，时限内正常退出均算成功。</small>
@@ -140,6 +178,8 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
                 {name}
                 <input
                   name={k}
+                  defaultValue={k === 'timeout' ? (pinned?.repair_timeout ?? undefined) : undefined}
+                  step={k === 'timeout' ? 'any' : undefined}
                   type={i < 6 ? 'number' : 'text'}
                   min={k === 'priority' ? 1000 : i > 2 && i < 6 ? 0 : undefined}
                   max={k === 'priority' ? 8000 : undefined}
@@ -159,7 +199,7 @@ export function TemporaryDesk({ route }: { route: RouteState }) {
         </label>
       </details>
       {issue && <p role="alert">{issue}</p>}
-      <button className="primary" disabled={busy}>
+      <button className="primary" disabled={busy || changed}>
         预览命令
         <ArrowRight size={16} />
       </button>
@@ -177,14 +217,14 @@ function PreviewPanel({ id }: { id: string }) {
     [error, setError] = useState('')
   const r = view.data
   useEffect(() => {
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('seedrail') : null
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('seedrail.' + session.channel) : null
     function refreshView() {
       setBlocked(true)
       void client.invalidateQueries({ queryKey: [path] })
     }
     if (channel)
       channel.onmessage = (e) => {
-        if (e.data === id) refreshView()
+        if (e.data === 'preview') refreshView()
       }
     window.addEventListener('online', refreshView)
     document.addEventListener('visibilitychange', refreshView)
@@ -193,7 +233,7 @@ function PreviewPanel({ id }: { id: string }) {
       window.removeEventListener('online', refreshView)
       document.removeEventListener('visibilitychange', refreshView)
     }
-  }, [client, id, path])
+  }, [client, path, session.channel])
   useEffect(() => {
     if (!view.isFetching && !view.error) setBlocked(false)
   }, [view.dataUpdatedAt, view.isFetching])
@@ -201,13 +241,13 @@ function PreviewPanel({ id }: { id: string }) {
     setSending(true)
     setBlocked(true)
     setError('')
-    notifyTabs(id)
+    notifyTabs('preview', session.channel)
     try {
       await sendRequest(path + '/confirm', session, {})
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      notifyTabs(id)
+      notifyTabs('preview', session.channel)
       await view.refetch()
       setSending(false)
     }
@@ -221,6 +261,7 @@ function PreviewPanel({ id }: { id: string }) {
       {r?.status === 'preview' && !view.error && (
         <>
           <p>核对原命令后再确认。提交后无法从历史中取回完整命令。</p>
+          {r.repair && <RepairWarning repair={r.repair} />}
           <p>派发优先级　{String(r.definition?.priority ?? 2000)}</p>
           <pre>{JSON.stringify(r.definition, null, 2)}</pre>
           <button className="primary" disabled={sending || blocked || view.isFetching} onClick={confirmPreview}>

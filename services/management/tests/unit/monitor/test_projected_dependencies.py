@@ -33,10 +33,9 @@ def test_trace_future_close(tmp_path):
             new = (
                 PRICING
                 + """
-tasks.settle.task_instance_id_template: "settle"
 tasks.settle.argv: ["settle"]
-tasks.prices.depends: {"rule":"ANY","children":[{"task_instance_id":"settle","as_of_date":as_of_date},{"task_instance_id":"fx.UK.prices","as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date)}]}
-tasks.settle.depends: {"task_instance_id":"fx.UK.prices","as_of_date":as_of_date}
+tasks.prices.depends: tasks.settle | groups.fx(portfolio).prices(as_of_date=calendars.ALL_WEEKDAYS.prev_bd(as_of_date))
+tasks.settle.depends: groups.fx(portfolio).prices
 """
             )
             for group, old, source in (("pricing", PRICING, new), ("fx", fx, fx)):
@@ -53,17 +52,20 @@ tasks.settle.depends: {"task_instance_id":"fx.UK.prices","as_of_date":as_of_date
                     desk.admin,
                 )
             revision = engine.read_revision()
-            params = dict(anchor="pricing.UK.prices", start="2026-02-09", end="2026-02-09")
+            params = dict(anchor='pricing("UK").prices', start="2026-02-09", end="2026-02-09")
             result = (await desk.get("grid", params=params, headers=desk.viewer)).json()
             assert result["total"] == 1
             friday = result["items"][0]
-            assert friday["key"] == dict(task_instance_id="fx.UK.prices", as_of_date=str(day))
+            assert friday["key"] == dict(task_instance_id='fx("UK").prices', as_of_date=str(day))
             assert friday["task_id"] == "prices"
             plans = {p["key"]["task_instance_id"]: p for p in result["forecasts"]}
-            assert set(plans) == {"settle", "pricing.UK.prices", "fx.UK.prices"}
-            assert plans["settle"]["parents"] == [plans["fx.UK.prices"]["key"]]
-            assert plans["pricing.UK.prices"]["parents"] == [friday["key"], plans["settle"]["key"]]
-            assert plans["pricing.UK.prices"]["official"] == 1
+            assert set(plans) == {'pricing("UK").settle', 'pricing("UK").prices', 'fx("UK").prices'}
+            assert plans['pricing("UK").settle']["parents"] == [plans['fx("UK").prices']["key"]]
+            assert plans['pricing("UK").prices']["parents"] == [
+                friday["key"],
+                plans['pricing("UK").settle']["key"],
+            ]
+            assert plans['pricing("UK").prices']["official"] == 1
             assert engine.read_revision() == revision
             assert "argv" not in str(result) and "exchange" not in str(result)
             assert not any(k.startswith("_") for k in result)
@@ -100,7 +102,7 @@ def test_confirm_seeder_origins(tmp_path):
                 day="2026-02-06", version=version, parameters=dict(portfolio="UK")
             )
             await send_action(desk, "seeders/run", request, desk.admin)
-            friday = engine.tasks[InstanceKey("seeder.pricing.UK", date(2026, 2, 6))]
+            friday = engine.tasks[InstanceKey('pricing("UK").seeder', date(2026, 2, 6))]
             token = dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]
             await send_action(
                 desk,
@@ -109,30 +111,30 @@ def test_confirm_seeder_origins(tmp_path):
                 {"Authorization": "Bearer " + token},
             )
             for access in (desk.admin, desk.viewer):
-                result = (await desk.get("grid?group=pricing.UK", headers=access)).json()
+                result = (await desk.get('grid?group=pricing("UK")', headers=access)).json()
                 edges = [i["created_by"] for i in result["items"] if "created_by" in i]
                 assert len(edges) == 2 and edges[0] == edges[1]
                 assert ("execution_id" in edges[0]) == (access == desk.admin)
                 assert edges[0]["key"]["as_of_date"] == "2026-02-06"
-            query = dict(group="pricing.UK", start="2026-02-09")
+            query = dict(group='pricing("UK")', start="2026-02-09")
             cells = (await desk.get("grid", params=query)).json()["items"]
             assert not any(row.get("created_by") for row in cells)
-            prices = InstanceKey("pricing.UK.prices", date(2026, 2, 9))
+            prices = InstanceKey('pricing("UK").prices', date(2026, 2, 9))
             engine.commit_inputs(
                 datetime.now(UTC), TaskControl(prices, ControlAction.MARK_AS_READY, priority=8500)
             )
-            after = (await desk.get("grid?group=pricing.UK")).json()["items"]
+            after = (await desk.get('grid?group=pricing("UK")')).json()["items"]
             assert [i["task_id"] for i in after if i.get("created_by")] == ["seeder"]
             desk.service.db.execute(
                 "UPDATE seed_runs SET info=json_set(info,'$.runtime_source','foreign_market')"
             )
-            foreign = (await desk.get("grid?group=pricing.UK")).json()["items"]
+            foreign = (await desk.get('grid?group=pricing("UK")')).json()["items"]
             assert not any(i.get("created_by") for i in foreign)
             desk.service.db.execute(
                 "UPDATE seed_runs SET info=json_set(info,'$.runtime_source',?)", (engine.source,)
             )
             engine.operations.db.execute("DELETE FROM seed_results")
-            orphaned = (await desk.get("grid?group=pricing.UK")).json()["items"]
+            orphaned = (await desk.get('grid?group=pricing("UK")')).json()["items"]
             assert len(orphaned) == 4 and not any(i.get("created_by") for i in orphaned)
 
     asyncio.run(run_scenario(tmp_path, settle_monday))
@@ -165,7 +167,7 @@ def test_discard_changed_projections(tmp_path):
                 make_request(wire.root, PRICING, date(2026, 2, 6), portfolio="UK")
             )
             engine.submit_batch("prices", seed)
-            query = "grid?group=pricing.UK&end=2026-02-09"
+            query = 'grid?group=pricing("UK")&end=2026-02-09'
             module = "seedrail_management.monitor.grid_forecast"
             from seedrail_management.monitor.grid_forecast import read_publication, send_message
 
@@ -194,9 +196,9 @@ def test_discard_changed_projections(tmp_path):
                 assert not result["forecasts"] and result["forecasts_truncated"]
             day = dict(
                 day="2026-02-09",
-                group="pricing.UK",
+                group='pricing("UK")',
                 names=["fx"] * 4001,
-                seeder="seeder.pricing.UK",
+                seeder='pricing("UK").seeder',
                 not_before="2026-02-09T18:00:00Z",
                 paused=False,
                 skipped=False,

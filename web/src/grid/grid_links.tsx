@@ -57,6 +57,7 @@ export function collectLinks(cells: (GridCell | GridForecast)[], focus: string) 
 export function GridLegend({ cells, children }: { cells: GridCell[]; children: React.ReactNode }) {
   const counts = new Map<string, number>()
   for (const cell of cells) counts.set(cell.state, (counts.get(cell.state) || 0) + 1)
+  if (!counts.has('Interrupted')) counts.set('Interrupted', 0)
   return (
     <div className="matrixLegend" aria-label="状态与关系图例">
       <div>

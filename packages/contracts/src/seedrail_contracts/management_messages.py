@@ -23,15 +23,34 @@ type AccessRight = Literal[
 ]
 
 
+class RepairObservation(WireRecord):
+    """Identify the copied attempt and the logical task observed before confirmation.
+
+    :param source: Runtime database where the operator selected the source.
+    :param execution_id: Selected definition's original attempt.
+    :param latest_id: Latest attempt across all versions.
+    :param state: Current logical state.
+    :param correction_count: Current number of manual corrections.
+    """
+
+    source: str = Field(min_length=1)
+    execution_id: int = Field(ge=1, strict=True)
+    latest_id: int = Field(ge=1, strict=True)
+    state: TaskState
+    correction_count: int = Field(ge=0, strict=True)
+
+
 class TemporaryTask(CommandFields):
     """Accept resolved fields only, without a caller-selected identity.
 
     :param as_of_date: Business date selected at the desk.
     :param folder_id: Folder that owns the one-off task, or the root if empty.
+    :param repair: Optional source of the copied command, kept outside the Worker payload.
     """
 
     as_of_date: date
     folder_id: str = ""
+    repair: RepairObservation | None = None
     priority: int = Field(default=2000, ge=1000, le=8000, strict=True)
 
     def freeze_task(self, identity: str) -> TaskSpec:

@@ -26,6 +26,7 @@ from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
 from .grid_forecast import enrich_grid
+from .overview_service import enrich_overview
 from .recovery_actions import route_recovery
 
 
@@ -66,12 +67,14 @@ class ManagementService(BrowserRequests):
         self.sessions.mount_routes(self.app)
         mount_accounts(self.app, self.sessions)
         self.config_service = ConfigService(self.app, store, self.sessions)
+        self.config_service.impact_reader = self.call_scheduler
         self.seed_service = SeedService(self.app, self.config_service, config, client)
         self.app.middleware("http")(secure_response)
         for path in (
             "cascades",
             "instances",
             "grid",
+            "overview",
             "instances/detail",
             "workers",
             "executions",
@@ -292,4 +295,6 @@ class ManagementService(BrowserRequests):
         result = await self.call_scheduler(path + "?" + urlencode(params))
         if path == "grid":
             await enrich_grid(self.db, user, result, params, self.seed_service.delivery)
+        if path == "overview":
+            enrich_overview(self.db, user, result)
         return result

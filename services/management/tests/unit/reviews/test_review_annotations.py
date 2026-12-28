@@ -86,7 +86,7 @@ def test_associate_successful_prices(tmp_path):
                 desk, "simulate_review", make_change(**ref, samples=[sample]), voter
             )
             row = outcome["results"][0]
-            assert row["after"]["preview"]["group"] == "pricing.UK-2026-02-09"
+            assert row["after"]["preview"]["group"] == 'pricing("UK-2026-02-09")'
             assert row["sample"]["title"] == "Monday feed"
             await send_action(desk, "share_trial", make_change(**ref, trial=row["trial"]), voter)
             assert [

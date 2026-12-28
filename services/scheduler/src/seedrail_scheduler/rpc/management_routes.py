@@ -1,6 +1,6 @@
 """Expose private, read-only projections and serialized Management commands."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query, Request
 from seedrail_contracts.historical_seeds import HistoricalRequest
@@ -13,9 +13,12 @@ from seedrail_scheduler.domain.execution_records import TaskControl
 
 from .history_registration import register_window
 from .instance_tree import group_instances
+from .overview_queries import OverviewRoutes
 from .recovery_routes import RecoveryRoutes
+from .repair_sources import check_repair
 from .runtime_access import RuntimeAccess
 from .seed_routes import SeedRoutes
+from .template_impact import ImpactRoutes
 from .worker_activity import read_activity
 from .worker_sessions import WorkerSessions
 
@@ -43,6 +46,8 @@ class ManagementRoutes(SeedRoutes):
         self.router.get("/seeders", response_model=None)(self.list_seeders)
         self.router.get("/identity", response_model=None)(self.read_identity)
         self.router.get("/workers", response_model=None)(self.read_workers)
+        self.router.get("/overview", response_model=None)(OverviewRoutes(self).read_overview)
+        self.router.get("/template-impact", response_model=None)(ImpactRoutes(self).read_impact)
         self.router.get("/instances", response_model=None)(self.list_instances)
         self.router.get("/instances/detail", response_model=None)(self.get_instance)
         self.router.get("/executions", response_model=None)(self.list_executions)
@@ -249,6 +254,7 @@ class ManagementRoutes(SeedRoutes):
         prior = engine.operations.find_receipt(*pair, command)
         if prior:
             return prior
+        accepted_at = datetime.now(UTC)
         event: TaskControl | SeedBatch
         if command.control:
             event = TaskControl(
@@ -267,6 +273,10 @@ class ManagementRoutes(SeedRoutes):
             assert command.temporary
             if key in engine.tasks or engine.has_pending_key(key):
                 raise ProtocolError("temporary_identity_conflict")
+            if command.temporary.repair:
+                # A wake-up can dispatch the source between preview and confirmation.
+                engine.advance_before(accepted_at + timedelta(microseconds=1))
+                check_repair(engine, command.temporary.repair, command.scope)
             spec = command.temporary.freeze_task(command.identity)
             event = SeedBatch(
                 1,
@@ -279,7 +289,7 @@ class ManagementRoutes(SeedRoutes):
                 (spec,),
                 scope=command.scope,
             )
-        engine.commit_inputs(datetime.now(UTC), event, operation=command)
+        engine.commit_inputs(accepted_at, event, operation=command)
         receipt = engine.operations.find_receipt(*pair)
         assert receipt
         return receipt

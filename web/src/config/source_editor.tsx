@@ -1,8 +1,10 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor'
 import { createLclModel } from './lcl_language'
+import { bindNavigation, type ReferenceBridge } from './reference_links'
 import type { SourceToken } from './lcl_scanner'
 import { TemplateOutline } from './template_outline'
+import { inspectReferences } from './reference_signatures'
 
 type MonacoLoader = {
   config: (options: object) => void
@@ -58,6 +60,8 @@ export function SourceEditor({
   editable,
   update,
   actions,
+  navigation,
+  initialLine,
 }: {
   value: string
   original: string
@@ -65,7 +69,11 @@ export function SourceEditor({
   editable: boolean
   update: (text: string) => void
   actions?: React.Ref<EditorActions>
+  navigation?: ReferenceBridge
+  initialLine?: number
 }) {
+  const bridge = useRef(navigation)
+  bridge.current = navigation
   const host = useRef<HTMLDivElement>(null)
   const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const [keys, setKeys] = useState<SourceToken[]>([])
@@ -74,6 +82,31 @@ export function SourceEditor({
   const [failed, setFailed] = useState(false)
   const initial = useRef(value)
   initial.current = value
+  useEffect(() => {
+    const model = editorRef.current?.getModel()
+    const link = bridge.current
+    if (!model || !link || !keys.length || !model.getValue().includes('groups')) {
+      if (model && link) window.monaco.editor.setModelMarkers?.(model, 'seedrail-references', [])
+      return
+    }
+    let cancelled = false
+    const revision = model.getVersionId()
+    void inspectReferences(link, model.getValue()).then((issues) => {
+      if (cancelled || model.isDisposed() || model.getVersionId() !== revision) return
+      window.monaco.editor.setModelMarkers(
+        model,
+        'seedrail-references',
+        issues.map((issue) => ({
+          ...issue,
+          source: 'SeedRail',
+          severity: window.monaco.MarkerSeverity.Warning,
+        })),
+      )
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [keys, navigation?.desk.catalog])
   function revealKey(lineNumber: number, column: number) {
     const editor = editorRef.current
     if (!editor) return
@@ -139,6 +172,8 @@ export function SourceEditor({
         if (mode === '编辑') {
           const control = editor.create(host.current!, { ...options, model })
           editorRef.current = control
+          bindNavigation(control, model, () => bridge.current)
+          if (initialLine) revealKey(initialLine, 1)
           control.onDidChangeCursorPosition(({ position }) => setLine(position.lineNumber))
           control.onDidScrollChange(({ scrollTopChanged }) => {
             const top = control.getVisibleRanges()[0]

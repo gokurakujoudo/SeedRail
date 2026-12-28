@@ -16,6 +16,9 @@ from seedrail_contracts.task_definitions import (
 )
 from seedrail_contracts.template_fields import TaskTemplate as TaskTemplate
 
+from .dependency_expressions import LocalTasks, OutcomeCatalog, combine_terms, read_condition
+from .dependency_validation import check_siblings
+from .group_references import ACTIVE_CALENDARS, GroupCatalog
 from .request_arguments import read_request
 from .template_inputs import (
     BoundTemplate,
@@ -23,6 +26,10 @@ from .template_inputs import (
     bind_template,
     make_instant,
 )
+
+
+class CalendarUnavailable(ValueError):
+    """Identify an incomplete simulation only after all known edges have been checked."""
 
 
 def build_command(bound: BoundTemplate, day: date) -> list[str]:
@@ -52,6 +59,12 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
     rolling = task_id == "seeder"
     preset: dict[str, object] = {
         **bound.values,
+        "task_group_template_id": bound.group.task_group_template_id,
+        "tasks": LocalTasks(bound.task_group_id, day, tuple(bound.group.tasks)),
+        "groups": GroupCatalog(day),
+        "status": OutcomeCatalog(),
+        "at_least": partial(combine_terms, "AT_LEAST_N"),
+        "exactly": partial(combine_terms, "EXACTLY_N"),
         "task_id": task_id,
         "task_group_id": bound.task_group_id,
         "as_of_date": day,
@@ -60,7 +73,7 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
         "calendar_book": bound.calendars,
     }
     prefix = "seeder." if rolling else f"tasks.{task_id}."
-    field = prefix + "task_instance_id_template"
+    field = prefix + "argv"
     try:
         next_day = day
         if rolling:
@@ -72,33 +85,41 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
                     f"Use an LCL calendar such as calendars.ALL_WEEKDAYS. Received {calendar!r}."
                 )
             next_day = await calendar.next_bd(day)
+
+            def seed_successor(target: date) -> list[str]:
+                """Build the managed command without exposing the request object as an argument.
+
+                :param target: Computed next business day.
+                :returns: Validated CLI tokens.
+                :raises ValueError: The target day does not advance.
+                """
+                return build_command(bound, target)
+
             preset.update(
                 business_calendar=calendar,
                 next_seeder_date=next_day,
-                seed_next=partial(build_command, bound),
+                seed_next=seed_successor,
             )
-        rendered: object
         async with bound.config.to_frame(preset=preset) as frame:
-            if rolling:
-                rendered = "seeder." + bound.task_group_id
-                options = tuple(n for n in bound.group.seeder if n != "business_calendar")
-            else:
-                async with bound.config.to_frame(
-                    preset={k: v for k, v in preset.items() if k != "as_of_date"}
-                ) as id_frame:
-                    rendered = await id_frame.get(field)
-                options = bound.group.tasks[task_id]
-                if not isinstance(rendered, str) or rendered.startswith("seeder."):
-                    raise ValueError(
-                        f"Expected a string ID outside seeder.*. Received {rendered!r}."
-                    )
-            key = InstanceKey(rendered, day)
+            options = bound.group.seeder if rolling else bound.group.tasks[task_id]
+            key = InstanceKey(f"{bound.task_group_id}.{task_id}", day)
             fields: dict[str, object] = {}
             for local in options:
-                if not rolling and local == "task_instance_id_template":
+                if local == "business_calendar":
                     continue
                 field = prefix + local
-                fields[local] = await frame.get(field)
+                try:
+                    value = await frame.get(field)
+                except Exception:
+                    context = bound.request.context
+                    if local != "depends" or not context.unavailable:
+                        raise
+                    # Validate all remaining fields and tasks. Never publish a partial graph.
+                    fields["depends"] = await check_siblings(
+                        frame, bound.config.definitions[field].expression, context, task_id
+                    )
+                    continue
+                fields[local] = read_condition(value) if local == "depends" else value
         field = prefix.rstrip(".")
         if rolling:
             fields.setdefault("expected_exit_codes", [0])
@@ -167,11 +188,37 @@ async def calculate_offsets(
     return tuple(result)
 
 
+async def resolve_business_calendar(bound: BoundTemplate, day: date) -> BDCalendar:
+    """Resolve the current continuation's calendar independently of its command.
+
+    :param bound: Group with validated identity parameters and fixed calendar tables.
+    :param day: Business date used by this iteration of the continuation.
+    :returns: The group's business calendar evaluated for that day.
+    :raises ValueError: The expression does not produce a business calendar.
+    :raises Exception: Evaluation of a calendar dependency failed.
+    """
+    async with bound.config.to_frame(
+        preset={
+            **bound.values,
+            "task_group_id": bound.task_group_id,
+            "task_group_template_id": bound.group.task_group_template_id,
+            "task_id": "seeder",
+            "as_of_date": day,
+            "calendar_book": bound.calendars,
+        }
+    ) as cal_frame:
+        calendar = await cal_frame.get("seeder.business_calendar")
+    if not isinstance(calendar, BDCalendar):
+        raise ValueError(f"Check seeder.business_calendar in {bound.task_group_id}.")
+    return calendar
+
+
 async def preview_seed(request: SeedRequest) -> SeedBatch:
     """Resolve a complete request without publishing a file or invoking commands.
 
     :param request: Template reference, business date and scalar bindings.
     :returns: Stable snapshot with a content label for tracing replays.
+    :raises CalendarUnavailable: Some dependency dates cannot be calculated.
     :raises ValueError: Configuration, graph or task validation failed.
     """
     try:
@@ -184,18 +231,17 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
                 "task_instance_id_template",
             }:
                 raise ValueError(f"Move {path} to tasks.{path} in {request.template}.")
-        tasks = [await resolve_task(bound, name) for name in (*bound.group.tasks, "seeder")]
-        async with bound.config.to_frame(
-            preset={
-                **bound.values,
-                "task_group_id": bound.task_group_id,
-                "task_id": "seeder",
-                "as_of_date": request.as_of_date,
-                "calendar_book": bound.calendars,
-            }
-        ) as cal_frame:
-            calendar = await cal_frame.get("seeder.business_calendar")
-        assert isinstance(calendar, BDCalendar)
+        names = (*bound.group.tasks, "seeder")
+        selection = request.task_names if request.task_names is not None else names
+        if not selection or len(set(selection)) != len(selection) or set(selection) - set(names):
+            raise ValueError(
+                f"Select distinct declared tasks from {names!r} for {bound.task_group_id}."
+            )
+        request.context.failures.clear()
+        request.context.unavailable.clear()
+        with ACTIVE_CALENDARS.set(request.context):
+            tasks = [await resolve_task(bound, name) for name in names if name in selection]
+        calendar = await resolve_business_calendar(bound, request.as_of_date)
         offsets = await calculate_offsets(tasks, request.as_of_date, calendar)
         batch = SeedBatch(
             1,
@@ -209,6 +255,10 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
             business_offsets=offsets,
         )
         order_tasks({task.key: frozenset(iterate_targets(task.depends)) for task in batch.tasks})
+        if request.context.failures:
+            raise CalendarUnavailable(f"Missing dependency calendars in {bound.task_group_id}.")
         return replace(batch, seed_id=sha256(encode_batch(batch).encode()).hexdigest())
+    except CalendarUnavailable:
+        raise
     except Exception as exc:
         raise ValueError(f"Cannot seed {request.template} for {request.as_of_date}. {exc}") from exc

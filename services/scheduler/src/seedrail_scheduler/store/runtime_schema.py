@@ -84,6 +84,11 @@ def open_database(path: Path) -> sqlite3.Connection:
         db.execute("PRAGMA synchronous=FULL")
         if not version:
             db.executescript(SCHEMA)
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS repair_links "
+            "(temporary_id INTEGER PRIMARY KEY, formal_id INTEGER NOT NULL)"
+        )
+        db.execute("CREATE INDEX IF NOT EXISTS formal_links ON repair_links(formal_id)")
         return db
     except BaseException:
         db.close()

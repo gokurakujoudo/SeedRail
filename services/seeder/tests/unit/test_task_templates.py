@@ -28,9 +28,6 @@ def test_count_settlement_days(tmp_path):
         assert (str(day + timedelta(days=7)), 5, False) in batch.business_offsets
         if day == FRIDAY:
             assert ("2026-12-19", 0, True) in batch.business_offsets
-    invalid = source.replace("{task_group_id}.{task_id}", "{task_group_id}.{as_of_date}")
-    with pytest.raises(ValueError):
-        asyncio.run(preview_seed(make_request(tmp_path, invalid, FRIDAY, portfolio="UK")))
     far = source.replace("calendars.ALL_WEEKDAYS.next_bd(as_of_date)", 'parse_ymd("20421218")')
     batch = asyncio.run(preview_seed(make_request(tmp_path, far, FRIDAY, portfolio="UK")))
     assert not any(day.startswith("2042") for day, _, _ in batch.business_offsets)
@@ -57,11 +54,11 @@ def test_render_market_calendars(tmp_path):
     assert stock.env == (("FUND", "A"),) and stock.cwd == "fund operations"
     price, fx = stock.depends.children
     assert (
-        price.target == InstanceKey("pricing.A.prices", FRIDAY)
+        price.target == InstanceKey('pricing("A").prices', FRIDAY)
         and price.required == TaskState.SUCCESS
     )
     assert fx.rule == DependencyRule.ANY and fx.children[1].target == InstanceKey(
-        "fx.backup", MONDAY
+        "fx().backup", MONDAY
     )
 
 
@@ -86,7 +83,7 @@ def test_isolate_portfolios(tmp_path):
     a, b = asyncio.run(render_portfolios())
     assert a.tasks[0].argv == ("import", "exchange", "A", "2026-12-18")
     assert b.tasks[0].argv == ("import", literal, "B", "2026-12-18")
-    assert b.tasks[0].key.task_instance_id == "pricing.B.prices"
+    assert b.tasks[0].key.task_instance_id == 'pricing("B").prices'
     assert a.seed_id != b.seed_id and a == asyncio.run(preview_seed(request))
 
 
@@ -94,14 +91,9 @@ def test_isolate_portfolios(tmp_path):
     "text,reason",
     [
         (PRICING.replace("calendars.ALL_WEEKDAYS", '"tokyo"'), "seeder.*2026-12-18.*tokyo"),
-        (PRICING.replace('f"{task_group_id}.{task_id}"', "42"), "string ID"),
-        (PRICING.replace('f"{task_group_id}.{task_id}"', '"  "'), "nonblank"),
         (
-            (
-                ROLLOVER
-                + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
-            ),
-            "prices.*other.*both render",
+            PRICING + 'tasks.prices.depends: {"task_instance_id":"load","as_of_date":as_of_date}\n',
+            "depends",
         ),
         (
             ROLLOVER.replace("seed_next(next_seeder_date)", "seed_next(as_of_date)"),
@@ -145,8 +137,7 @@ def test_isolate_portfolios(tmp_path):
         (PRICING + "tasks.prices.typo: 12\n", "typo"),
         (PRICING + 'tasks.prices.not_before: at_time(as_of_date,"09:00")\n', "time zone"),
         (
-            PRICING
-            + 'tasks.prices.depends: {"task_instance_id":tasks.prices.task_instance_id_template,"as_of_date":as_of_date}\n',
+            PRICING + "tasks.prices.depends: tasks.prices\n",
             "cycle",
         ),
         (

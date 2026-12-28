@@ -116,7 +116,12 @@ it('links to the recorded parameters or pre-fills a missing offline series witho
     execution_id: 2,
     definition: { template: 'pricing', group: 'prices.A', parameters: { portfolio: 'A' } },
   }
-  net.data['seeders/fields'] = { enabled: true, parameters: { portfolio: { display_title: '组合', type: 'str' } } }
+  net.data['seeders/fields'] = {
+    enabled: true,
+    task_names: ['prices', 'seeder'],
+    identity_parameters: ['portfolio'],
+    parameters: { portfolio: { display_title: '组合', type: 'str' } },
+  }
   render(<SessionGate />)
   await click('Seeder 配置 prices.A')
   expect(((await screen.findByLabelText('值 1')) as HTMLInputElement).value).toBe('A')

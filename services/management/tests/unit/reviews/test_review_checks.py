@@ -26,15 +26,12 @@ def test_share_missing_portfolio(tmp_path):
         """
         async with open_market(tmp_path) as desk:
             voter = grant_reviewer(desk)
-            source = (
-                PRICING
-                + 'tasks.prices.depends: {"task_instance_id":"fx","as_of_date":as_of_date}\n'
-            )
+            source = PRICING + "tasks.prices.depends: groups.fx().fix\n"
             _, ref = await propose_prices(desk, source=source, samples=[FRIDAY_CLOSE, MONTH_END])
             detail = await send_action(desk, "review", ref)
             assert detail["checks"] == "partial"
             checks = detail["rounds"][0]["checks"][0]["results"]
-            assert checks[0]["after"]["warnings"][0]["target"] == "fx"
+            assert checks[0]["after"]["warnings"][0]["target"] == "fx().fix"
             assert checks[1]["after"]["error"] == "invalid_group_preview"
             await send_action(desk, "approve", make_change(**ref), voter)
             await reject_action(desk, "simulate_review", make_change(**ref), "date_required")
@@ -90,10 +87,7 @@ def test_block_bad_graph(tmp_path, monkeypatch):
         async with open_market(tmp_path) as desk:
             _, ref = await propose_prices(
                 desk,
-                source=(
-                    ROLLOVER
-                    + 'tasks.other.task_instance_id_template: f"{task_group_id}.prices"\ntasks.other.argv: ["price"]\n'
-                ),
+                source=(ROLLOVER + 'tasks.prices.argv: ["price"]\n'),
                 samples=[FRIDAY_CLOSE],
             )
             result = (await send_action(desk, "review", ref))["rounds"][0]["checks"][0]["results"][

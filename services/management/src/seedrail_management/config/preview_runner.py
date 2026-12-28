@@ -67,7 +67,11 @@ def run_preview(**request: Any) -> dict[str, Any]:
         if len(response.stdout) > 8 * 1024 * 1024:
             raise ProtocolError("preview_too_large", 413)
         result: dict[str, Any] = json.loads(response.stdout)
-        if "error" in result and result["error"] != "invalid_expression":
+        if "error" in result and result["error"] not in (
+            "invalid_expression",
+            "identity_changed",
+            "upstream_unavailable",
+        ):
             raise ProtocolError(result["error"], 422)
         check_content(json.dumps(result, ensure_ascii=False))
         return result

@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 import sqlite3
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -14,7 +13,7 @@ from ..identity.access_store import AccessStore, DeskIdentity
 from ..identity.folder_access import folder_path, template_path
 from ..reviews.review_schema import confirm_deletion, install_reviews
 from .config_models import ConfigRequest
-from .config_rules import check_name, check_source
+from .config_rules import check_disabled, check_name, check_source
 from .folder_store import FOLDER_ACTIONS, FolderStore
 from .library_access import check_target
 from .main_versions import initialize_main, restore_main
@@ -65,9 +64,7 @@ class TemplateStore(MutationReceipts):
                 LEFT JOIN template_versions v ON v.version=p.version LEFT JOIN publication_revision x USING(template) ORDER BY g.template"""):
                 metadata = dict(row, active=bool(row["active"]))
                 raw = str(metadata.pop("source") or "")
-                metadata["disabled"] = bool(
-                    re.search(r"^enabled\s*:\s*False\s*(?:#.*)?$", raw, re.MULTILINE)
-                )
+                metadata["disabled"] = check_disabled(raw)
                 files.append(metadata)
             return dict(
                 reviews=[
@@ -123,7 +120,14 @@ class TemplateStore(MutationReceipts):
         if not item.request_id:
             raise ProtocolError("request_id_required", 422)
         # A retry from a client without directory fields keeps its original fingerprint.
-        omitted = {"name", "folder_id", "parent_id", "pr", "revision"} - item.model_fields_set
+        omitted = {
+            "filename",
+            "name",
+            "folder_id",
+            "parent_id",
+            "pr",
+            "revision",
+        } - item.model_fields_set
         fingerprint = hashlib.sha256(
             (action + item.model_dump_json(exclude=omitted)).encode()
         ).hexdigest()

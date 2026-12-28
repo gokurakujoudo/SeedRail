@@ -1,0 +1,135 @@
+import { fireEvent, screen } from '@testing-library/react'
+import { expect, it } from 'vitest'
+import { click, fill, openDesk, friday, market } from './seeding_fixture'
+
+function submitted(net: ReturnType<typeof openDesk>) {
+  return net.handle.mock.calls
+    .filter(([path]) => path === '/v1/seeders/history')
+    .map(([, opts]) => JSON.parse(String(opts.body)))
+}
+
+const mon = '2026-02-09'
+const calendar = {
+  template: 'prices',
+  group: 'prices("UK")',
+  version: 'm3',
+  official: 3,
+  sequence: 8,
+  targets: [{ task: 'pricing("UK").publish', target: 'prices("UK").overnight', day: friday.day }],
+}
+const publish = {
+  day: mon,
+  key: 'publish',
+  task: 'pricing("UK").publish',
+  decision: 'add',
+  version: null,
+  downstream: [],
+  after: { task_id: 'publish' },
+}
+const preview = {
+  confirmation: 'first-request',
+  items: [publish],
+  days: [
+    {
+      day: mon,
+      group: friday.group,
+      target: '2026-02-10',
+      omitted: ['prices', 'seeder'],
+      calendar_sources: [calendar, { group: 'other()', template: 'other', restricted: true, targets: [] }],
+      warnings: [{ task: publish.task, target: 'prices("UK").closing', day: friday.day }],
+    },
+  ],
+}
+it('does not round a ledger ID or erase the sign of a floating point input before Seed', async () => {
+  const net = openDesk()
+  net.data['seeders/history'] = preview
+  await click('手工 Seed')
+  await fill(/Task Group Template/, 'pricing')
+  await fill('运行日期', mon)
+  for (const [index, name, value] of [
+    ['1', 'book', '9007199254740993'],
+    ['2', 'spread', '-0.0'],
+  ]) {
+    await click('添加参数')
+    await fill('参数名 ' + index, name)
+    await fill('输入方式 ' + index, '数值或布尔')
+    await fill('值 ' + index, value)
+  }
+  await click('预览补登记')
+  await screen.findByText(/ANY/)
+  expect(screen.getByText(/来源受限/).textContent).not.toContain('undefined')
+  expect(submitted(net)[0].expressions).toEqual({ book: '9007199254740993', spread: '-0.0' })
+})
+it('selects just publication, reports an unregistered candidate, then rebuilds the date range with no Seeder', async () => {
+  const net = openDesk()
+  net.data['seeders/history'] = preview
+  await click('手工 Seed')
+  await fill(/Task Group Template/, 'pricing')
+  await fill('运行日期', mon)
+  await screen.findByText('已选 3 / 3')
+  const check = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+  expect(check('选择任务 seeder').checked).toBe(true)
+  await click('清空')
+  expect((screen.getByText('预览补登记') as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(check('选择任务 publish'))
+  await click('预览补登记')
+  await screen.findByText(/ANY/)
+  expect(screen.getByText(/prices\("UK"\).*main v3/)).toBeTruthy()
+  expect(screen.getByText(/prices\("UK"\)\.overnight/).textContent).toContain(friday.day)
+  expect(screen.getByText(/prices\("UK"\)\.closing/).textContent).toContain(friday.day)
+  expect(submitted(net)[0]).toMatchObject({ task_names: ['publish'], include: false })
+  await click('调整范围')
+  await click('反选')
+  expect(check('选择任务 publish').checked).toBe(false)
+  expect(check('选择任务 seeder').checked).toBe(true)
+  fireEvent.click(check('选择任务 prices'))
+  await click('预览补登记')
+  await screen.findByText(/ANY/)
+  expect(submitted(net)[1]).toMatchObject({ task_names: ['seeder'], include: true })
+  await click('调整范围')
+  await click('清空')
+  await fill('登记范围', 'range')
+  expect(screen.queryByRole('checkbox', { name: '选择任务 seeder' })).toBeNull()
+  expect(check('选择任务 prices').checked).toBe(true)
+  await click('清空')
+  await click('全选')
+  await fill('截至业务日', '2026-02-10')
+  await click('预览补登记')
+  await screen.findByText(/ANY/)
+  expect(submitted(net)[2]).toMatchObject({ task_names: ['prices', 'publish'], include: false })
+  expect(new Set(submitted(net).map((s) => s.request_id)).size).toBe(3)
+})
+it('locks the historical parameters chosen by the operator, not the later live continuation', async () => {
+  const old = {
+    ...friday,
+    origin: 'old',
+    parameters: { portfolio: 'UK', source: 'backup', size: 9007199254740992 },
+    day: '2026-01-02',
+    parameter_literals: { size: '9007199254740993' },
+    calendar_sources: [calendar, { group: 'other()', template: 'other', restricted: true, targets: [] }],
+    omitted: ['publish'],
+  }
+  const net = openDesk(['task_execute'], [{ ...market, history: [friday, old] }])
+  net.data['seeders/history'] = preview
+  await click(old.day)
+  expect(screen.getByText('backup')).toBeTruthy()
+  expect(screen.getByText('9007199254740993')).toBeTruthy()
+  expect(screen.getByText(/未选.*publish/)).toBeTruthy()
+  await click('指定日期重跑')
+  await fill('运行日期', mon)
+  expect(screen.queryByLabelText('参数名 1')).toBeNull()
+  await click('预览补登记')
+  await click(/核对影响/)
+  net.data['seeders/history'] = { status: 'waiting', series: 'uk' }
+  await click('确认整批登记')
+  const [first, confirmed] = submitted(net)
+  expect(first).toMatchObject({
+    origin: 'old',
+    series: 'uk',
+    task_names: ['prices', 'publish', 'seeder'],
+    include: true,
+  })
+  expect(first.parameters).toBeUndefined()
+  expect(first.expressions).toBeUndefined()
+  expect(confirmed).toMatchObject({ ...first, confirmation: 'first-request' })
+})

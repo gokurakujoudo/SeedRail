@@ -9,13 +9,14 @@ import httpx
 from fastapi import FastAPI, Request
 from seedrail_contracts.rpc_transport import ProtocolError
 
+from ..config.calendar_visibility import restrict_calendars
 from ..config.config_models import ManagementSettings
 from ..config.config_rules import check_source
 from ..config.config_service import ConfigService
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
 from .seed_delivery import SeedDelivery
-from .seed_inputs import MainSelection
+from .seed_inputs import MainSelection, SeedSelection
 from .seed_preview import inspect_successor
 from .seed_registry import collect_series, list_templates, read_publication, select_main
 
@@ -100,7 +101,9 @@ class SeedViews:
         user.require_access("read_formal")
         runtime = await self.delivery.read_runtime()
         source = runtime["source"]
-        groups = collect_series(self.db, runtime["items"], user.allowed_folders("read_formal"))
+        groups = collect_series(
+            self.db, runtime["items"], user.allowed_folders("read_formal"), runtime_source=source
+        )
         templates = [
             dict(
                 t,
@@ -113,6 +116,8 @@ class SeedViews:
             if user.allows_access("read_formal", folder_path(self.db, t["folder_id"]))
         ]
         for group in groups:
+            for run in group["history"]:
+                restrict_calendars(self.db, user, run)
             if not any(t["template"] == group["template"] and t["version"] for t in templates):
                 group["status"] = "inactive"
         self.config.verify_user(request, user)
@@ -166,3 +171,46 @@ class SeedViews:
                     ),
                 )
         return result
+
+    def record_skip(
+        self,
+        item: SeedSelection,
+        parent: str,
+        key: str,
+        path: tuple[str, ...],
+        official: int | None,
+    ) -> None:
+        """Record an inactive automatic continuation once for replay and audit.
+
+        :param item: Attempted next business day.
+        :param parent: Dispatched Seeder registration.
+        :param key: Idempotency key bound to the parent execution.
+        :param path: Current template ancestry.
+        :param official: Disabled published version when present.
+        :returns: None.
+        :raises sqlite3.Error: The journal could not store the skip.
+        """
+        with self.db:
+            skipped = dict(
+                template=item.template,
+                scope=path,
+                day=str(item.day),
+                parent_execution=int(item.request_id),
+                reason="inactive_group",
+                official=official,
+            )
+            self.db.execute(
+                "INSERT INTO continuation_skips VALUES(?,?)", (key, json.dumps(skipped))
+            )
+            self.db.execute(
+                "UPDATE seed_runs SET info=json_set(info,'$.reason','inactive_group') WHERE id=?",
+                (parent,),
+            )
+            self.store.write_event(
+                None,
+                "seed_advance",
+                "skipped",
+                parent,
+                as_of_date=str(item.day),
+                context="inactive_group",
+            )

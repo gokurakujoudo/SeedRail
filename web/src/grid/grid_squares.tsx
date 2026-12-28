@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { showExecution, showEvidence, showTime, TaskKey } from '../desk_client'
 import { placeCells, width, height, square, top } from './grid_geometry'
 import { getId, showStart, GridCell } from './grid_order'
+import { showGridState } from './grid_status'
 import { GridLines, GridLink } from './grid_links'
 import { ForecastTip, type ForecastPositions, type GridForecast } from './grid_forecast'
 import './grid_squares.css'
@@ -21,6 +22,7 @@ type SquareProps = {
   links: GridLink[]
   fullWidth: number
   fullHeight: number
+  marks?: ReadonlyMap<string, { version: number }>
   onSelect: (key: TaskKey, inspect?: boolean) => void
   onExpand?: (direction: Direction) => void
 }
@@ -106,7 +108,7 @@ function InstanceTip({ cell, related, absent }: { cell: GridCell; related: GridL
                   (recorded ? '派发依据' : restricted ? '候选 · 派发依据受限' : '未用候选')}
               {facts.slice(-1).map(({ run, input, execution_number }) => (
                 <small key={run}>
-                  {showExecution(execution_number)} ← {showEvidence(input)}
+                  {showExecution(execution_number)} ← {showEvidence(input, showGridState(input.state))}
                   <br />
                   全局执行 ID：{run} ← {input.execution_id || '—'}
                 </small>
@@ -129,6 +131,7 @@ export function GridSquares({
   links,
   fullWidth,
   fullHeight,
+  marks,
   onSelect,
   onExpand,
 }: SquareProps) {
@@ -170,12 +173,15 @@ export function GridSquares({
   const nodes = useMemo(() => {
     const peers = new Map(links.map((l) => [getId(l.peer), l.direction]))
     return [...positions].map(([id, { x, y, t }]) => {
+      const mark = shown.has(id) && marks?.get(id)
+      const change = mark && (mark.version ? '换版 v' + (mark.version - 1) + ' → v' + mark.version : '新增 v0')
       return (
         <button
           className="matrixCell"
           style={{ left: x + (width - square) / 2, top: y + (height - square) / 2 }}
           key={id}
           data-phase={t.masked ? undefined : t.phase}
+          data-batch-change={mark ? (mark.version ? 'replaced' : 'added') : undefined}
           data-state={t.state}
           data-anchor={t.key.task_instance_id === anchor}
           aria-pressed={id === focus}
@@ -183,7 +189,7 @@ export function GridSquares({
           data-masked={!!t.masked}
           disabled={!shown.has(id)}
           aria-disabled={t.masked || undefined}
-          aria-label={[t.key.task_instance_id, t.key.as_of_date, t.state].join(' ')}
+          aria-label={[t.key.task_instance_id, t.key.as_of_date, t.state, change].filter(Boolean).join(' ')}
           {...events(id, false)}
           onClick={() => {
             setHover(undefined)
@@ -195,7 +201,7 @@ export function GridSquares({
         />
       )
     })
-  }, [links, positions, shown, focus, onSelect, anchor])
+  }, [links, positions, shown, focus, onSelect, anchor, marks])
   return (
     <>
       {nodes}

@@ -74,7 +74,10 @@ class DeskActions:
         """
         user.require_access(TEMPORARY)
         task = TemporaryTask.model_validate_json(body, strict=True, extra="forbid")
-        user.require_access(TEMPORARY, folder_path(self.db, task.folder_id))
+        scope = folder_path(self.db, task.folder_id)
+        user.require_access(TEMPORARY, scope)
+        if task.repair:
+            user.require_access(EXECUTE, scope)
         spec = task.freeze_task("preview")
         identity = uuid4().hex
         with self.db:
@@ -104,7 +107,10 @@ class DeskActions:
         if not row:
             raise ProtocolError("preview_unavailable", 403)
         task = TemporaryTask.model_validate_json(row[0])
-        user.require_access(TEMPORARY, folder_path(self.db, task.folder_id))
+        scope = folder_path(self.db, task.folder_id)
+        user.require_access(TEMPORARY, scope)
+        if task.repair:
+            user.require_access(EXECUTE, scope)
         return task
 
     async def lookup_request(self, cmd: OperatorCommand) -> dict[str, object]:

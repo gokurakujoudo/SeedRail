@@ -4,7 +4,14 @@ import { ExecutionFact, TaskKey, showTime } from './desk_client'
 import './version_comparison.css'
 
 type Definition = Record<string, unknown>
-type DiffProps = { before: Definition; after: Definition; leftLabel: string; rightLabel: string }
+type DiffProps = {
+  before: Definition
+  after: Definition
+  leftLabel: string
+  rightLabel: string
+  added?: boolean
+  registered?: boolean
+}
 type Field = [string, string]
 const fields: [string, Field[]][] = [
   [
@@ -59,8 +66,8 @@ function showValue(key: string, value: unknown) {
   return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)
 }
 
-export function DefinitionDiff({ before, after, leftLabel, rightLabel }: DiffProps) {
-  const [onlyChanged, setOnlyChanged] = useState(true)
+export function DefinitionDiff({ before, after, leftLabel, rightLabel, added, registered }: DiffProps) {
+  const [onlyChanged, setOnlyChanged] = useState(!added)
   const restricted = !!(before.restricted || after.restricted)
   const [leftParams, rightParams] = [before, after].map((item) => (item.parameters ?? {}) as Definition)
   const names = [...new Set([...Object.keys(leftParams), ...Object.keys(rightParams)])].sort()
@@ -71,10 +78,11 @@ export function DefinitionDiff({ before, after, leftLabel, rightLabel }: DiffPro
   const rows = groups.map(([title, entries, left, right]) => {
     const values = entries.flatMap(([key, label]) => {
       if (title !== '运行参数' && key === 'depends' && restricted) return []
+      if (registered && title === '来源' && (key === 'version' || key === 'submission')) return []
       if (!Object.hasOwn(left, key) && !Object.hasOwn(right, key)) return []
       const a = Object.hasOwn(left, key) ? left[key] : undefined
       const b = Object.hasOwn(right, key) ? right[key] : undefined
-      const changed = JSON.stringify(a) !== JSON.stringify(b)
+      const changed = !added && JSON.stringify(a) !== JSON.stringify(b)
       if (!changed && onlyChanged) return []
       const name = title === '运行参数' ? '' : key
       return [{ label, changed, a: showValue(name, a), b: showValue(name, b) }]
@@ -84,18 +92,20 @@ export function DefinitionDiff({ before, after, leftLabel, rightLabel }: DiffPro
   return (
     <section className="definitionDiff">
       <div className="diffOptions">
-        <label>
-          <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
-          仅看差异
-        </label>
-        {restricted && <small>依赖受限，双方均不比较该项</small>}
+        {!added && (
+          <label>
+            <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
+            仅看差异
+          </label>
+        )}
+        {restricted && <small>{added ? '依赖受限' : '依赖受限，双方均不比较该项'}</small>}
       </div>
       <div className="diffScroll">
         <table>
           <thead>
             <tr>
               <th>字段</th>
-              <th>{leftLabel}</th>
+              {!added && <th>{leftLabel}</th>}
               <th>{rightLabel}</th>
             </tr>
           </thead>
@@ -104,14 +114,14 @@ export function DefinitionDiff({ before, after, leftLabel, rightLabel }: DiffPro
               values.length > 0 && (
                 <tbody key={title}>
                   <tr>
-                    <th colSpan={3} scope="rowgroup">
+                    <th colSpan={added ? 2 : 3} scope="rowgroup">
                       {title}
                     </th>
                   </tr>
                   {values.map(({ label, changed, a, b }) => (
                     <tr key={label} className={changed ? 'diffChanged' : ''}>
                       <th scope="row">{label}</th>
-                      <td>{a}</td>
+                      {!added && <td>{a}</td>}
                       <td>{b}</td>
                     </tr>
                   ))}
@@ -119,7 +129,9 @@ export function DefinitionDiff({ before, after, leftLabel, rightLabel }: DiffPro
               ),
           )}
         </table>
-        {!rows.some((row) => row.values.length) && <p>无可见差异</p>}
+        {!rows.some((row) => row.values.length) && (
+          <p>{registered && !restricted ? '版本已更新，登记定义相同' : '无可见差异'}</p>
+        )}
       </div>
     </section>
   )

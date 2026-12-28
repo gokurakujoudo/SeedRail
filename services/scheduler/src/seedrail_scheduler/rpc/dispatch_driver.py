@@ -84,3 +84,4 @@ class DispatchDriver(WorkerSessions):
                 if link.ready
             )
         )
+        self.last_cycle = datetime.now(UTC)

@@ -99,6 +99,11 @@ class OperatorRecords:
                     (key.task_instance_id, key.as_of_date.isoformat(), command.principal),
                 )
             eid = task.attempts[-1]
+            if command.temporary and command.temporary.repair:
+                self.db.execute(
+                    "INSERT INTO repair_links VALUES (?,?)",
+                    (eid, command.temporary.repair.execution_id),
+                )
         status = "rejected" if error else "stopping" if eid in frame.stop_requests else "accepted"
         result = dict(
             status=status,

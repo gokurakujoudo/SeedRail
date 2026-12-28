@@ -17,7 +17,7 @@ from seedrail_seeder.template_inputs import bind_template
         (PRICING, {"portfolio": 19}, "portfolio.*str"),
         (PRICING.replace('"str"', '"int"', 1), {"portfolio": True}, "portfolio.*int"),
         (
-            PRICING.replace("parameters.portfolio.", "parameters.as_of_date."),
+            PRICING.replace("portfolio", "as_of_date"),
             {},
             "as_of_date.*reserved",
         ),

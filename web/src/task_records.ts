@@ -26,7 +26,19 @@ export type TaskRecord = {
   release_candidates?: TaskKey[]
   state_changed_at?: string
 }
+export type RepairObservation = {
+  source: string
+  execution_id: number
+  latest_id: number
+  state: string
+  correction_count: number
+}
 export type ExecutionFact = {
+  repair?: RepairObservation
+  repair_timeout?: number | null
+  repair_blocked?: boolean
+  repair_links?: { key: TaskKey; execution_id: number; execution_number: number; version: number; state: string }[]
+
   version_created_at?: string
   version_origin?: string
   priority_summary?: Record<string, number>
@@ -42,6 +54,7 @@ export type ExecutionFact = {
     not_before: string
     deadline: string
     scope: string[]
+    tags?: string[]
     submission?: string
   }
   outcome?: string | null
@@ -76,6 +89,7 @@ export type WorkerRecord = {
 }
 export type ViewPage<T> = { total: number; items: T[]; revision: number; observed_at: string; source: string }
 export type DeskReceipt = {
+  repair?: RepairObservation
   previous_state?: string
   state?: string
   processed_at?: string

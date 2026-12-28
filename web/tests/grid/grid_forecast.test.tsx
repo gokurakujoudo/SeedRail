@@ -20,12 +20,19 @@ const actual = {
 const tomorrow = {
   key: { ...taskKey, as_of_date: '2026-02-10' },
   group: 'prices.A',
-  seeder: { ...taskKey, task_instance_id: 'seeder.prices.A' },
+  seeder: { ...taskKey, task_instance_id: 'prices.A.seeder' },
   expected_at: logTime,
 }
-function openGrid(grid: 'group' | 'anchor', items: unknown[], forecasts: unknown[]) {
+function openGrid(grid: 'group' | 'anchor', items: unknown[], forecasts: unknown[], counts?: Record<string, number>) {
   const net = makeNetwork()
-  net.data.grid = { ...observed, items, forecasts, range_start: '2026-02-02', range_end: '2026-02-16' }
+  net.data.grid = {
+    ...observed,
+    items,
+    forecasts,
+    registered_counts: counts,
+    range_start: '2026-02-02',
+    range_end: '2026-02-16',
+  }
   history.replaceState(
     {},
     '',
@@ -45,6 +52,33 @@ function openGrid(grid: 'group' | 'anchor', items: unknown[], forecasts: unknown
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+it('counts both successful outcomes once and preserves the missing continuation reason', async () => {
+  const corrected = { ...actual, state: 'ManuallySucceeded' }
+  const natural = { ...actual, key: tomorrow.seeder }
+  const failed = { ...actual, key: { ...taskKey, task_instance_id: 'check' }, state: 'Failure' }
+  const forecast = { ...tomorrow, blocked: corrected.state, blocked_by: tomorrow.seeder }
+  const counts = { Success: 4, ManuallySucceeded: 2, Failure: 1 }
+  openGrid('group', [corrected, natural, failed], [forecast], counts)
+  const cell = await screen.findByRole('button', { name: 'valuation.A 2026-02-09 Success' })
+  expect(cell.dataset.state).toBe('Success')
+  expect(screen.getByLabelText('当前实例').textContent).toContain('Success')
+  expect(screen.getByText('Success', { selector: '.matrixLegend span' }).textContent).toContain('2')
+  expect(screen.getByRole('option', { name: 'Success' }).title).toContain('6')
+  expect(screen.queryByRole('option', { name: corrected.state })).toBeNull()
+  fireEvent.focus(cell)
+  expect(screen.getByRole('tooltip').textContent).not.toContain('ManuallySucceeded')
+  fireEvent.focus(screen.getByRole('button', { name: 'valuation.A 2026-02-10 未 Seed' }))
+  expect(screen.getByRole('tooltip').textContent).toContain('已在系统外确认，但未登记后续任务')
+  expect(screen.getByRole('tooltip').textContent).not.toContain('ManuallySucceeded')
+  fireEvent.change(screen.getByLabelText('显示状态'), { target: { value: 'Success' } })
+  await waitFor(() => expect(screen.getByLabelText(/check 2026/).hasAttribute('disabled')).toBe(true))
+  expect(screen.getByText(/Success 共 6 项/)).toBeTruthy()
+  expect(cell.hasAttribute('disabled')).toBe(false)
+  expect(screen.getByLabelText(/prices.A.seeder 2026/).hasAttribute('disabled')).toBe(false)
+  expect(corrected.state).toBe('ManuallySucceeded')
+  expect(counts.Success).toBe(4)
 })
 
 it('keeps the instance date as the range center when inspecting another task and allows replacement', async () => {
@@ -79,7 +113,7 @@ it('shows the source Seeder and local earliest creation time without inventing a
   expect(screen.getByText(/1\/1 实例/)).toBeTruthy()
   fireEvent.focus(box)
   const tip = screen.getByRole('tooltip')
-  expect(tip.textContent).toContain('seeder.prices.A')
+  expect(tip.textContent).toContain('prices.A.seeder')
   expect(tip.textContent).toContain(taskKey.as_of_date)
   expect(tip.textContent).toContain(showTime(logTime))
   fireEvent.click(box)
@@ -133,7 +167,7 @@ it('distinguishes the predicted immediate Seeder from a failed or cancelled pred
   expect(stop.dataset.blocked).toBe('Cancelled')
   fireEvent.mouseEnter(stop)
   expect(screen.getByRole('tooltip').textContent).toContain('已取消')
-  expect(screen.getByRole('tooltip').textContent?.match(/seeder\.prices\.A/g)).toHaveLength(1)
+  expect(screen.getByRole('tooltip').textContent?.match(/prices\.A\.seeder/g)).toHaveLength(1)
 })
 
 it('distinguishes creation from dependencies, even if the same handoff is also a candidate input', async () => {
@@ -157,7 +191,7 @@ it('distinguishes creation from dependencies, even if the same handoff is also a
   fireEvent.focus(box)
   expect(screen.getByRole('tooltip').textContent).toContain('main v5')
   expect(document.querySelector('.matrixAxis [data-selected=true]')!.textContent).toContain('fx.close')
-  fireEvent.click(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  fireEvent.click(screen.getByRole('button', { name: 'prices.A.seeder 2026-02-09 Success' }))
   await waitFor(() => expect(document.querySelectorAll('path[data-direction=creation]')).toHaveLength(2))
 })
 
@@ -172,9 +206,9 @@ it('keeps only verified Seeder creations solid and shows the original generating
   expect(line.hasAttribute('stroke-dasharray')).toBe(false)
   expect(document.querySelector('path[data-direction=upstream]')).toBeNull()
   fireEvent.focus(box)
-  expect(screen.getByRole('tooltip').textContent).toContain('seeder.prices.A')
+  expect(screen.getByRole('tooltip').textContent).toContain('prices.A.seeder')
   expect(screen.getByRole('tooltip').textContent).toContain('v0 #2')
-  fireEvent.focus(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  fireEvent.focus(screen.getByRole('button', { name: 'prices.A.seeder 2026-02-09 Success' }))
   expect(screen.getByRole('tooltip').textContent).toContain('Seeder · 实际创建')
 })
 
@@ -194,7 +228,7 @@ it('keeps projected expansion read-only and marks dependencies beyond the permit
   expect(screen.getByLabelText('预计任务').textContent).toContain('接续中断 · Paused')
   fireEvent.focus(box)
   expect(screen.getByRole('tooltip').textContent).toContain('部分依赖受限')
-  fireEvent.focus(screen.getByRole('button', { name: 'seeder.prices.A 2026-02-09 Success' }))
+  fireEvent.focus(screen.getByRole('button', { name: 'prices.A.seeder 2026-02-09 Success' }))
   expect(screen.getByRole('tooltip').textContent).toContain('Seeder · 预计创建')
   fireEvent.click(plus)
   await waitFor(() => expect(location.hash).toContain('expand='))

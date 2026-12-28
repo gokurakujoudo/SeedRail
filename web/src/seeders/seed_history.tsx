@@ -1,7 +1,8 @@
 import React, { useContext, useState } from 'react'
 import { canAccess, openTask, SessionContext, showText, showTime } from '../desk_client'
-import { type SeedSeries, type SeedRun, ValueGrid } from './seed_form'
+import { type SeedSeries, type SeedRun, ValueGrid, displayBindings } from './seed_form'
 import { TemplateSource } from './template_source'
+import { CalendarRefs } from './seed_scope'
 
 export const labels: Record<string, string> = {
   historical: '历史补登记',
@@ -19,13 +20,21 @@ export const labels: Record<string, string> = {
 }
 
 function identifyDay(run: SeedRun) {
-  return (run.batch || run.created) + '/' + run.day
+  return run.origin
 }
 
-type HistoryProps = { group: SeedSeries; groups: SeedSeries[]; source: string; canRead: boolean; initialBatch: string }
+type HistoryProps = {
+  group: SeedSeries
+  groups: SeedSeries[]
+  source: string
+  canRead: boolean
+  initialBatch: string
+  initialOrigin?: string
+  rerun?: (series: SeedSeries, run: SeedRun) => void
+}
 
-export function SeedHistory({ group, groups, source, canRead, initialBatch }: HistoryProps) {
-  const [id, setId] = useState('')
+export function SeedHistory({ group, groups, source, canRead, initialBatch, initialOrigin, rerun }: HistoryProps) {
+  const [id, setId] = useState(initialOrigin ?? '')
   const [batch, selectBatch] = useState(initialBatch)
   const batches = [...new Set(group.history.flatMap((run) => (run.batch ? [run.batch] : [])))]
   // LCL may bind a different parameter series on each day of one authorized batch.
@@ -63,23 +72,26 @@ export function SeedHistory({ group, groups, source, canRead, initialBatch }: Hi
           <small>登记结果与业务命令的执行结果分别记录。</small>
         </label>
       )}
-      {owner && owner !== group && (
+      {run.origin !== group.link?.origin && (
         <>
-          <h3>{run.day} · 当日运行参数与所选编排不同</h3>
-          <ValueGrid values={owner.parameters} />
+          <h3>{run.day} · 本次登记参数</h3>
+          <ValueGrid values={displayBindings(run)} />
         </>
       )}
       <header className="line">
         <h3>
           Seeder 参数 · {run.day} · main v{run.official}
         </h3>
+        {rerun && <button onClick={() => rerun(owner || group, run)}>指定日期重跑</button>}
         {canRead && <TemplateSource key={run.version} template={group.template} version={run.version} />}
         {run.instance?.current && canView && (
-          <button onClick={() => openTask({ task_instance_id: 'seeder.' + run.group, as_of_date: run.day }, source)}>
+          <button onClick={() => openTask({ task_instance_id: run.group + '.seeder', as_of_date: run.day }, source)}>
             查看任务实例
           </button>
         )}
       </header>
+      {!!run.omitted.length && <small>未选 · {run.omitted.join('、')}</small>}
+      <CalendarRefs references={run.calendar_sources} />
       {run.include ? (
         <ValueGrid
           values={{

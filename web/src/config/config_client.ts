@@ -1,4 +1,5 @@
 import { DeskSession, sendRequest } from '../desk_client'
+import type { ReviewSide } from './review_models'
 
 export type VersionRef = { template: string; version: string; stamp: string }
 export type VersionSummary = VersionRef & {
@@ -27,9 +28,9 @@ export type ConfigCatalog = {
   folders: FolderItem[]
   files: TemplateFile[]
 }
-export type PreviewReport = {
-  enabled: boolean
-  parameters: Record<string, { display_title: string; type: string; default: unknown }>
+export type PreviewReport = Pick<ReviewSide, 'enabled' | 'error' | 'parameter' | 'calendar_sources' | 'unavailable'> & {
+  parameters?: Record<string, { display_title: string; type: string; default: unknown; default_literal?: string }>
+  parameter_json?: string
   preview?: { group: string; date: string; tasks: Record<string, unknown>[] }
 }
 

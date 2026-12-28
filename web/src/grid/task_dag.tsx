@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Crosshair, Maximize, Minus, Network, Plus, X } from 'lucide-react'
 import { showTime } from '../desk_client'
 import { getId, type GridCell } from './grid_order'
+import { showGridState } from './grid_status'
 import { layoutTasks, nodeHeight, nodeWidth } from './dag_layout'
 import './task_dag.css'
 
@@ -237,7 +238,8 @@ const DagDrawing = React.memo(function DagDrawing({ plan, focus, selectNode }: D
         const local = updated && new Date(updated)
         const stamp = local && local.toTimeString().slice(0, 8)
         const title = cell.masked ? name : cell.task_id || name
-        const label = [name, cell.key.as_of_date, cell.state].join(' ')
+        const state = showGridState(cell.state)
+        const label = [name, cell.key.as_of_date, state].join(' ')
         return (
           <button
             key={id}
@@ -258,9 +260,9 @@ const DagDrawing = React.memo(function DagDrawing({ plan, focus, selectNode }: D
               <i
                 className="stateSwatch"
                 title={cell.masked ? undefined : cell.phase === 'future' ? '未来' : '历史'}
-                data-state={cell.state}
+                data-state={state}
               />
-              {cell.state}
+              {state}
               {local && (
                 <time dateTime={updated!} title={showTime(updated!)}>
                   {String(local.getMonth() + 1).padStart(2, '0')}/{String(local.getDate()).padStart(2, '0')} {stamp}

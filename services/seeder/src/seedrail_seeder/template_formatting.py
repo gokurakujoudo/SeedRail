@@ -7,7 +7,7 @@ from lclang.config.logical_line import comment_offset, scan_logical_lines
 from lclang.error import LclError
 from lclang.lang import TokenKind, scan_tokens, to_source
 
-GROUP_FIELDS = {"task_group_template_id", "task_group_id_template", "enabled"}
+GROUP_FIELDS = {"task_group_template_id", "identity_parameters", "enabled"}
 PREFIXES = {"(", "[", "{", ",", ":", "=", "->", "if", "else", "and", "or", "not", "in"}
 CONNECTORS = {"if", "else", "and", "or", "??", "+", "-", "|", "&"}
 LINE_LIMIT = 100

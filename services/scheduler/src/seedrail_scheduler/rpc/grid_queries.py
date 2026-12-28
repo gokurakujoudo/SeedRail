@@ -1,6 +1,6 @@
 """Build bounded business-day grids from committed Scheduler facts."""
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterator
 from datetime import date
 from typing import Any
@@ -10,7 +10,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
-from .grid_origins import read_origins
+from .grid_origins import read_origins, read_registrations
 from .grid_scope import GridScope, parse_expansions
 from .grid_status import read_cell_status
 from .grid_window import center_window, find_handoffs
@@ -136,6 +136,8 @@ class GridQueries(RuntimeViews):
         center: date | None = None,
         center_id: str = "",
         projection: GridProjection | None = None,
+        before: date | None = None,
+        before_id: str = "",
     ) -> dict[str, object]:
         """Trace current dependencies and recorded dispatches in one observation.
 
@@ -149,6 +151,8 @@ class GridQueries(RuntimeViews):
         :param center: Optional business date chosen from a task instance.
         :param center_id: Task whose frozen calendar supplies the default limits.
         :param projection: Internal second read with authorized projected candidates.
+        :param before: Business day of the last registered cell on the previous group page.
+        :param before_id: Tie breaker within that business day, exclusive.
         :returns: Each cell's visible parents, the current and recorded subsets,
             and up to 50 authorized input facts from the same revision.
         :raises ProtocolError: The selection is ambiguous or outside the supported limits.
@@ -159,6 +163,8 @@ class GridQueries(RuntimeViews):
             or bool(center) != bool(center_id)
             or not 1 <= limit <= 2000
             or (group and steps)
+            or bool(before) != bool(before_id)
+            or (anchor and before)
             or (start and end and start > end)
         ):
             raise ProtocolError("invalid_range", 422)
@@ -182,6 +188,13 @@ class GridQueries(RuntimeViews):
             key=lambda k: (k.as_of_date, k.task_instance_id),
             reverse=True,
         )
+        counts = Counter(tasks[key].state for key in seeds)
+        if before:
+            seeds = [k for k in seeds if (k.as_of_date, k.task_instance_id) < (before, before_id)]
+        next_page = None
+        if group and len(seeds) > limit:
+            cursor = seeds[limit - 1]
+            next_page = dict(day=cursor.as_of_date, task=cursor.task_instance_id)
         planned: dict[InstanceKey, set[InstanceKey]] = {}
         if projection:
             if (
@@ -222,12 +235,16 @@ class GridQueries(RuntimeViews):
         return self.stamp_view(
             items=cells,
             _origins=read_origins(scope),
+            _registrations=read_registrations(scope, group, start, end),
+            registered_total=counts.total() if group else len(cells),
+            registered_counts=dict(counts) if group else {},
+            next_page=next_page,
             _predictions=forecasts,
             truncated=scope.truncated,
             total=len(cells),
             range_start=start,
             range_end=end,
             handoffs=find_handoffs(scope, group, anchor, start, end)
-            if end and not projection and not scope.truncated
+            if end and not projection and not scope.truncated and not before
             else [],
         )

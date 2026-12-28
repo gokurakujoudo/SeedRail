@@ -1,0 +1,79 @@
+.configDesk dialog.impactPanel {
+  width: min(1080px, 94vw);
+  max-width: none;
+  height: min(740px, 90vh);
+  padding: 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.configDesk dialog.impactPanel[open] {
+  display: flex;
+  flex-direction: column;
+}
+.impactPanel::backdrop {
+  background: #152a2455;
+}
+.impactPanel header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-3);
+  background: var(--wash);
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-3);
+}
+.impactPanel header h3 {
+  margin-right: auto;
+}
+.impactPanel > .editorBody {
+  flex: 1;
+  min-height: 0;
+}
+.impactBody {
+  overflow: auto;
+  padding: var(--space-4);
+  font-size: 13px;
+}
+.impactBody h3 {
+  border-bottom: 1px solid var(--line);
+  padding-block: var(--space-2);
+  margin-top: var(--space-4);
+}
+.impactBody h3 small {
+  font-weight: 400;
+}
+.impactBody table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+.impactBody :is(td, th) {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid #e5ece8;
+}
+.impactBody th {
+  background: #f3f7f4;
+  font-size: 12px;
+}
+.impactBody table button {
+  border: none;
+  white-space: normal;
+  padding: 0;
+  color: var(--pine);
+}
+.impactBody p {
+  margin: var(--space-2) 0;
+  color: var(--ink);
+}
+.impactBody .impactCaution {
+  color: #81420e;
+  background: #fff4d8;
+  padding: var(--space-2) var(--space-3);
+}
+.impactBody tbody:empty:after {
+  content: '无匹配记录';
+  display: block;
+  padding: var(--space-3);
+  color: var(--sub);
+}

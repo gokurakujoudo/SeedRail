@@ -64,7 +64,7 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
         async with open_monitor(wire) as desk:
             snapshot = (await desk.get("seeders")).json()["groups"][0]
             assert snapshot["link"]["status"] == "registered"
-            friday = engine.tasks[InstanceKey("seeder.pricing.HK", date(2026, 2, 6))]
+            friday = engine.tasks[InstanceKey('pricing("HK").seeder', date(2026, 2, 6))]
             headers = {"Authorization": "Bearer " + dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]}
             delivery = desk.service.seed_service.delivery
             from unittest.mock import patch as mock_call
@@ -160,7 +160,7 @@ def test_restore_friday_receipt(tmp_path, monkeypatch):
             )
             assert await delivery.send_batch("duplicate", SeedDocument(friday.source)) == "rejected"
 
-            monday = engine.tasks[InstanceKey("seeder.pricing.HK", date(2026, 2, 9))]
+            monday = engine.tasks[InstanceKey('pricing("HK").seeder', date(2026, 2, 9))]
             engine.commit_inputs(
                 datetime.now(UTC), ExecutionFinished(monday.active_id, error="Outage.")
             )

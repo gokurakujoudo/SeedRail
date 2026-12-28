@@ -6,6 +6,7 @@ import { sendRequest, SessionContext, useSnapshot } from '../desk_client'
 import { HistoryComparison, type HistoryPlan } from './history_comparison'
 import { copySample, parseSamples } from '../config/review_models'
 import { ScenarioFields } from '../config/review_samples'
+import { SeedScope, type CalendarSource } from './seed_scope'
 export type SeedTemplate = {
   template: string
   head: string
@@ -17,6 +18,11 @@ export type SeedTemplate = {
 }
 export type SeederInstance = { state: string; version: number; execution: number; current: boolean }
 export type SeedRun = {
+  origin: string
+  parameter_literals: Record<string, string>
+  parameters: Record<string, unknown>
+  omitted: string[]
+  calendar_sources: CalendarSource[]
   version: string
   day: string
   group: string
@@ -43,6 +49,7 @@ export type SeedRun = {
   seeder: Record<string, unknown>
 }
 export type SeedSeries = {
+  group: string
   series: string
   template: string
   parameters: Record<string, unknown>
@@ -52,7 +59,21 @@ export type SeedSeries = {
 }
 type SeedSchema = {
   enabled: boolean
+  task_names: string[]
+  identity_parameters: string[]
   parameters: Record<string, { type: string; display_title: string; default: unknown }>
+}
+export type LockedOrigin = Pick<SeedSeries, 'series' | 'template' | 'group' | 'parameters'> & {
+  origin: string
+  day: string
+}
+export function displayBindings(run: SeedRun) {
+  return Object.fromEntries(
+    Object.entries(run.parameters).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? value : (run.parameter_literals?.[key] ?? value),
+    ]),
+  )
 }
 export function ValueGrid({ values }: { values: Record<string, unknown> }) {
   return (
@@ -76,14 +97,13 @@ export function SeedForm({
   close,
 }: {
   templates: SeedTemplate[]
-  locked?: SeedSeries
+  locked?: LockedOrigin
   prefill?: { template: string; parameters: Record<string, unknown> }
   busy: boolean
   submit: (body: Record<string, unknown>) => void
   close: () => void
 }) {
   const [name, setName] = useState(locked?.template ?? prefill?.template ?? ''),
-    [include, toggle] = useState(!locked),
     [row, change] = useState(copySample({ parameters: prefill?.parameters })),
     [warning, warn] = useState('')
   const session = useContext(SessionContext)
@@ -93,6 +113,7 @@ export function SeedForm({
   const [savedTime, saveTime] = useState('')
   const [preview, setPreview] = useState<{ plan: HistoryPlan; body: Record<string, unknown> }>()
   const [checking, check] = useState(false)
+  const [choice, choose] = useState<{ version?: string; names: string[] }>()
   const current = templates.find((t) => t.template === name)
   const { data, error } = useSnapshot<SeedSchema>(
     'seeders/fields?' + new URLSearchParams({ template: name, version: current?.version ?? '' }),
@@ -100,6 +121,8 @@ export function SeedForm({
     0,
     !!current?.version,
   )
+  const names = (data?.task_names ?? []).filter((n) => !range || n !== 'seeder')
+  const tasks = choice && choice.version === current?.version ? names.filter((n) => choice.names.includes(n)) : names
   if (preview)
     return (
       <HistoryComparison
@@ -123,6 +146,7 @@ export function SeedForm({
             disabled={!!locked || busy}
             onChange={(e) => {
               setName(e.target.value)
+              choose(undefined)
               change(copySample())
             }}
           >
@@ -146,7 +170,10 @@ export function SeedForm({
             <select
               disabled={checking || busy}
               value={range ? 'range' : 'day'}
-              onChange={(e) => setRange(e.target.value === 'range')}
+              onChange={(e) => {
+                setRange(e.target.value === 'range')
+                choose(undefined)
+              }}
             >
               <option value="day">单个业务日</option>
               <option value="range">历史日期段</option>
@@ -176,32 +203,31 @@ export function SeedForm({
             }}
           />
         </div>
-        {range ? (
-          <small>从运行日期起按组日历选择业务日。整段只补普通任务，单日入口可恢复接续。</small>
-        ) : (
-          <label className="line">
-            <input type="checkbox" checked={include} onChange={(e) => toggle(e.target.checked)} />
-            同时生成该业务日的下一日 Seeder
-          </label>
-        )}
+        {range && <small>从运行日期起按组日历选择业务日。整段只补普通任务，单日入口可恢复接续。</small>}
         <small>最晚启动按本机时区填写，不改变任务运行时长上限。</small>
+        {!!data?.enabled && (
+          <SeedScope
+            names={names}
+            selected={tasks}
+            choose={(names) => choose({ version: current?.version ?? undefined, names })}
+          />
+        )}
       </fieldset>
       {warning && <p role="alert">{warning}</p>}
       <button
-        disabled={checking || busy || !current?.version || !data?.enabled}
+        disabled={checking || busy || !current?.version || !data?.enabled || !tasks.length}
         className="primary"
         onClick={async () => {
           try {
             const input = parseSamples([row])[0]
             warn('')
             const body = {
-              ...input,
-              series: locked?.series,
-              parameters: locked?.parameters ?? input.parameters,
+              ...(locked ? { day: input.day, series: locked.series, origin: locked.origin } : input),
               request_id: crypto.randomUUID(),
               template: name,
               version: current?.version,
-              include: !range && include,
+              task_names: tasks,
+              include: tasks.includes('seeder'),
             }
             if (deadline === 'invalid') throw Error('请确认本地时间和 UTC 偏移。')
             if (range && (!isDate(end) || end < input.day)) throw Error('请选择不早于运行日期的截至业务日。')
@@ -233,21 +259,35 @@ function SeedInputs({
   change,
 }: {
   data: SeedSchema
-  locked?: SeedSeries
+  locked?: LockedOrigin
   row: ReturnType<typeof copySample>
   change: (input: ReturnType<typeof copySample>) => void
 }) {
-  if (locked) return <ValueGrid values={locked.parameters} />
+  if (locked)
+    return (
+      <>
+        <small>
+          {locked.group} · 使用 {locked.day} 的登记参数，身份和运行参数均已锁定。
+        </small>
+        <ValueGrid values={locked.parameters} />
+      </>
+    )
   return (
     <>
       <ValueGrid
         values={Object.fromEntries(
           Object.entries(data.parameters).map(([key, v]) => [
             key,
-            v.display_title + ' · ' + v.type + ' · ' + (v.default == null ? '必填' : '默认 ' + String(v.default)),
+            v.display_title +
+              ' · ' +
+              v.type +
+              (data.identity_parameters.includes(key) ? ' · 身份参数' : ' · 运行参数') +
+              ' · ' +
+              (v.default == null ? '必填' : '默认 ' + String(v.default)),
           ]),
         )}
       />
+      <small>只改运行参数仍属于同一编排。新参数仅随本次实际登记的 Seeder 继续传递。</small>
       <ScenarioFields seed row={row} change={change} names={Object.keys(data.parameters)} />
     </>
   )

@@ -7,7 +7,11 @@ export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; revi
   const [activate, setActivate] = useState(Boolean(review?.rounds.at(-1)?.activate ?? true))
   const [title, setTitle] = useState('')
   const [reason, setReason] = useState('')
-  const [rows, change] = useState(() => (review ? review.rounds.at(-1)!.samples.map(copySample) : [copySample()]))
+  const [rows, change] = useState(() =>
+    review
+      ? review.rounds.at(-1)!.samples.map((sample) => copySample({ ...sample, skip_reason: undefined }))
+      : [copySample()],
+  )
   const [selection] = useState(() => ({
     template: review?.template ?? d.template,
     version: review?.version ?? d.opened!.version,
@@ -42,7 +46,7 @@ export function ProposalForm({ desk: d, review, save }: { desk: ConfigDesk; revi
         合并后立即激活新版
       </label>
       <h3>正式模拟</h3>
-      <p>启用组至少需要一组成功结果。停用组可移除全部情景，只检查标识和停用标记。</p>
+      <p>上游未激活时可逐项说明跳过原因，审批人须确认。停用组可移除全部情景，只检查标识和停用标记。</p>
       {review &&
         listScenarios(review.rounds.at(-1)!)
           .filter((s) => !s.id.startsWith('formal:'))

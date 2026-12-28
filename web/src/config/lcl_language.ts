@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor'
 import { analyzeTemplate } from './lcl_analysis'
+import { completeLinks, describeGroup } from './reference_links'
 import {
   fieldCatalog,
   getField,
@@ -151,6 +152,13 @@ function registerLanguage(api: MonacoApi) {
     getInitialState: () => tokenState,
     tokenize: (line) => ({ endState: tokenState, tokens: highlightLine(line) }),
   })
+  languages.registerSignatureHelpProvider?.('lcl', {
+    signatureHelpTriggerCharacters: ['(', ','],
+    provideSignatureHelp(model, position) {
+      const prefix = model.getLineContent(position.lineNumber).slice(0, position.column - 1)
+      return describeGroup(model, readPrefix(model, position.lineNumber, prefix))
+    },
+  })
   languages.registerCompletionItemProvider('lcl', {
     triggerCharacters: ['.', ':', '{', '"'],
     provideCompletionItems(model, position) {
@@ -163,28 +171,33 @@ function registerLanguage(api: MonacoApi) {
         startColumn: word.startColumn,
         endColumn: word.endColumn,
       }
-      const options = getSuggestions(readPrefix(model, position.lineNumber, prefix), getAnalysis(model).types)
-      const kinds = languages.CompletionItemKind
-      const suggestions = Array.from(options, ([label, item], index) => {
-        const callable = item.args !== undefined || item.type.startsWith('callable(')
-        const suffix =
-          callable && line[position.column - 1] !== '('
-            ? item.args === '' || item.type.startsWith('callable()')
-              ? '()'
-              : '($0)'
-            : ''
-        return {
-          label,
-          range,
-          insertText: label + suffix,
-          insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          sortText: String(index).padStart(5, '0'),
-          kind: callable ? kinds.Function : item.type === 'keyword' ? kinds.Keyword : kinds.Field,
-          detail: item.args !== undefined ? `${label}(${item.args}) → ${item.type}` : item.type,
-          documentation: item.description,
-        }
-      })
-      return { suggestions }
+      const fullPrefix = readPrefix(model, position.lineNumber, prefix)
+      const options = getSuggestions(fullPrefix, getAnalysis(model).types)
+      const pending = completeLinks(model, fullPrefix, options)
+      function buildSuggestions() {
+        const kinds = languages.CompletionItemKind
+        const suggestions = Array.from(options, ([label, item], index) => {
+          const callable = item.args !== undefined || item.type.startsWith('callable(')
+          const suffix =
+            callable && line[position.column - 1] !== '('
+              ? item.args === '' || item.type.startsWith('callable()')
+                ? '()'
+                : '($0)'
+              : ''
+          return {
+            label,
+            range,
+            insertText: label + suffix,
+            insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
+            sortText: String(index).padStart(5, '0'),
+            kind: callable ? kinds.Function : item.type === 'keyword' ? kinds.Keyword : kinds.Field,
+            detail: item.args !== undefined ? `${label}(${item.args}) → ${item.type}` : item.type,
+            documentation: item.description,
+          }
+        })
+        return { suggestions }
+      }
+      return pending ? pending.then(buildSuggestions) : buildSuggestions()
     },
   })
   languages.registerHoverProvider('lcl', {

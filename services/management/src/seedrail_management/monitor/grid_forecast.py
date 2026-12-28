@@ -12,22 +12,25 @@ import httpx
 from seedrail_contracts.grid_projections import GridProjection
 from seedrail_contracts.rpc_transport import ProtocolError, send_message
 
+from ..config.calendar_sources import read_calendars
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import DeskIdentity, template_path
 from ..seeding.seed_delivery import SeedDelivery
 from ..seeding.seed_registry import read_publication
+from .grid_registrations import attach_registrations
 
 
 @lru_cache(maxsize=64)
 def project_interval(
-    template: str, source: str, inputs: str, day: str, stop: str
+    template: str, source: str, inputs: str, day: str, stop: str, publications: str = "{}"
 ) -> dict[str, Any]:
     """Cache pure calendar evaluation across UI refreshes, never live status.
 
     :param template: Active template name.
     :param source: Exact published text, included in the cache key.
     :param inputs: Stable JSON encoding of the frozen effective bindings.
+    :param publications: Active versions for cross-group calendars.
     :param day: First date selected by the predecessor.
     :param stop: Last possible business date before another registration.
     :returns: Ordered dates and task names without executable commands.
@@ -39,6 +42,7 @@ def project_interval(
         parameters=json.loads(inputs),
         day=day,
         forecast_end=stop,
+        publications=json.loads(publications),
     )
 
 
@@ -148,6 +152,7 @@ async def enrich_grid(
     output: list[dict[str, Any]] = []
     incomplete = False
     versions: dict[str, sqlite3.Row] = {}
+    publications = json.dumps(read_calendars(db)) if plans else ""
     for plan in plans:
         template = plan["template"]
         version = read_publication(db, template)
@@ -161,6 +166,7 @@ async def enrich_grid(
                 json.dumps(plan["parameters"], sort_keys=True),
                 plan["target"],
                 plan["stop"],
+                publications,
             )
         except ProtocolError:
             incomplete = True
@@ -209,7 +215,9 @@ async def enrich_grid(
         except httpx.HTTPError:
             incomplete = True
         else:
-            if any(row != read_publication(db, t) for t, row in versions.items()):
+            if publications != json.dumps(read_calendars(db)) or any(
+                row != read_publication(db, t) for t, row in versions.items()
+            ):
                 incomplete = True
             else:
                 result.update(response.json())
@@ -220,4 +228,5 @@ async def enrich_grid(
                     forecasts.append(selected[key["task_instance_id"], key["as_of_date"]] | row)
     result.pop("_predictions")
     match_origins(db, result)
+    attach_registrations(db, user, result, params.get("group", ""))
     result.update(forecasts=forecasts, forecasts_truncated=incomplete)

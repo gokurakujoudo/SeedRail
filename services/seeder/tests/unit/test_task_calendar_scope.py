@@ -15,10 +15,8 @@ def test_reject_group_date(tmp_path):
     :returns: None.
     :raises AssertionError: The group identifier captured a task date.
     """
-    source = PRICING.replace(
-        "{task_group_template_id}.{portfolio}", "{task_group_template_id}.{as_of_date}"
-    )
-    with pytest.raises(ValueError, match="task_group_id_template.*as_of_date"):
+    source = PRICING + "settlement: as_of_date\n"
+    with pytest.raises(ValueError, match="settlement.*as_of_date"):
         asyncio.run(preview_seed(make_request(tmp_path, source, portfolio="UK")))
 
 

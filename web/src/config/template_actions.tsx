@@ -31,7 +31,7 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
     const head = d.rows.find((row) => row.version === d.file?.head)
     if (importing) {
       const source = new TextDecoder('utf-8', { fatal: true }).decode(await file!.arrayBuffer())
-      await d.saveVersion('import', '', { folder_id: folder, source })
+      await d.saveVersion('import', '', { folder_id: folder, source, filename: file!.name })
     } else if (form === '新建模板') {
       await d.saveVersion('create_template', name, { folder_id: folder })
     } else if (copying) {
@@ -92,7 +92,8 @@ export function TemplateActions({ desk: d }: { desk: ConfigDesk }) {
                   <input type="file" accept=".lclcfg" required onChange={(e) => setFile(e.target.files![0])} />
                 </label>
                 <small>
-                  用文件中的 task_group_template_id 新建任务组。导入后生成 main · v1，保持未激活。已有同名组时不会覆盖。
+                  优先使用文件中的 task_group_template_id，省略时使用文件名去掉 .lclcfg。导入后生成未激活的 main ·
+                  v1，已有同名组时不会覆盖。
                 </small>
               </>
             ) : form === '新建模板' ? (

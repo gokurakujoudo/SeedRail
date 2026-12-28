@@ -18,8 +18,8 @@ try {
   await page.getByLabel('密码', { exact: true }).fill('ReviewSettlement29')
   await button('登录').click()
   await page.getByRole('heading', { name: '任务监控' }).waitFor()
-  await grid('group', 'market_close.UK', 'market_close.UK.primary_quotes', '2026-12-11')
-  await button('market_close.UK.primary_quotes 2026-12-11 Failure').waitFor()
+  await grid('group', 'market_close("UK")', 'market_close("UK").primary_quotes', '2026-12-11')
+  await button('market_close("UK").primary_quotes 2026-12-11 Failure').waitFor()
   const tools = ':scope > button, .dateRange, form > button, select, input[name=limit]'
   await verifyHeader(page, '.matrixBar', tools, false)
   assert.equal(await page.locator('.matrixCell').count(), 80)
@@ -64,10 +64,10 @@ try {
       }),
     ),
   )
-  await button('market_close.UK.choose_quotes 2026-12-11 Success').click()
+  await button('market_close("UK").choose_quotes 2026-12-11 Success').click()
   assert.equal(await page.locator('.matrix footer button').count(), 2)
   assert.equal(await page.getByLabel('深度').count(), 0)
-  await button('market_close.UK.backup_quotes 2026-12-11 Success').hover()
+  await button('market_close("UK").backup_quotes 2026-12-11 Success').hover()
   await page
     .getByRole('tooltip')
     .getByText(/命中 Success/)
@@ -80,7 +80,7 @@ try {
         return style.outlineColor === 'rgb(0, 0, 0)' && parseInt(style.outlineWidth) >= 3 && Number(style.zIndex) > 0
       }),
     )
-  await verifySelection(button('market_close.UK.choose_quotes 2026-12-11 Success'))
+  await verifySelection(button('market_close("UK").choose_quotes 2026-12-11 Success'))
   const checkHighlight = async () => {
     const marks = await page.locator('.matrixCanvas').evaluate((canvas) => {
       const selected = canvas.querySelector('.matrixCell[aria-pressed=true]').getBoundingClientRect()
@@ -170,17 +170,17 @@ try {
       new URLSearchParams({
         page: 'tasks',
         grid: 'anchor',
-        target: 'fund_nav.UK.carry_nav',
-        focus: 'fund_nav.UK.carry_nav',
+        target: 'fund_nav("UK").carry_nav',
+        focus: 'fund_nav("UK").carry_nav',
         dayKey: '2026-12-14',
         start: '2026-12-14',
         end: '2026-12-14',
       }),
   )
-  const carry = button('fund_nav.UK.carry_nav 2026-12-14 Success')
+  const carry = button('fund_nav("UK").carry_nav 2026-12-14 Success')
   await carry.waitFor()
   await verifyHeader(page, '.matrixBar', tools, false)
-  const friday = button('fund_nav.UK.publish_nav 2026-12-11 Success')
+  const friday = button('fund_nav("UK").publish_nav 2026-12-11 Success')
   assert.ok((await friday.boundingBox()).x < (await carry.boundingBox()).x)
   await friday.hover()
   await page
@@ -195,7 +195,7 @@ try {
   await verifySelection(friday)
   await checkHighlight()
   assert.ok(await carry.evaluate((el) => getComputedStyle(el).boxShadow.includes('rgb(0, 0, 0)')))
-  await page.getByLabel('显示任务组').selectOption('market_close.UK')
+  await page.getByLabel('显示任务组').selectOption('market_close("UK")')
   await carry.waitFor()
   await page.getByLabel('显示任务组').selectOption('')
   await plus.waitFor()
@@ -208,10 +208,10 @@ try {
   await page.getByText('首次放行证据').waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await button('收起详情').click()
-  await grid('group', 'fund_nav.UK', 'fund_nav.UK.custody_positions', '2026-12-14')
-  await button('fund_nav.UK.custody_positions 2026-12-14 Success').click()
+  await grid('group', 'fund_nav("UK")', 'fund_nav("UK").custody_positions', '2026-12-14')
+  await button('fund_nav("UK").custody_positions 2026-12-14 Success').click()
   await page.mouse.move(1, 1)
-  await button('fund_nav.UK.custody_positions 2026-12-14 Success').hover()
+  await button('fund_nav("UK").custody_positions 2026-12-14 Success').hover()
   await page
     .getByRole('tooltip')
     .getByText(/本版 2 次/)
@@ -238,7 +238,7 @@ try {
     await page.waitForFunction(
       () => location.hash.includes('start=2026-12-11') && location.hash.includes('end=2026-12-14'),
     )
-    await button('fund_nav.UK.custody_positions 2026-12-14 Success').waitFor()
+    await button('fund_nav("UK").custody_positions 2026-12-14 Success').waitFor()
     await button('查看实例详情').click()
   }
 } finally {

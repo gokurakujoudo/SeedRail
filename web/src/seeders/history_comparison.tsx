@@ -3,6 +3,7 @@ import { ArrowLeft, GitCompareArrows } from 'lucide-react'
 import { showTime } from '../desk_client'
 import { DefinitionDiff } from '../version_comparison'
 import { StatusBadge } from '../desk_labels'
+import { DailyChecks, type DayPreview } from './seed_scope'
 import './history_comparison.css'
 
 type Definition = Record<string, unknown> & {
@@ -33,7 +34,7 @@ type ProposedTask = {
   after: Definition
   downstream: string[]
 }
-export type HistoryPlan = { confirmation: string; items: ProposedTask[] }
+export type HistoryPlan = { confirmation: string; items: ProposedTask[]; days?: DayPreview[] }
 
 export function HistoryComparison({
   plan,
@@ -98,9 +99,10 @@ export function HistoryComparison({
           调整范围
         </button>
         <h2>核对补登记</h2>
-        <span>{new Set(plan.items.map((t) => t.day)).size} 个业务日</span>
+        <span>{plan.days?.length ?? new Set(plan.items.map((t) => t.day)).size} 个业务日</span>
         <b>{summary}</b>
       </header>
+      {!!plan.days?.length && <DailyChecks days={plan.days} />}
       <div className="line">
         <b>须确认 {overlaps.length} 项</b>
         <button disabled={disabled || !overlaps.length} onClick={() => chooseAll([])}>

@@ -41,6 +41,7 @@ class BrowserRequests(RequestHistory):
         spec = task.freeze_task("preview")
         return dict(
             status="preview",
+            repair=task.repair,
             preview_id=preview,
             reserved=False,
             definition=replace(spec, env=tuple((key, "[hidden]") for key, _ in spec.env)),
@@ -76,9 +77,9 @@ class BrowserRequests(RequestHistory):
             )
         if request.url.path.endswith("/operations"):
             item = ActionInput.model_validate_json(body, strict=True, extra="forbid")
-            if self.sessions.cookie in request.cookies and not item.expected_source:
+            if request.state.browser and not item.expected_source:
                 raise ProtocolError("missing_source", 422)
             return item
-        if self.sessions.cookie in request.cookies:
+        if request.state.browser:
             raise ProtocolError("use_preview_confirmation", 422)
         return PreviewConfirmation.model_validate_json(body, strict=True, extra="forbid")

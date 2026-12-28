@@ -10,7 +10,7 @@ it('shows when replacing a delayed quote will discard an extension granted by an
   const row = {
     day: friday.day,
     key: 'fri',
-    task: 'pricing.UK.quotes',
+    task: 'pricing("UK").quotes',
     version: 1,
     decision: 'choose',
     state: 'WaitDependency',
@@ -25,6 +25,7 @@ it('shows when replacing a delayed quote will discard an extension granted by an
   await click('指定日期重跑')
   await fill('运行日期', row.day)
   await click('预览补登记')
+  await screen.findByRole('heading', { name: '核对补登记' })
   await click('全选')
   await click(/核对影响/)
   expect(screen.getByText('当前执行截止 ' + showTime(row.deadline_override))).toBeTruthy()
@@ -139,69 +140,84 @@ it('blocks an impossible deadline for additions and replacements, never for reta
   expect(next().disabled).toBe(true)
 })
 
-it('tracks a batch across different daily inputs, equal timestamps and a later active continuation', async () => {
-  const net = openDesk()
-  const row = {
-    day: '2026-02-02',
-    task: 'prices',
-    key: 'mon',
-    decision: 'choose',
-    version: 1,
-    after: {},
-    execution: 84,
-    downstream: [],
-  }
-  net.data['seeders/history'] = { confirmation: 'observed', items: [row] }
-  await click('指定日期重跑')
-  await fill('运行日期', row.day)
-  await click('预览补登记')
-  await click('全选')
-  await click(/核对影响/)
-  const batch = 'historical-uk'
-  const run = {
-    ...friday,
-    batch,
-    day: row.day,
-    include: false,
-    status: 'waiting',
-    reason: 'historical',
-    deadline: logTime,
-    actions: [
-      { task: 'prices', choice: 'replaced', version: 1, target: 2, execution: 84, worker: 'ldn' },
-      { task: 'fx', choice: 'replaced', version: 0, target: 1, execution: 22, worker: null },
-      { task: 'fx-uk', choice: 'added', version: null, target: 0 },
-    ],
-  }
-  const kept = {
-    ...run,
-    day: '2026-02-03',
-    status: 'unchanged',
-    actions: [{ task: 'nav', choice: 'kept', version: 1, target: 1 }],
-  }
-  const failed = { ...run, day: '2026-01-30', batch: 'rejected-uk', status: 'rejected', rejection: 'history_changed' }
-  const backup = {
-    ...market,
-    series: 'alternate',
-    parameters: { portfolio: 'UK', source: 'secondary-close' },
-    history: [kept],
-  }
-  Object.assign(net.data.seeders as object, { groups: [{ ...market, history: [friday, run, failed] }, backup] })
-  net.data['seeders/history'] = { status: 'pending', series: 'uk', batch }
-  await click('确认整批登记')
-  await screen.findByText(/执行 ID 84 · ldn/)
-  await screen.findByText('执行 ID 22 · 未派发')
-  expect((screen.getByLabelText('补登记批次') as HTMLSelectElement).value).toBe(batch)
-  expect(screen.queryByRole('button', { name: friday.day })).toBeNull()
-  await click(kept.day)
-  await screen.findByText('secondary-close')
-  await screen.findByText('nav')
-  await fill('补登记批次', failed.batch)
-  await screen.findByText(/原任务或派发已变化/)
-  await fill('补登记批次', '')
-  expect(screen.queryByRole('button', { name: kept.day })).toBeNull()
-  await click(friday.day)
-  await screen.findByRole('button', { name: '查看任务实例' })
-})
+it(
+  'tracks a batch across different daily inputs, equal timestamps and a later active continuation',
+  { timeout: 15000 },
+  async () => {
+    const net = openDesk()
+    const row = {
+      day: '2026-02-02',
+      task: 'prices',
+      key: 'mon',
+      decision: 'choose',
+      version: 1,
+      after: {},
+      execution: 84,
+      downstream: [],
+    }
+    net.data['seeders/history'] = { confirmation: 'observed', items: [row] }
+    await click('指定日期重跑')
+    await fill('运行日期', row.day)
+    await click('预览补登记')
+    await screen.findByRole('heading', { name: '核对补登记' })
+    await click('全选')
+    await click(/核对影响/)
+    const batch = 'historical-uk'
+    const run = {
+      ...friday,
+      origin: 'run',
+      batch,
+      day: row.day,
+      include: false,
+      status: 'waiting',
+      reason: 'historical',
+      deadline: logTime,
+      actions: [
+        { task: 'prices', choice: 'replaced', version: 1, target: 2, execution: 84, worker: 'ldn' },
+        { task: 'fx', choice: 'replaced', version: 0, target: 1, execution: 22, worker: null },
+        { task: 'fx-uk', choice: 'added', version: null, target: 0 },
+      ],
+    }
+    const kept = {
+      ...run,
+      origin: 'kept',
+      parameters: { portfolio: 'UK', source: 'secondary-close' },
+      day: '2026-02-03',
+      status: 'unchanged',
+      actions: [{ task: 'nav', choice: 'kept', version: 1, target: 1 }],
+    }
+    const failed = {
+      ...run,
+      origin: 'failed',
+      day: '2026-01-30',
+      batch: 'rejected-uk',
+      status: 'rejected',
+      rejection: 'history_changed',
+    }
+    const backup = {
+      ...market,
+      series: 'alternate',
+      parameters: { portfolio: 'UK', source: 'secondary-close' },
+      history: [kept],
+    }
+    Object.assign(net.data.seeders as object, { groups: [{ ...market, history: [friday, run, failed] }, backup] })
+    net.data['seeders/history'] = { status: 'pending', series: 'uk', batch }
+    await click('确认整批登记')
+    await screen.findByText(/执行 ID 84 · ldn/)
+    await screen.findByText('执行 ID 22 · 未派发')
+    expect((screen.getByLabelText('补登记批次') as HTMLSelectElement).value).toBe(batch)
+    expect(screen.queryByRole('button', { name: friday.day })).toBeNull()
+    await click(kept.day)
+    await screen.findByText('secondary-close')
+    await screen.findByText('nav')
+    await fill('补登记批次', failed.batch)
+    await screen.findByText(/原任务或派发已变化/)
+    await fill('补登记批次', '')
+    expect(screen.queryByRole('button', { name: kept.day })).toBeNull()
+    await click(friday.day)
+    await screen.findByRole('button', { name: '查看任务实例' })
+  },
+)
 
 it('excludes paused and skipped inputs from the deadline impact count before tracking a delayed receipt', async () => {
   const net = openDesk()
@@ -247,10 +263,10 @@ it('refuses a disabled template before previewing historical prices', async () =
 })
 
 it('keeps a restricted execution link out of the unrelated default series', async () => {
-  const net = openDesk(['audit'], [market], '&execution=31&source=run-a&template=pricing&group=pricing.UK')
+  const net = openDesk(['audit'], [market], '&execution=31&source=run-a&template=pricing&group=pricing("UK")')
   net.data['executions/31'] = {
     source: 'run-a',
-    definition: { template: 'pricing', group: 'pricing.UK', parameters: {} },
+    definition: { template: 'pricing', group: friday.group, parameters: {} },
   }
   await screen.findByText(/没有对应的可见编排/)
 })

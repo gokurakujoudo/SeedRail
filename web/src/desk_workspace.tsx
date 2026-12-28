@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react'
 import {
   FileCode2,
+  LayoutDashboard,
   Sprout,
   ListChecks,
   Server,
@@ -21,10 +22,20 @@ import { canAccess, changeView, readRoute, SessionContext } from './desk_client'
 import { SeedWorkspace } from './seeders/seed_workspace'
 import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
+import { SystemOverview } from './overview/system_overview'
 import { AccountDesk } from './account_desk'
+import { AccountSwitcher } from './account_switcher'
 import { TemporaryDesk } from './temporary_desk'
 
-export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => void; changePassword: () => void }) {
+export function DeskWorkspace({
+  leaveDesk,
+  changePassword,
+  authenticateAccount,
+}: {
+  leaveDesk: () => void
+  changePassword: () => void
+  authenticateAccount: (values: object) => Promise<void>
+}) {
   const session = useContext(SessionContext),
     client = useQueryClient()
   const [route, setRoute] = useState(readRoute),
@@ -35,7 +46,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
       setMenu(false)
     }
     function closeMenu(e: KeyboardEvent) {
-      if (e.key === 'Escape') setMenu(false)
+      if (e.key === 'Escape' && !document.querySelector('.switchDialog')) setMenu(false)
     }
     window.addEventListener('hashchange', updateView)
     window.addEventListener('keydown', closeMenu)
@@ -46,6 +57,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
   }, [])
   const pages = [
     { name: 'tasks', title: '任务', icon: ListChecks, allow: 'view' },
+    { name: 'overview', title: '总览', icon: LayoutDashboard, allow: 'view' },
     { name: 'workers', title: 'Worker', icon: Server, allow: 'workers' },
     { name: 'config', title: '配置', icon: FileCode2, allow: 'config_view' },
     {
@@ -81,6 +93,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         </button>
         {menu && (
           <div className="profileMenu">
+            <AccountSwitcher authenticateAccount={authenticateAccount} dismissMenu={() => setMenu(false)} />
             {session.principal !== 'admin' && (
               <button onClick={changePassword}>
                 <KeyRound size={16} />
@@ -95,7 +108,7 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
         )}
       </header>
       <main className="workspace">
-        {!(active.name === 'tasks' && route.grid && route.target) && (
+        {active.name !== 'overview' && !(active.name === 'tasks' && route.grid && route.target) && (
           <div className="pageTitle">
             <h1>
               {
@@ -142,6 +155,8 @@ export function DeskWorkspace({ leaveDesk, changePassword }: { leaveDesk: () => 
           <ConfigWorkspace />
         ) : active.name === 'tasks' ? (
           <TaskBrowser route={route} />
+        ) : active.name === 'overview' ? (
+          <SystemOverview route={route} />
         ) : active.name === 'workers' ? (
           <WorkerList />
         ) : active.name === 'new' ? (

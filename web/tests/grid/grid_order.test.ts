@@ -1,5 +1,6 @@
 import { fridayKey, initialRun } from '../monitor_fixture'
 import { showEvidence } from '../../src/desk_client'
+import { showGridState } from '../../src/grid/grid_status'
 import { expect, it } from 'vitest'
 import { orderRows, showStart, GridCell } from '../../src/grid/grid_order'
 const day = '2026-02-06'
@@ -64,4 +65,7 @@ it('identifies matching inputs and counts a failed feed separately', () => {
   expect(showEvidence(missing)).toContain('未登记')
   expect(showEvidence(failed)).toBe('参与计数 Failure v0 #3')
   expect(showEvidence({ ...failed, required: 'Failure' })).toBe('命中 Failure v0 #3')
+  const external = { ...failed, required: 'Success', state: 'ManuallySucceeded' }
+  expect(showEvidence(external, showGridState(external.state))).toBe('参与计数 Success v0 #3')
+  expect(showEvidence(external)).toBe('参与计数 ManuallySucceeded v0 #3')
 })

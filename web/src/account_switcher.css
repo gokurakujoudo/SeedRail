@@ -1,0 +1,27 @@
+html[data-checking-session] body {
+  visibility: hidden;
+}
+.profileMenu {
+  max-height: calc(100dvh - 60px);
+  overflow-y: auto;
+  min-width: 168px;
+  max-width: min(92vw, 340px);
+}
+.profileMenu > button {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.switchDialog {
+  width: min(365px, 94vw);
+  text-align: left;
+}
+.switchDialog p {
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.profileMenu .switchDialog button {
+  justify-content: center;
+  border: 1px solid var(--line);
+  width: auto;
+}

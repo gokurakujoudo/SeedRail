@@ -69,7 +69,7 @@ it('preserves expanded request identities across sorting and navigates to the as
   expect(screen.queryByText('New portfolio')).toBeNull()
   await click(/执行 #3 · 查看实例/)
   await waitFor(() => expect(location.hash).toContain('run=523'))
-  expect(net.handle.mock.calls.every(([, opts]) => opts.method === 'GET')).toBe(true)
+  expect(net.handle.mock.calls.every(([p, opts]) => p === '/v1/session/bind' || opts.method === 'GET')).toBe(true)
 })
 
 it('converts submission dates to a half-open local day interval and preserves the business date', async () => {

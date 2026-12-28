@@ -3,6 +3,7 @@ import { GitCompare, ClipboardCheck, MessagesSquare } from 'lucide-react'
 
 import type { ConfigDesk } from './use_config_desk'
 import { PolicySummary } from './policy_panel'
+import { ImpactPanel } from './impact_panel'
 import { ProposalForm } from './proposal_form'
 import { SourceEditor } from './source_editor'
 import { ReviewChanges } from './review_changes'
@@ -84,6 +85,7 @@ function RoundPanel({
           <span>{r.reason}</span>
           {round.cause !== 'open' && <small>{describeStatus(round.cause)}</small>}
           <b>{round.activate ? '合并即激活' : '保留原激活版本'}</b>
+          <ImpactPanel desk={d} template={r.template} source={round.source} />
           {!current && <b className="errorText">旧轮次只读 · 最新第 {r.revision} 轮</b>}
         </div>
         {open && (

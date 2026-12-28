@@ -34,7 +34,7 @@ def test_link_actual_creation(tmp_path):
         async with open_monitor(wire) as desk:
             text = PRICING.replace(
                 'seeder.initial_state: "Paused"',
-                'tasks.prices.depends: {"task_instance_id":"exchange.open","as_of_date":as_of_date}',
+                "tasks.prices.depends: groups.exchange().open",
             )
             main = await send_action(desk, "config/import", make_change(source=text), desk.admin)
             version = main["version"]
@@ -49,30 +49,30 @@ def test_link_actual_creation(tmp_path):
                     day=day, version=version, parameters=dict(portfolio="UK", source=source)
                 )
                 await send_action(desk, "seeders/run", request, desk.admin)
-            friday = engine.tasks[InstanceKey("seeder.pricing.UK", date(2026, 2, 6))]
+            friday = engine.tasks[InstanceKey('pricing("UK").seeder', date(2026, 2, 6))]
             token = dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]
             auth = {"Authorization": "Bearer " + token}
             await send_action(
                 desk, "seeders/advance", dict(day="2026-02-09", execution=friday.active_id), auth
             )
-            result = (await desk.get("grid?group=pricing.UK")).json()
+            result = (await desk.get('grid?group=pricing("UK")')).json()
             assert token not in str(result) and "desk." not in str(result)
             edges = [cell for cell in result["items"] if cell.get("created_by")]
             assert len(edges) == 1
             child = edges[0]
-            assert child["key"] == dict(task_instance_id="pricing.UK.prices", as_of_date=day)
+            assert child["key"] == dict(task_instance_id='pricing("UK").prices', as_of_date=day)
             assert child["version"] == 1 and not child["evidence_parents"]
             assert child["created_by"] == dict(
-                key=dict(task_instance_id="seeder.pricing.UK", as_of_date="2026-02-06"),
+                key=dict(task_instance_id='pricing("UK").seeder', as_of_date="2026-02-06"),
                 version=0,
                 execution_id=friday.active_id,
                 execution_number=1,
             )
-            public = (await desk.get("grid?group=pricing.UK", headers=desk.viewer)).json()
+            public = (await desk.get('grid?group=pricing("UK")', headers=desk.viewer)).json()
             edge = next(row["created_by"] for row in public["items"] if row.get("created_by"))
             assert edge == dict(key=child["created_by"]["key"], version=0)
             desk.service.db.execute("DELETE FROM seed_runs")
-            missing = (await desk.get("grid?group=pricing.UK")).json()
+            missing = (await desk.get('grid?group=pricing("UK")')).json()
             assert not any(c.get("created_by") for c in missing["items"])
 
     asyncio.run(run_scenario(tmp_path, record_creation))
@@ -102,11 +102,11 @@ def test_roll_weekend_reporting(tmp_path):
             "pricing": ("load", ""),
             "nav": (
                 "value",
-                'tasks.value.depends: {"task_instance_id":"pricing.UK.load","as_of_date":as_of_date}',
+                "tasks.value.depends: groups.pricing(portfolio).load",
             ),
             "reports": (
                 "publish",
-                'tasks.publish.depends: {"rule":"ALL","children":[{"task_instance_id":"pricing.UK.load","as_of_date":as_of_date},{"task_instance_id":"nav.UK.value","as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date)}]}',
+                "tasks.publish.depends: groups.pricing(portfolio).load & groups.nav(portfolio).value(as_of_date=calendars.ALL_WEEKDAYS.prev_bd(as_of_date))",
             ),
         }
 
@@ -145,18 +145,18 @@ def test_roll_weekend_reporting(tmp_path):
                 )
                 await send_action(desk, "seeders/run", request, desk.admin)
                 if group != "reports":
-                    finish_market(InstanceKey(f"{group}.UK.{task}", friday))
+                    finish_market(InstanceKey(f'{group}("UK").{task}', friday))
 
-            params = dict(anchor="reports.UK.publish", start=str(monday), end=str(monday))
+            params = dict(anchor='reports("UK").publish', start=str(monday), end=str(monday))
             before = (await desk.get("grid", params=params)).raise_for_status().json()
             assert len(before["forecasts"]) == 2 and len(before["items"]) == 1
-            report = next(f for f in before["forecasts"] if f["group"] == "reports.UK")
+            report = next(f for f in before["forecasts"] if f["group"] == 'reports("UK")')
             assert report["parents"] == [
-                dict(task_instance_id="nav.UK.value", as_of_date=str(friday)),
-                dict(task_instance_id="pricing.UK.load", as_of_date=str(monday)),
+                dict(task_instance_id='nav("UK").value', as_of_date=str(friday)),
+                dict(task_instance_id='pricing("UK").load', as_of_date=str(monday)),
             ]
             for group, (task, _) in groups.items():
-                seeder = InstanceKey("seeder." + group + ".UK", friday)
+                seeder = InstanceKey(group + '("UK").seeder', friday)
                 engine.commit_inputs(
                     datetime.now(UTC), TaskControl(seeder, ControlAction.MARK_AS_READY)
                 )
@@ -170,8 +170,8 @@ def test_roll_weekend_reporting(tmp_path):
                 )
                 assert response["status"] == "registered"
                 origin = finish_market(seeder)
-                finish_market(InstanceKey(f"{group}.UK.{task}", monday))
-                history = (await desk.get("grid", params=dict(group=group + ".UK"))).json()
+                finish_market(InstanceKey(f'{group}("UK").{task}', monday))
+                history = (await desk.get("grid", params=dict(group=f'{group}("UK")'))).json()
                 new = [i for i in history["items"] if i["key"]["as_of_date"] == str(monday)]
                 assert {i["task_id"] for i in new} == {task, "seeder"}
                 assert all(i["created_by"]["execution_id"] == origin for i in new)

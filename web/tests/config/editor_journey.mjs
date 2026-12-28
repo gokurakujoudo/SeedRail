@@ -55,9 +55,9 @@ async function inspectHelperSignatures(page, original) {
   const example = [
     original,
     demo,
-    'tasks.sample.task_instance_id_template: "nav.sample"',
+    'tasks.sample.expected_exit_codes: [0]',
     'tasks.sample.argv: demo(task_id, portfolio, as_of_date)',
-    'tasks.next.task_instance_id_template: "nav.next"',
+    'tasks.next.depends: tasks.sample(required=status.Success)',
     'tasks.next.argv: demo()',
   ].join('\n')
   const replaceSource = (source) =>
@@ -68,6 +68,18 @@ async function inspectHelperSignatures(page, original) {
   )
   await replaceSource(example.replace('demo()', 'demo(task_id, portfolio, as_of_date)'))
   await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
+  const position = await page.evaluate(() => {
+    const editor = window.monaco.editor.getEditors()[0]
+    editor.focus()
+    editor.setPosition(editor.getModel().getPositionAt(editor.getValue().indexOf('sample(required') + 2))
+    return editor.getPosition()
+  })
+  await page.keyboard.press('F12')
+  const peek = page.getByRole('dialog', { name: '关联源码' })
+  await peek.locator('.monaco-editor').waitFor()
+  await page.keyboard.press('Escape')
+  await peek.waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.monaco.editor.getEditors()[0].getPosition()), position)
   await page.getByRole('button', { name: '格式化', exact: true }).click()
   await page.waitForFunction(() =>
     window.monaco.editor

@@ -7,7 +7,7 @@ type PointPair = [number, number]
 function makeTask(task: string, ...parents: GridCell[]) {
   const keys = parents.map((p) => p.key)
   return {
-    key: { task_instance_id: 'fund_nav.UK.' + task, as_of_date: '2026-12-14' },
+    key: { task_instance_id: 'fund_nav("UK").' + task, as_of_date: '2026-12-14' },
     parents: keys,
     candidate_parents: keys,
     evidence_parents: keys,

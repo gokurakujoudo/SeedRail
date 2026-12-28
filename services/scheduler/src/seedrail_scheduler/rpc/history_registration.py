@@ -213,7 +213,9 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
     ]
     token = sha256(
         json.dumps(
-            [engine.source, command.grants, rows, frozen], default=str, sort_keys=True
+            [engine.source, command.grants, command.omitted_names, rows, frozen],
+            default=str,
+            sort_keys=True,
         ).encode()
     ).hexdigest()
     if not command.confirmation:
@@ -244,13 +246,14 @@ def list_removed_tasks(
     """
     days = {day.as_of_date: day for day in command.days}
     keys = {spec.key for day in command.days for spec in day.tasks}
+    excluded = {"seeder", *command.omitted_names}
     result: dict[date, list[TaskInstance]] = {}
     for key, task in reader.engine.tasks.items():
         day = days.get(key.as_of_date)
         if (
             day
             and task.source
-            and task.spec.task_id != "seeder"
+            and task.spec.task_id not in excluded
             and key not in keys
             and task.source.task_group_id == day.task_group_id
             and task.source.task_group_template_id == day.task_group_template_id

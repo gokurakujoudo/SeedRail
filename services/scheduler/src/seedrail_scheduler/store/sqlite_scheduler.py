@@ -4,6 +4,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter_ns
 from types import TracebackType
 from typing import Self
 
@@ -14,6 +15,7 @@ from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 from .frame_records import save_frame
 from .hook_delivery import HookDispatcher
 from .journal_codec import decode_inputs, encode_frame, encode_inputs
+from .overview_index import OverviewIndex
 from .runtime_schema import open_database
 
 
@@ -66,6 +68,7 @@ class SQLiteScheduler(StepScheduler):
         :raises sqlite3.Error: The journal cannot be read.
         """
         super().__init__()
+        self.overview = OverviewIndex()
         self.__dict__.pop("current_frame", None)
         self._revision: int = 0
         rows = self._db.execute(
@@ -81,6 +84,8 @@ class SQLiteScheduler(StepScheduler):
                 self.now = at
             elif self.get_next_time() != at or encode_frame(super().step_frame()) != payload:
                 raise ValueError(f"Scheduler replay diverged at frame {revision} on {instant}.")
+            else:
+                self.overview.observe_frame(self.current_frame, revision)
             self._revision = revision
 
     @contextmanager
@@ -136,12 +141,15 @@ class SQLiteScheduler(StepScheduler):
         :raises RuntimeError: The host is stale.
         """
         with self._write_revision() as revision:
+            start = perf_counter_ns()
             frame = super().step_frame()
+            stop = perf_counter_ns()
             self._db.execute(
                 "INSERT INTO runtime_log VALUES(?,'frame',?,?)",
                 (revision, frame.at.isoformat(), encode_frame(frame)),
             )
             save_frame(self._db, self, frame, revision)
+        self.overview.observe_frame(frame, revision, (start, stop))
         return frame
 
     def advance_clock(self, at: datetime) -> list[SchedulerFrame]:

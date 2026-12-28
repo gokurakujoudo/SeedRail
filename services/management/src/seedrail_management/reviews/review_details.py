@@ -43,6 +43,24 @@ def check_round(db: sqlite3.Connection, item: ReviewInput) -> dict[str, Any]:
     return review
 
 
+def has_skips(db: sqlite3.Connection, review: dict[str, Any]) -> bool:
+    """Check the last formal attempt for exceptions requiring a reviewer note.
+
+    :param db: Management transaction.
+    :param review: Pinned proposal and round.
+    :returns: Whether any of the formal checks was skipped.
+    :raises sqlite3.Error: The attempt could not be read.
+    """
+    return bool(
+        db.execute(
+            """SELECT 1 FROM json_each((SELECT results FROM review_checks
+        WHERE pr=? AND revision=? ORDER BY attempt DESC LIMIT 1)) AS r
+        WHERE json_extract(r.value,'$.after.skipped')=1""",
+            (review["pr"], review["revision"]),
+        ).fetchone()
+    )
+
+
 def count_votes(db: sqlite3.Connection, review: dict[str, Any]) -> dict[str, Any]:
     """Recalculate the gate using the latest decision per enabled non-author.
 
@@ -74,7 +92,7 @@ def count_votes(db: sqlite3.Connection, review: dict[str, Any]) -> dict[str, Any
                 and action != "withdraw"
             ):
                 (approvals if action == "approve" else requests).append(actor)
-        if review["checks"] not in ("passed", "partial"):
+        if review["checks"] not in ("passed", "partial", "skipped"):
             blockers.append(review["checks"])
         if requests and policy["blocking"]:
             blockers.append("changes_requested")

@@ -3,9 +3,9 @@ import { expect, it, vi } from 'vitest'
 import { createLclModel } from '../../src/config/lcl_language'
 
 const group = `task_group_template_id: "pricing"
-task_group_id_template: "london"
+identity_parameters: ["组合"]
 seeder.argv: seed_next(next_seeder_date)
-tasks.prices.task_instance_id_template: f"pricing.{组合}"
+tasks.prices.expected_exit_codes: [0]
 tasks.prices.argv: ["prices", 组合]
 parameters.组合.type: "str"
 prior: parse_ymd("20261218")
@@ -100,12 +100,12 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   expect(desk.inspectWord(3, 6)).toContain('接续日期')
   expect(desk.inspectWord(7, 1)).toContain('prior · date')
   expect(desk.inspectWord(7, 15)).toContain('解析 YYYYMMDD')
-  expect(desk.inspectWord(2, 28)).toContain('str')
+  expect(desk.inspectWord(2, 24)).toContain('str')
   expect(desk.inspectWord(8, 4)).toBeUndefined()
   expect(desk.inspectWord(11, 4)).toBeUndefined()
   expect(desk.inspectWord(5, 20)).toBeUndefined()
   expect(labels('# no changes')).toEqual([])
-  expect(labels('task_')).toContain('task_group_id_template')
+  expect(labels('task_')).toContain('identity_parameters')
   expect(labels('tasks.')).toContain('prices')
   expect(labels('tasks.prices.')).toContain('expected_exit_codes')
   expect(labels('parameters.组合.')).toContain('display_title')

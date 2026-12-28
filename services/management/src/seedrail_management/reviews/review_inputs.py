@@ -28,6 +28,7 @@ REVIEW_ACTIONS = (
 class BusinessSample(WireRecord):
     """Keep omitted parameters distinct from false, zero and empty strings.
 
+    :param skip_reason: Author justification for a verified unavailable upstream.
     :param title: Optional scenario name.
     :param expressions: Native LCL overrides evaluated for this business day.
     :param day: Business date for both snapshots.
@@ -35,6 +36,7 @@ class BusinessSample(WireRecord):
     """
 
     title: str = Field(default="", max_length=160)
+    skip_reason: str = Field(default="", max_length=1200)
     expressions: dict[str, str] = Field(default_factory=dict[str, str])
     day: date
     parameters: dict[str, str | bool | int | float] = Field(default_factory=dict)

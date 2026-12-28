@@ -49,7 +49,7 @@ def test_backfill_weekend(tmp_path):
             result = await send_action(desk, path, commit, desk.admin)
             assert result["status"] == "registered"
             assert (await send_action(desk, path, commit, desk.admin))["status"] == "registered"
-            key = InstanceKey("pricing.UK.prices", date(2026, 2, 6))
+            key = InstanceKey('pricing("UK").prices', date(2026, 2, 6))
             assert len(engine.versions[key]) == 2
             assert len(engine.tasks) == 3
             assert engine.tasks[key].phase == "Paused"
@@ -63,7 +63,9 @@ def test_backfill_weekend(tmp_path):
             assert newest.source.as_of_date == newest.spec.key.as_of_date
             assert len(engine.versions[key]) == 2 and not engine.tasks[key].spec.deadline
             assert (
-                engine.tasks[InstanceKey("seeder.pricing.UK", key.as_of_date)].task_instance_version
+                engine.tasks[
+                    InstanceKey('pricing("UK").seeder', key.as_of_date)
+                ].task_instance_version
                 == 0
             )
 
@@ -91,7 +93,7 @@ def test_wait_for_entire_window(tmp_path):
             publish, first = await open_prices(desk)
             await send_action(desk, "config/publish", publish, desk.admin)
             await send_action(desk, "seeders/run", dict(first, include=False), desk.admin)
-            friday = InstanceKey("pricing.UK.prices", date(2026, 2, 6))
+            friday = InstanceKey('pricing("UK").prices', date(2026, 2, 6))
             monday = InstanceKey(friday.task_instance_id, date(2026, 2, 9))
             path = "seeders/history"
             args = dict(first, end="2026-02-09", include=False, request_id="after-crash")
@@ -194,13 +196,13 @@ def test_check_history_selection(tmp_path):
                 desk, path, dict(continuation, confirmation=new["confirmation"]), desk.admin
             )
             assert len(engine.tasks) == 2
-            friday = engine.tasks[InstanceKey("seeder.pricing.UK", date(2026, 2, 6))]
+            friday = engine.tasks[InstanceKey('pricing("UK").seeder', date(2026, 2, 6))]
             grant = dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]
             assert friday.active_id and engine.executions[friday.active_id].dispatched_at
             same = await send_action(
                 desk, path, dict(continuation, request_id="verify-link"), desk.admin
             )
-            link = next(r for r in same["items"] if r["task"] == "seeder.pricing.UK")
+            link = next(r for r in same["items"] if r["task"] == 'pricing("UK").seeder')
             assert link["same"] and grant not in str(same)
             target = date.fromisoformat(friday.spec.argv[-1]).isoformat()
             assert target == "2026-02-09"
@@ -212,7 +214,7 @@ def test_check_history_selection(tmp_path):
             )
             assert response["status"] == "registered"
             monday = date.fromisoformat(target)
-            assert InstanceKey("seeder.pricing.UK", monday) in engine.tasks
-            assert InstanceKey("pricing.UK.prices", monday) in engine.tasks
+            assert InstanceKey('pricing("UK").seeder', monday) in engine.tasks
+            assert InstanceKey('pricing("UK").prices', monday) in engine.tasks
 
     asyncio.run(run_scenario(tmp_path, check_window))
