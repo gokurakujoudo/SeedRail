@@ -7,8 +7,50 @@ from datetime import UTC, datetime
 from management_examples import open_monitor
 from rpc_examples import make_seed
 from rpc_scenarios import run_scenario
-from seedrail_contracts.task_definitions import TaskDependency
-from seedrail_scheduler.domain.execution_records import ExecutionFinished, WorkerUpdate
+from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF
+from seedrail_contracts.cascade_requests import CascadeBatch, RecoveryItem
+from seedrail_contracts.task_definitions import InstanceKey, TaskDependency, TaskSpec, TaskState
+from seedrail_scheduler.domain.execution_records import (
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+    WorkerUpdate,
+)
+from seedrail_scheduler.rpc.runtime_views import RuntimeViews
+from seedrail_scheduler.rpc.worker_sessions import WorkerSessions
+from seedrail_scheduler.store.service_runtime import ServiceRuntime
+
+
+def test_report_transfer_stop(tmp_path):
+    """Distinguish a real stop from other settlement tasks held in the same repair.
+
+    :param tmp_path: Private journal for the settlement desk.
+    :returns: None.
+    :raises AssertionError: The desk reports a pending stop for work that never ran.
+    """
+    transfer = InstanceKey("transfer", BALANCE.as_of_date)
+    notice = InstanceKey("transfer_notice", BALANCE.as_of_date)
+    with ServiceRuntime(tmp_path / "transfers.sqlite") as engine:
+        view = RuntimeViews(WorkerSessions(engine), [CASH_WORKER.name])
+        engine.commit_inputs(
+            CUTOFF,
+            replace(CASH_WORKER, managed=True),
+            TaskSpec(BALANCE, initial_state=TaskState.PAUSED),
+            TaskSpec(transfer, TaskDependency(BALANCE)),
+            TaskSpec(notice, TaskDependency(transfer)),
+        )
+        engine.commit_inputs(
+            CUTOFF, TaskControl(BALANCE, "mark_as_success", reason="Reconciled with the bank.")
+        )
+        engine.commit_inputs(CUTOFF, ExecutionStarted(2))
+        selection = (
+            RecoveryItem(1, TaskState.MANUALLY_SUCCEEDED, False, None),
+            RecoveryItem(2, TaskState.RUNNING, False, None),
+            RecoveryItem(3, TaskState.WAIT_DEPENDENCY, False, None),
+        )
+        engine.commit_inputs(CUTOFF, CascadeBatch("cash.desk", "repair", "signed", selection))
+        assert engine.current_frame.stop_requests == [2]
+        assert [view.read_execution(i)["stop_pending"] for i in (1, 2, 3)] == [False, True, False]
 
 
 async def exercise_actions(wire, engine, host):
@@ -23,8 +65,6 @@ async def exercise_actions(wire, engine, host):
         batch = make_seed(wire.root)
         engine.submit_batch("quotes", batch)
         key = dict(task_instance_id="quotes", as_of_date="2026-02-06")
-        from seedrail_scheduler.domain.execution_records import ExecutionStarted
-
         engine.commit_inputs(
             datetime.now(UTC), ExecutionStarted(1), ExecutionFinished(1, exit_code=0)
         )
@@ -87,8 +127,6 @@ def test_preview_price_withdrawal(tmp_path):
         :returns: None.
         :raises AssertionError: Proposed releases disagree with the actual correction.
         """
-        from seedrail_scheduler.domain.execution_records import ExecutionStarted
-
         async with open_monitor(wire) as desk:
             friday = make_seed(wire.root)
             engine.submit_batch("prices", friday)

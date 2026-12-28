@@ -148,7 +148,10 @@ class ManagementService(BrowserRequests):
                     as_of_date=item.key.as_of_date.isoformat(),
                 )
             context["request_id"] = item.request_id
-            return await self.submit_action(user, item, request)
+            decision = await self.submit_action(user, item, request)
+            if self.sessions.check_request(request) != user:
+                raise ProtocolError("grants_changed", 403)
+            return decision
         except (ProtocolError, ValueError) as error:
             with self.db:
                 self.store.write_event(

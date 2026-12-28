@@ -27,6 +27,9 @@ export type InputFact = {
 export function showExecution(number?: number) {
   return number ? '#' + number : '—'
 }
+export function showOutcome({ outcome, state }: ExecutionFact) {
+  return outcome && outcome !== state ? '原始结果 ' + outcome + ' · 当前 ' + state : state
+}
 export function executionTitle(id?: number) {
   return id ? '全局执行 ID：' + id : undefined
 }
@@ -56,7 +59,7 @@ export function showEvidence(fact: InputFact) {
     .join(' ')
 }
 export type { TaskRecord, ExecutionFact, WorkerRecord, ViewPage, DeskReceipt, DeskEvent } from './task_records'
-import type { ViewPage } from './task_records'
+import type { ExecutionFact, ViewPage } from './task_records'
 export type RouteState = Record<string, string>
 export const SessionContext = createContext<DeskSession>(null!)
 export const actions: RouteState = {
@@ -193,7 +196,8 @@ export async function sendRequest<T>(
     if (session && !path.startsWith('session') && [401, 403].includes(reply.status))
       window.dispatchEvent(new Event('verify-session'))
     const fields = data.fields?.map((x: string[]) => x.join('.')).join('、')
-    throw Error((showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : ''))
+    const message = (showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : '')
+    throw Object.assign(Error(message), { code: data.code })
   }
   return data
 }

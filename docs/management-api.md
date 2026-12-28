@@ -112,11 +112,15 @@ Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/op
 
 - Management 先确认目标运行库并写入请求与审计，再发命令。无法完成前置检查时不发送。Scheduler 把人工回执与帧放入同一事务。相同用户、相同请求 ID 和相同内容只生效一次，换内容会冲突。业务拒绝同样保留回执，检查 `status` 和 `reason`。
 - `pending_lookup` 表示请求已登记，结果未知。服务每 5 秒只查回执。若原运行库确认没有记录，会返回 `confirmation_required`。人工核对后才可用原请求体加 `reconfirm=true` 再次提交。运行库来源改变时不能凭新库缺少记录判断旧操作未执行。
-- `stopping` 表示 Scheduler 已请求停止，容量仍保留。查回执的 `execution` 和审计的 `stop_resolved` 确认原执行最终结果。若业务命令已先自然结束，保留自然结果。仅当停止实际生效才记 Cancelled。
+- `stopping` 表示 Scheduler 已请求停止，容量仍保留。查回执的 `execution` 和审计的 `stop_resolved` 确认原执行最终结果。若业务命令已先自然结束，保留自然结果。取消生效记 Cancelled，中断生效记 Interrupted。若查询前已经人工修正，`state` 是修正后的有效状态，`outcome` 和 `exit_code` 保留 Worker 的实际结果。
 - 详见[调度规则](scheduler-runtime.md)、[真实持仓核对测试](../services/management/tests/integration/test_holdings_desk.py)和[中断恢复测试](../services/management/tests/unit/monitor/test_desk_actions.py)。
 
 ## 级联申请与我的请求
 
 在 `POST /v1/cascades/preview` 传入起点 `key`、可选的起点日期段 `start` 和 `end`，以及追踪终点 `until`。仅返回当前目录执行权可见的普通任务。向 `POST /v1/cascades/run` 提交相同范围、预览返回的 `token`、唯一 `request_id` 及 `items`。每行的 `id` 是执行 ID，`paused` 请求暂停，`extend` 请求延期。延期可统一指定正整数 `minutes` 或含时区的绝对时刻 `target`。
+
+预览的 `inputs` 记录当前下游派发时实际采用的上游版本、执行和修正序号。`current_actual` 表明哪些证据仍对应上游当前结果。`actual` 汇总有权查看的历史采用关系。回执的 `choice` 按确认时的状态决定，等待停止或需要重新核对时不会把原地延期写成新建执行。
+
+`deadline_passed` 和 `invalid_deadline` 表示未受理，请调整截止或暂停后重新确认。`stale_recovery` 要求重新预览。若请求发出后连接中断，先按请求 ID 查询，避免重复操作。已受理的批次继续执行。撤权后再次提交同一请求也要重新检查每一项的执行权，缺少任意一项返回 HTTP 403。
 
 `GET /v1/cascades` 只查询本人的回执。访问 `GET /v1/operations` 可查看当前仍有权阅读的个人操作、手工登记和级联申请。支持 `q`、`request_id`、`action`、`status`、`as_of_date`、提交时间区间 `[start,end)`、`sort`、`order`、`offset` 和 `limit`。Scheduler 暂时不可用时 `partial` 提示回执不完整。参见[操作案例](cascade-recovery.md)。

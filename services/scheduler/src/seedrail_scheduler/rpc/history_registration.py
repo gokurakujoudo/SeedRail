@@ -36,7 +36,6 @@ def describe_definition(
 ) -> dict[str, Any]:
     """Expose comparable fields without grants, internal commands or hidden dependencies.
 
-    :param reader: Authenticated folder access.
     :param reader: Access filter for referenced tasks.
     :param spec: Existing or proposed version.
     :param batch: Registration metadata for that version.
@@ -128,10 +127,10 @@ def build_comparison(
         sequence=active.dispatch_seq if active else None,
         accepted=active.accepted_at if active else None,
         stopping=active.stop_reason if active else None,
+        # Compare the effective version shown to the operator. Automatic Seed
+        # still ignores priority overrides when checking for duplicate inputs.
         same=bool(
-            old
-            and exclude_credential(old.get_registered_spec()) == exclude_credential(spec)
-            and (spec.task_id != "seeder" or before == after)
+            old and before == after and exclude_credential(old.spec) == exclude_credential(spec)
         ),
         before=before,
         after=after,

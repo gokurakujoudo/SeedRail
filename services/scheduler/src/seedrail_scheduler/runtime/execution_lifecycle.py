@@ -282,7 +282,7 @@ class ExecutionLifecycle:
             retry = self.queue_execution(task)
             if execution.share_deadline:
                 self.executions[retry.execution_id] = replace(
-                    retry, share_deadline=True, deadline_override=execution.deadline_override
+                    retry, share_deadline=True, deadline_override=task.retry_deadline
                 )
             task.retries_used += 1
             task.retry_at = max(

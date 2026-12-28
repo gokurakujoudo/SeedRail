@@ -18,6 +18,10 @@ const issues: Record<string, string> = {
   stale_recovery: '任务、权限或依赖已变化，请重新预览。',
   deadline_passed: '仍有任务已过最晚启动时刻，请延期或暂停。',
   invalid_range: '请核对起点日期段和追踪截止日。',
+  invalid_deadline: '延期超出可用日期范围，请缩短延期时间。',
+  missing_deadline: '请填写延期时长或目标时刻。',
+  ambiguous_deadline: '只能选择一种延期方式。',
+  invalid_selection: '请重新预览并核对选中的执行。',
   unavailable_selection: '所选执行已变化，请重新预览。',
   unselected_parent: '所选任务与起点之间缺少已选路径。',
 }
@@ -62,8 +66,9 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
       if (plan.source !== source) throw Error('运行库已更换，请重新选择起点。')
       setPreview({ query, plan, id: crypto.randomUUID() })
     } catch (error) {
-      const text = (error as Error).message
-      setIssue(issues[text] ?? text)
+      const { message, code } = error as Error & { code?: string }
+      const text = code ?? message
+      setIssue(issues[text] ?? message)
     } finally {
       setBusy(false)
     }
@@ -82,9 +87,14 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
       setSent(result.status)
       void client.invalidateQueries()
     } catch (error) {
-      const text = (error as Error).message
-      setIssue(issues[text] ?? text)
-      setSent('unknown')
+      const { message, code } = error as Error & { code?: string }
+      const text = code ?? message
+      setIssue(issues[text] ?? message)
+      // A validation rejection precedes admission. A lost reply may hide a live batch.
+      if (['deadline_passed', 'invalid_deadline', 'missing_deadline', 'ambiguous_deadline'].includes(text)) {
+        setPreview({ query, plan, id: crypto.randomUUID() })
+      } else if (Object.hasOwn(issues, text)) setPreview(undefined)
+      else setSent('unknown')
     } finally {
       setBusy(false)
     }

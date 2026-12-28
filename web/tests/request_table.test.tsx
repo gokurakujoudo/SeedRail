@@ -103,6 +103,17 @@ it('converts submission dates to a half-open local day interval and preserves th
   expect((screen.getByLabelText('业务日期') as HTMLInputElement).value).toBe('')
 })
 
+it('distinguishes the interrupted command from the later external confirmation on its receipt', async () => {
+  const net = setup()
+  net.data['operations/retry'] = {
+    ...receipt,
+    action: 'interrupt',
+    execution: { ...receipt.execution, outcome: 'Interrupted', state: 'ManuallySucceeded' },
+  }
+  await click(/valuation.A · retry/)
+  expect((await screen.findByText(/执行 #1/)).textContent).toContain('原始结果 Interrupted · 当前 ManuallySucceeded')
+})
+
 it('keeps the original receipt separate from the latest state and links to its own execution', async () => {
   const net = setup()
   net.data['operations/retry'] = {

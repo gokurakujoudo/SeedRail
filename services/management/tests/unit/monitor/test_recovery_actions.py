@@ -44,13 +44,14 @@ async def settle_deferred(wire, engine, host):
             token=plan["token"],
             request_id="portfolio-UK",
             minutes=45,
-            items=[dict(id=r["id"], paused=r == second, extend=True) for r in (first, second)],
+            # Submission order need not follow business dates.
+            items=[dict(id=r["id"], paused=r == second, extend=True) for r in (second, first)],
         )
         for invalid, code in [
             (dict(command, token="stale"), "stale_recovery"),
             (dict(command, request_id=None), "missing_request_id"),
             (dict(command, items=[]), "invalid_selection"),
-            (dict(command, items=command["items"][1:]), "unselected_parent"),
+            (dict(command, items=command["items"][:1]), "unselected_parent"),
             (dict(command, minutes=None), "missing_deadline"),
             (dict(command, target=now.isoformat()), "ambiguous_deadline"),
             (dict(command, minutes=10**16), "invalid_deadline"),
@@ -73,7 +74,8 @@ async def settle_deferred(wire, engine, host):
         assert not (await desk.get("cascades", headers=desk.other)).json()["items"]
         row = (await desk.get("operations?as_of_date=2026-02-09&q=quotes")).json()["items"][0]
         assert row["kind"] == "cascade" and row["end_day"] == "2026-02-09"
-        assert row["source"] == engine.source and row["items"][1]["choice"] == "reuse"
+        assert row["source"] == engine.source and row["items"][0]["choice"] == "reuse"
+        assert row["key"] == query["key"]
         wire.drop.add("/v1/management/cascades")
         assert (await desk.get("operations")).json()["partial"]
         wire.after = lambda: desk.service.sessions.replace_grants(
@@ -140,6 +142,7 @@ def test_revoke_after_confirmation(tmp_path):
             assert (await desk.get("operations")).json()["total"] == 0
             assert (await desk.post("cascades/preview", json=query)).status_code == 403
             assert (await desk.get("cascades")).json()["items"] == []
+            assert (await desk.post("cascades/run", json=confirm)).status_code == 403
             report = ExecutionReport(
                 source=engine.source,
                 execution_id=eid,

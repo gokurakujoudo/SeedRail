@@ -12,6 +12,7 @@ from seedrail_contracts.cascade_requests import (
     RecoveryItem,
 )
 from seedrail_contracts.rpc_transport import ProtocolError
+from seedrail_contracts.task_definitions import CLOSED_STATES, TaskState
 from seedrail_scheduler.runtime.cascade_recovery import RecoveryRecord
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
@@ -69,39 +70,44 @@ def build_selection(
 
 
 def read_record(
-    engine: ServiceRuntime, record: RecoveryRecord, folders: set[str]
+    engine: ServiceRuntime, record: RecoveryRecord, folders: set[str], *, require_all: bool = False
 ) -> dict[str, object]:
     """Resolve only the actual old or new execution, without switching to a later attempt.
 
     :param engine: Original runtime.
     :param record: Persistent selection and confirmation.
     :param folders: Current execution grants.
+    :param require_all: Require current execution rights on every item for a repeated submission.
     :returns: Authorized rows, or an empty mapping if the entire request is hidden.
+    :raises ProtocolError: An operator resubmitted after losing access to a selected item.
     """
     rows: list[dict[str, object]] = []
     for index, item in enumerate(record.command.items):
         eid = record.results[index] if record.results else None
         attempt = engine.executions[eid or item.execution_id]
         task = engine.versions[attempt.key][attempt.task_instance_version]
-        if permits_recovery(task, folders):
-            rows.append(
-                dict(
-                    id=item.execution_id,
-                    key=attempt.key,
-                    state=attempt.state,
-                    version=attempt.task_instance_version,
-                    execution_id=eid,
-                    execution_number=attempt.attempt if eid else None,
-                    choice="interrupt"
-                    if item.state == "Running"
-                    else "reuse"
-                    if eid == item.execution_id
-                    else "new",
-                    before=item.state,
-                    deadline=item.deadline,
-                    paused=item.paused,
-                )
+        if not permits_recovery(task, folders):
+            if require_all:
+                raise ProtocolError("unavailable_selection", 403)
+            continue
+        rows.append(
+            dict(
+                id=item.execution_id,
+                key=attempt.key,
+                state=attempt.state,
+                version=attempt.task_instance_version,
+                execution_id=eid,
+                execution_number=attempt.attempt if eid else None,
+                choice="interrupt"
+                if item.state == TaskState.RUNNING
+                else "new"
+                if item.state in CLOSED_STATES
+                else "reuse",
+                before=item.state,
+                deadline=item.deadline,
+                paused=item.paused,
             )
+        )
     return (
         dict(
             source=engine.source,
@@ -175,4 +181,6 @@ class RecoveryRoutes:
             engine.advance_before(at)
             selection = build_selection(query, inspect_paths(engine, envelope), at)
             engine.commit_inputs(at, CascadeBatch(*identity, signature, selection))
-        return read_record(engine, engine.cascades[identity], set(envelope.folders))
+        return read_record(
+            engine, engine.cascades[identity], set(envelope.folders), require_all=True
+        )

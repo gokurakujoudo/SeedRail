@@ -2,6 +2,35 @@ import { screen, fireEvent } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { logTime } from './monitor_fixture'
 import { openDesk, click, fill, market, friday } from './seeding_fixture'
+import { showTime } from '../src/desk_client'
+
+it('shows when replacing a delayed quote will discard an extension granted by an earlier recovery', async () => {
+  const net = openDesk()
+  const definition = { task_id: 'quotes', deadline: '2026-02-06T07:00:00Z' }
+  const row = {
+    day: friday.day,
+    key: 'fri',
+    task: 'pricing.UK.quotes',
+    version: 1,
+    decision: 'choose',
+    state: 'WaitDependency',
+    before: definition,
+    after: definition,
+    same: true,
+    deadline_override: '2026-02-09T18:00:00Z',
+    execution: 6,
+    downstream: [],
+  }
+  net.data['seeders/history'] = { confirmation: 'prices', items: [row] }
+  await click('指定日期重跑')
+  await fill('运行日期', row.day)
+  await click('预览补登记')
+  await click('全选')
+  await click(/核对影响/)
+  expect(screen.getByText('当前执行截止 ' + showTime(row.deadline_override))).toBeTruthy()
+  expect(screen.getByText(showTime(definition.deadline))).toBeTruthy()
+  expect(screen.getByText(/预计过期 1 项/)).toBeTruthy()
+})
 
 it(
   'checks the selected dates and compares overlapping versions before an all-or-nothing batch',

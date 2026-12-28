@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from functools import partial
 
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
@@ -106,3 +107,48 @@ def test_filter_requests(tmp_path):
             assert (await desk.get("operations", headers=desk.other)).json()["total"] == 0
 
     asyncio.run(run_scenario(tmp_path, review_seeds))
+
+
+def test_revoke_during_correction(tmp_path):
+    """Honor a correction accepted before a desk change but withhold its receipt.
+
+    :param tmp_path: Private request history and Scheduler journal.
+    :returns: None.
+    :raises AssertionError: The old desk reads a result after losing access.
+    """
+    from rpc_examples import make_seed
+    from seedrail_scheduler.domain.execution_records import ExecutionFinished, ExecutionStarted
+
+    async def restore_prices(wire, engine, host):
+        """Apply the shift change between the Scheduler response and browser delivery.
+
+        :param wire: Loopback request transport.
+        :param engine: Scheduler journal with a failed market feed.
+        :param host: Local execution node.
+        :returns: None.
+        :raises AssertionError: The desk gets protected facts or loses an accepted correction.
+        """
+        async with open_monitor(wire) as desk:
+            engine.submit_batch("feed", make_seed(wire.root))
+            engine.commit_inputs(engine.now, ExecutionStarted(1), ExecutionFinished(1, 7))
+            command = dict(
+                request_id="reconcile",
+                key=dict(task_instance_id="quotes", as_of_date="2026-02-06"),
+                expected_version=0,
+                action="mark_as_success",
+                expected_execution_id=1,
+                expected_state="Failure",
+                expected_correction=0,
+                reason="Reconciled the signed exchange file.",
+            )
+            revoke = partial(
+                desk.service.sessions.replace_grants, parse_grants("alice", "task_execute@other")
+            )
+            wire.after = lambda: setattr(wire, "after", revoke)
+            response = await desk.post("operations", json=command)
+            assert engine.executions[1].state == "ManuallySucceeded"
+            assert response.status_code == 403 and "ManuallySucceeded" not in response.text
+            assert (await desk.get("operations")).json()["total"] == 0
+            assert (await desk.get("operations/reconcile")).status_code == 403
+
+    asyncio.run(run_scenario(tmp_path, restore_prices))

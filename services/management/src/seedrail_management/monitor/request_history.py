@@ -198,13 +198,15 @@ class RequestHistory(DeskActions):
                 history = await route_recovery(self, request, user)
                 for batch in history["items"]:
                     days = sorted({item["key"]["as_of_date"] for item in batch["items"]})
-                    first = batch["items"][0]["key"]
+                    first = min(
+                        (item["key"] for item in batch["items"]), key=lambda key: key["as_of_date"]
+                    )
                     items.append(
                         dict(
                             batch,
                             kind="cascade",
                             action="cascade",
-                            key=dict(first, as_of_date=days[0]),
+                            key=first,
                             end_day=days[-1] if len(days) > 1 else None,
                         )
                     )

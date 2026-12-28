@@ -2,6 +2,7 @@
 
 import pytest
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
+from seedrail_contracts.cascade_requests import CascadeBatch, RecoveryItem
 from seedrail_contracts.task_definitions import TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
@@ -16,6 +17,36 @@ from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 MARK = TaskControl(BALANCE, ControlAction.MARK_AS_READY)
 FORCE = TaskControl(BALANCE, ControlAction.FORCE_RERUN)
 STOP = TaskControl(BALANCE, ControlAction.CANCEL)
+
+
+def test_reopen_corrected_payment():
+    """Force a fresh payment check after confirming a paused repair outside SeedRail.
+
+    :returns: None.
+    :raises AssertionError: The new check inherits the repair window, result or retry policy.
+    """
+    engine = StepScheduler()
+    payment = TaskSpec(BALANCE, deadline=CUTOFF - MINUTE, retries=2, expected_exit_codes=[0])
+    engine.post_events(CUTOFF, CASH_WORKER, payment)
+    engine.step_frame()
+    window = CUTOFF + 3 * MINUTE
+    item = RecoveryItem(1, TaskState.OVERDUE, True, window)
+    engine.post_events(CUTOFF, CascadeBatch("bank", "repair", "approved", (item,)))
+    engine.step_frame()
+    ledger = engine.tasks[BALANCE]
+    assert ledger.retry_deadline == window and ledger.state == TaskState.PAUSED
+    engine.post_events(CUTOFF, TaskControl(BALANCE, "mark_as_success", reason="Bank confirmed."))
+    engine.step_frame()
+    assert ledger.correction_count == 1 and ledger.result_id == 2
+    engine.post_events(CUTOFF, FORCE)
+    (attempt,) = engine.step_frame().dispatches
+    assert ledger.retry_deadline is attempt.deadline_override is ledger.result_id is None
+    assert ledger.correction_count == 0 and attempt.task_instance_version == 0
+    engine.post_events(CUTOFF, ExecutionStarted(3), ExecutionFinished(3, 7))
+    assert not engine.step_frame().dispatches
+    assert ledger.state == TaskState.FAILURE and ledger.result_id == 3
+    assert engine.executions[2].state == TaskState.MANUALLY_SUCCEEDED
+    assert engine.executions[2].deadline_override == window
 
 
 def test_confirm_stop_before_new_execution():

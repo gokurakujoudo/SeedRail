@@ -195,6 +195,8 @@ Force Rerun 适用于 Success、ManuallySucceeded、Failure、Error、Overdue、
 
 修正操作更改同一次执行的有效状态，保存操作者、时间、说明和前后状态，不伪造 Worker 回报。未派发的普通下游重新判断。唯一来源被废弃时，原先排队的 Ready 回到 WaitDependency。ANY 可改用其他有效来源。已派发下游的证据和操作保持不变。见[行情撤回](../services/scheduler/tests/integration/test_price_withdrawal.py)和[跨重启修正](../services/scheduler/tests/integration/test_scheduler_recovery.py)。
 
+如果停止请求发出后，命令先自然失败，随后值班员在 Management 查询停止回执前人工补数，停止审计同时记录原始 Failure、退出码和当前 ManuallySucceeded。回执与 Worker 停止提示也区分这两个结果。操作受理后若操作者在响应返回前被撤权，已受理的动作继续，Management 不再把结果返回给该操作者。
+
 ### 级联重跑与中断
 
 从起点开始，逐层选择要一起修复的下游。未选节点沿用原调度，例如自己的最晚启动已过时仍会 Overdue。选择使用原定义的级联重跑时，可将有限截止增加一段时长，或统一延长到更晚的时刻。无限期的任务维持原状。批次不会改变运行超时。

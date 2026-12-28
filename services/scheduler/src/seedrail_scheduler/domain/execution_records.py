@@ -113,7 +113,7 @@ class TaskExecution:
     :param error: Failure description for infrastructure errors.
     :param state: Current effective state, including operator corrections.
     :param corrections: Ordered record of corrections to this attempt.
-    :param share_deadline: Carry this recovery window into its automatic retries.
+    :param share_deadline: Use the recovery round's deadline for automatic retries.
     :param deadline_override: Approved start deadline for this attempt only.
     :param forced_rerun: Whether this attempt must remain single-shot after a hold or release.
     """
@@ -137,7 +137,6 @@ class TaskExecution:
     dispatch_seq: int = 0
     stop_reason: StopReason | None = None
     observation: ExecutionReport | None = None
-
     corrections: tuple[ResultCorrection, ...] = ()
     deadline_override: datetime | None = None
     share_deadline: bool = False
@@ -162,6 +161,7 @@ class TaskInstance:
     :param correction_count: Number of corrections on the latest execution.
     :param historical: Whether a historical submission introduced this version.
     :param registered_priority: Original dispatch precedence before any manual revisions.
+    :param retry_deadline: Cutoff shared by a recovery round, independent of one-off extensions.
     """
 
     spec: TaskSpec
@@ -178,6 +178,7 @@ class TaskInstance:
     correction_count: int = 0
     registered_priority: int | None = None
     historical: bool = False
+    retry_deadline: datetime | None = None
 
     def __post_init__(self) -> None:
         """Start scheduling at the supplied initial state.

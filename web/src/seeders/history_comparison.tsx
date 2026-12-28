@@ -27,6 +27,7 @@ type ProposedTask = {
   execution_number?: number
   outcome?: string
   latest_execution_id?: number
+  deadline_override?: string | null
   invalid_window?: boolean
   before: Definition | null
   after: Definition
@@ -128,7 +129,7 @@ export function HistoryComparison({
               <th>最新执行 · 原始结果</th>
               <th>版本</th>
               <th>状态更新时间</th>
-              <th>最晚启动</th>
+              <th>拟登记最晚启动</th>
               <th>定义</th>
             </tr>
           </thead>
@@ -172,6 +173,11 @@ export function HistoryComparison({
                 <td>{showTime(row.updated)}</td>
                 <td>
                   {showTime(row.after?.deadline ?? '')}
+                  {row.deadline_override && (
+                    <div>
+                      <small>当前执行截止 {showTime(row.deadline_override)}</small>
+                    </div>
+                  )}
                   {row.invalid_window && (
                     <small className="invalidWindow">截止早于最早启动 {showTime(row.after.not_before!)}</small>
                   )}

@@ -110,13 +110,14 @@ class RecoveryScheduler(ExecutionLifecycle):
         if fresh:
             task.retries_used = 0
             task.retry_at = None
+            task.retry_deadline = row.deadline
             previous = self.queue_execution(task)
         eid = previous.execution_id
         task.manual_revision += 1
         self.executions[eid] = replace(
             previous,
             deadline_override=row.deadline,
-            share_deadline=fresh,
+            share_deadline=fresh or previous.share_deadline,
             manual_action=None if row.paused else previous.manual_action,
         )
         self.current_frame.recovered.append(eid)

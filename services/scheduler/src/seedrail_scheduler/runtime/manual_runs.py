@@ -80,6 +80,7 @@ def request_run(
         task = revise_priority(runtime, task, priority)
         active = None
     if active is None:
+        task.retry_deadline = None
         active = runtime.queue_execution(task)
 
     runtime.executions[active.execution_id] = replace(

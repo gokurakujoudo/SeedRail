@@ -159,8 +159,11 @@ class RuntimeViews:
             exit_code=item.exit_code,
             reason=report.reason if report else None,
             main_exit_at=report.main_exit_at if report else None,
-            stop_pending=bool(item.stop_reason or item.key in self.engine.switching)
-            and not item.outcome,
+            stop_pending=bool(
+                item.worker
+                and self.engine.tasks[item.key].active_id == eid
+                and (item.stop_reason or item.key in self.engine.switching)
+            ),
             manual_action=item.manual_action,
             dispatch_seq=item.dispatch_seq,
         )

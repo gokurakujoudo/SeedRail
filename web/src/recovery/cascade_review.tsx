@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { DateControl } from '../date_control'
-import { showTime } from '../desk_client'
+import { executionTitle, showExecution, showTime } from '../desk_client'
 import { CascadeGraph } from './cascade_graph'
 import {
   initialChoice,
@@ -16,6 +16,25 @@ import {
 export type RecoveryOptions = { items: Choice[]; minutes?: number; target?: string }
 function describeTask(row: CascadeItem) {
   return row.key.task_instance_id + ' · ' + row.key.as_of_date
+}
+
+function describeInput(row: CascadeItem, parent: CascadeItem, selected: boolean) {
+  const fact = row.inputs?.find((input) => input.parent_id === parent.id)
+  const origin = row.current_actual?.includes(parent.id)
+    ? '本次采用'
+    : fact
+      ? '本次采用旧结果'
+      : row.actual.includes(parent.id)
+        ? '历史曾用'
+        : '候选'
+  return (
+    <small key={parent.id} title={executionTitle(fact?.execution_id)}>
+      {origin} · {describeTask(parent)}
+      {fact && ` · v${fact.task_instance_version} ${showExecution(fact.execution_number)} ${fact.state}`}
+      {!!fact?.correction_count && ' · 第 ' + fact.correction_count + ' 次修正'}
+      {!selected && '（未选，按原计划调度）'}
+    </small>
+  )
 }
 
 export function CascadeReview({
@@ -142,6 +161,7 @@ export function CascadeReview({
             {rows.map((row, i) => {
               const choice = items[i]
               const name = describeTask(row)
+              const released = row.action === 'reuse' && row.bypassed
               const parents = row.parents.map((p) => byId.get(p)!).filter(Boolean)
               return (
                 <tr key={row.id}>
@@ -158,9 +178,12 @@ export function CascadeReview({
                       disabled={confirming}
                       aria-label={'初态 ' + name}
                       value={choice.paused ? 'paused' : 'wait'}
-                      onChange={(e) => changeOption(row.id, { paused: e.target.value === 'paused' })}
+                      onChange={(e) => {
+                        const paused = e.target.value === 'paused'
+                        changeOption(row.id, released && !paused ? { paused, extend: false } : { paused })
+                      }}
                     >
-                      <option value="wait">正常等待</option>
+                      <option value="wait">{released ? '保留直接放行' : '正常等待'}</option>
                       <option value="paused">暂停</option>
                     </select>
                   </td>
@@ -168,31 +191,19 @@ export function CascadeReview({
                     <input
                       type="checkbox"
                       checked={choice.extend}
-                      disabled={confirming || !initialChoice(row).extend}
+                      disabled={confirming || !row.deadline || (released && !choice.paused)}
                       aria-label={'延期 ' + name}
                       onChange={(e) => changeOption(row.id, { extend: e.target.checked })}
                     />
                   </td>
-                  <td>
-                    {row.bypassed && row.action === 'reuse' && !choice.paused ? '已直接放行' : newDeadline(row, choice)}
-                  </td>
+                  <td>{released && !choice.paused ? '已直接放行' : newDeadline(row, choice)}</td>
                   <td>
                     {row.reason}
-                    {row.bypassed && row.action === 'reuse' && choice.paused && (
-                      <small>恢复后重新检查原时间和依赖</small>
+                    {released && (
+                      <small>{choice.paused ? '恢复后重新检查原时间和依赖，使用本次截止' : '仍跳过时间和依赖检查'}</small>
                     )}
                     {!row.required && row.action !== 'reuse' && <small>存在替代路径或依据不足，建议暂停</small>}
-                    {parents.map((parent) => (
-                      <small key={parent.id}>
-                        {row.current_actual?.includes(parent.id)
-                          ? '本次采用'
-                          : row.actual.includes(parent.id)
-                            ? '历史曾用'
-                            : '候选'}{' '}
-                        · {describeTask(parent)}
-                        {!selected.has(parent.id) && '（未选，沿用原结果）'}
-                      </small>
-                    ))}
+                    {parents.map((parent) => describeInput(row, parent, selected.has(parent.id)))}
                   </td>
                 </tr>
               )

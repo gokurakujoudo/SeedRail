@@ -33,8 +33,8 @@ class SeedRoutes(GridQueries):
             last.dispatched_at,
             last.accepted_at,
             last.stop_reason,
-            task.phase,
-            task.state,
+            task.manual_revision,
+            task.correction_count,
         )
         return sha256(json.dumps(facts, default=str).encode()).hexdigest()
 
@@ -188,7 +188,7 @@ class SeedRoutes(GridQueries):
         # An overwrite must reserve its observed Seeder in this frame.
         if expected >= 0 and (
             any(self.engine.has_pending_key(spec.key) for spec in batch.tasks)
-            or self.engine.has_graph_conflict(batch.tasks)
+            or self.engine.has_graph_conflict(self.engine.select_revisions(batch)[0])
         ):
             raise ProtocolError("version_pending")
         rows = self.engine.submit_batch("desk." + submission, batch, at)

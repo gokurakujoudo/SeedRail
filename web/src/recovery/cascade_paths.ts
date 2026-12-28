@@ -1,4 +1,4 @@
-import type { TaskKey } from '../desk_client'
+import type { InputFact, TaskKey } from '../desk_client'
 import type { GridCell } from '../grid/grid_order'
 type DependencyCount = number | null | { n: number; children: DependencyCount[] }
 export type CascadeItem = {
@@ -13,6 +13,7 @@ export type CascadeItem = {
   parents: number[]
   actual: number[]
   current_actual?: number[]
+  inputs?: (InputFact & { parent_id: number; correction_count: number })[]
   conditions?: DependencyCount
   deadline: string | null
   bypassed?: boolean

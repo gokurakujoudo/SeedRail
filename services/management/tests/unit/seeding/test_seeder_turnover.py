@@ -22,6 +22,46 @@ from unit.seeding.test_seed_service import open_prices
 FRIDAY = InstanceKey("seeder.pricing.UK", date(2026, 2, 6))
 
 
+def test_recheck_corrected_rollover(tmp_path):
+    """Reject an old overwrite after the same Friday result was withdrawn and restored.
+
+    :param tmp_path: Independent databases for the rollover and the desk.
+    :returns: None.
+    :raises AssertionError: A stale approval replaces the newly confirmed outcome.
+    """
+
+    async def correct_rollover(wire, engine, host):
+        """Record two operator confirmations for the same undelivered continuation.
+
+        :param wire: Local service transport.
+        :param engine: Pricing Scheduler.
+        :param host: Connected Worker.
+        :returns: None.
+        :raises AssertionError: Reaffirming a result leaves the original approval valid.
+        """
+        async with open_monitor(wire) as desk:
+            publish, first = await open_prices(desk)
+            await send_action(desk, "config/publish", publish, desk.admin)
+            paused = dict(first, parameters=dict(portfolio="UK", source="manual"))
+            await send_action(desk, "seeders/run", paused, desk.admin)
+            confirm = TaskControl(
+                FRIDAY, ControlAction.MARK_AS_SUCCESS, reason="Monday was registered externally."
+            )
+            engine.commit_inputs(datetime.now(UTC), confirm)
+            replacement = dict(first, request_id="replace")
+            plan = await send_action(desk, "seeders/run", replacement, desk.admin)
+            engine.commit_inputs(datetime.now(UTC), TaskControl(FRIDAY, ControlAction.ABOLISH))
+            engine.commit_inputs(datetime.now(UTC), confirm)
+            stale = dict(replacement, confirmation=plan["confirmation"])
+            current = await send_action(desk, "seeders/run", stale, desk.admin)
+            assert current["status"] == "confirm"
+            assert current["confirmation"] != plan["confirmation"]
+            assert len(engine.versions[FRIDAY]) == 1
+            assert engine.tasks[FRIDAY].correction_count == 3
+
+    asyncio.run(run_scenario(tmp_path, correct_rollover))
+
+
 def test_confirm_current_rollover(tmp_path):
     """Keep an old confirmation from displacing a newer attempt of the same version.
 

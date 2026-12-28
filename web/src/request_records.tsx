@@ -8,6 +8,7 @@ import {
   DeskEvent,
   executionTitle,
   showExecution,
+  showOutcome,
   DeskReceipt,
   openTask,
   RouteState,
@@ -65,7 +66,7 @@ export function ReceiptDetail({ id }: { id: string }) {
           )}
           {r.execution && (
             <p title={executionTitle(r.execution_id)}>
-              执行 {showExecution(r.execution.execution_number)}　{r.execution.state}　{r.execution.worker}　
+              执行 {showExecution(r.execution.execution_number)}　{showOutcome(r.execution)}　{r.execution.worker}　
               {r.execution.reason}
             </p>
           )}

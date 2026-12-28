@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, read_batch
+from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
 from seedrail_contracts.task_definitions import InstanceKey, TaskSpec, TaskState
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
 from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
@@ -82,6 +82,25 @@ class VersionScheduler(RecoveryScheduler):
         self.post_events(at, batch)
         return None
 
+    def select_revisions(
+        self, batch: SeedBatch
+    ) -> tuple[tuple[TaskSpec, ...], dict[InstanceKey, str]]:
+        """Keep protected edges in the graph when checking a daily continuation.
+
+        :param batch: Management submission without explicit per-task choices.
+        :returns: Candidate definitions and the reason for each retained version.
+        """
+        retained: dict[InstanceKey, str] = {}
+        for spec in batch.tasks:
+            if spec.task_id == "seeder":
+                continue
+            decision, reason = decide_revision(
+                batch, spec, self.versions.get(spec.key, []), self.executions
+            )
+            if decision in {"choose", "keep"}:
+                retained[spec.key] = reason
+        return tuple(s for s in batch.tasks if s.key not in retained), retained
+
     def process_requests(self) -> None:
         """Admit independent submissions and preserve order on overlapping keys.
 
@@ -91,7 +110,11 @@ class VersionScheduler(RecoveryScheduler):
         queue, self._waiting = self._waiting, []
         for request in queue:
             keys = request.get_keys()
-            if keys & blocked or self.has_graph_conflict(request.specs):
+            batch, candidates = request.source, request.specs
+            # Re-evaluate queued requests against the latest activation and operator decisions.
+            if batch and not request.days and (batch.submission_id or "").startswith("desk."):
+                candidates, request.retained = self.select_revisions(batch)
+            if keys & blocked or self.has_graph_conflict(candidates):
                 blocked.update(keys)
                 self._waiting.append(request)
                 if not request.reported:
@@ -106,20 +129,7 @@ class VersionScheduler(RecoveryScheduler):
                         )
                 continue
             try:
-                batch = request.source
-                # The desk has already removed every unselected row in a historical window.
-                if batch and not request.days and (batch.submission_id or "").startswith("desk."):
-                    for spec in request.specs:
-                        if spec.task_id == "seeder":
-                            continue
-                        decision, reason = decide_revision(
-                            batch, spec, self.versions.get(spec.key, []), self.executions
-                        )
-                        if decision in {"choose", "keep"}:
-                            request.retained[spec.key] = reason
-                request.changes = self.graph.plan_changes(
-                    tuple(s for s in request.specs if s.key not in request.retained)
-                )
+                request.changes = self.graph.plan_changes(candidates)
                 if request.days:
                     # A confirmed replacement must create a version even for equal inputs.
                     request.changes.update((s.key, s) for s in request.specs)
