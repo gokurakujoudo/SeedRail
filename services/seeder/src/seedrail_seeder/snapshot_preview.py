@@ -168,10 +168,20 @@ async def forecast_dates(request: SeedRequest, end: date) -> dict[str, Any]:
         count += len(batch.tasks)
         if count > MAX_FORECAST_TASKS:
             return dict(days=days, truncated=True)
+        offsets = {d: (n, closed) for d, n, closed in batch.business_offsets}
+        timing: dict[str, Any] = {}
+        for task in batch.tasks:
+            stamp = task.not_before
+            local_day = str(stamp.astimezone().date()) if stamp else ""
+            offset, holiday = offsets.get(local_day, (None, False))
+            timing[task.key.task_instance_id] = dict(
+                not_before=stamp.isoformat() if stamp else None, offset=offset, holiday=holiday
+            )
         days.append(
             dict(
                 day=str(request.as_of_date),
                 group=batch.task_group_id,
+                timing=timing,
                 names=[task.key.task_instance_id for task in batch.tasks],
                 parents={
                     task.key.task_instance_id: [

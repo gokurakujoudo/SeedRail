@@ -27,7 +27,7 @@ class GridQueries(RuntimeViews):
         versions: list[TaskInstance],
         detail: bool = False,
     ) -> Iterator[tuple[int | None, DependencyEvidence]]:
-        """Read the original inputs of each visible attempt in execution order.
+        """Show only the dispatch evidence of the execution that owns the cell.
 
         :param scope: Access checks and displayed boundaries for this observation.
         :param versions: Selected versions of one visible logical task.
@@ -36,30 +36,21 @@ class GridQueries(RuntimeViews):
             permits a link only, without execution details.
         """
         reader = scope.reader
-        for version in versions:
-            key = version.spec.key
-            current = version is self.engine.tasks[key]
-            if not reader.permits_task(version) and not (current and key in scope.masked):
-                continue
-            include_run = detail and reader.permits_task(version, True)
-            for eid in version.attempts:
-                for fact in self.engine.executions[eid].inputs:
-                    if reader.permits_key(fact.key) and reader.permits_key(
-                        fact.key, fact.task_instance_version
-                    ):
-                        yield eid if include_run else None, fact
-                    elif (
-                        current
-                        and fact.key in scope.masked
-                        and (
-                            fact.task_instance_version
-                            == self.engine.tasks[fact.key].task_instance_version
-                        )
-                    ):
-                        # Draw the boundary link without revealing the dispatch record.
-                        yield None, fact
-                    else:
-                        scope.restricted.add(key)
+        task = versions[-1]
+        key = task.spec.key
+        eid = task.attempts[-1]
+        for fact in self.engine.executions[eid].inputs:
+            if reader.permits_key(fact.key) and reader.permits_key(
+                fact.key, fact.task_instance_version
+            ):
+                yield eid if detail else None, fact
+            elif (
+                fact.key in scope.masked
+                and fact.task_instance_version == self.engine.tasks[fact.key].task_instance_version
+            ):
+                yield None, fact
+            else:
+                scope.restricted.add(key)
 
     def read_cell(self, scope: GridScope, key: InstanceKey, dynamic: bool) -> dict[str, Any]:
         """Project the selected links and the permitted fields of one task.
@@ -211,13 +202,6 @@ class GridQueries(RuntimeViews):
         scope = GridScope(reader, seeds, limit)
         scope.add_projections(planned)
         if anchor and scope.roots:
-            # Current dispatches follow the live graph. Only replaced definitions
-            # can contribute extra links, even when a task has many retries.
-            for key, versions in self.engine.versions.items():
-                if len(versions) > 1 and reader.permits_key(key):
-                    for _, fact in self.iterate_inputs(scope, versions[:-1]):
-                        scope.prior_parents[key].add(fact.key)
-                        scope.prior_children[fact.key].add(key)
             scope.trace_links(steps)
         cells = [
             self.read_cell(scope, key, bool(anchor))

@@ -7,11 +7,52 @@ from unittest.mock import patch
 
 import pytest
 from rpc_scenarios import run_scenario
+from seedrail_contracts.control_actions import ControlAction
 from seedrail_contracts.historical_seeds import HistoricalRequest
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import InstanceKey, TaskDependency, TaskSpec, TaskState
+from seedrail_scheduler.domain.execution_records import ExecutionSuperseded, TaskControl
 from seedrail_scheduler.rpc.history_registration import register_window
+
+
+def test_compare_effective_priority(tmp_path):
+    """Distinguish a visible override from the registered priority used for deduplication.
+
+    :param tmp_path: Separate portfolio journals.
+    :returns: None.
+    :raises AssertionError: A real priority or parameter change appears identical.
+    """
+
+    async def compare_quotes(wire, engine, host):
+        """Compare the new Seed against the price feed actually in use.
+
+        :param wire: Private service transport.
+        :param engine: Market Scheduler.
+        :param host: Quote Worker.
+        :returns: None.
+        :raises AssertionError: The change indicator disagrees with the displayed comparison.
+        """
+        view = wire.scheduler.management
+        now = datetime.now(UTC)
+        key = InstanceKey("uk.quotes", date(2026, 11, 5))
+        quote = TaskSpec(key, argv=("quote",), task_id="prices", initial_state=TaskState.PAUSED)
+        day = SeedBatch(1, "day", key.as_of_date, "uk", "uk", "v1", (("book", "A"),), (quote,))
+        engine.commit_inputs(now, day)
+        changed = replace(day, parameters=(("book", "B"),))
+        request = HistoricalRequest(days=(changed,), grants=("",))
+        params = register_window(view, request)["items"][0]
+        assert not params["same"]
+        assert params["before"]["parameters"] != params["after"]["parameters"]
+        engine.commit_inputs(now, TaskControl(key, ControlAction.MARK_AS_READY, priority=8000))
+        plan = register_window(view, request.model_copy(update=dict(days=(day,))))
+        item = plan["items"][0]
+        assert item["before"]["priority"] == 8000 and item["after"]["priority"] == 3000
+        assert not item["same"] and item["decision"] == "choose"
+        assert engine.submit_batch("desk.repeat", day)[0]["status"] == "unchanged"
+        assert engine.tasks[key].spec.priority == 8000 and len(engine.versions[key]) == 2
+
+    asyncio.run(run_scenario(tmp_path, compare_quotes))
 
 
 def test_bind_portfolio_window(tmp_path):
@@ -53,11 +94,14 @@ def test_bind_portfolio_window(tmp_path):
         window = window.model_copy(update=dict(grants=("",)))
         plan = register_window(view, window)
         assert plan["items"][0]["version"] == 0
+        assert plan["items"][0]["origin_scope"] == ("", "uk")
+        assert plan["items"][0]["decision"] == "choose"
         confirmed = window.model_copy(update=dict(confirmation=plan["confirmation"]))
         changed = replace(original, env=(("REGION", "US"),))
         for invalid in (
             confirmed,
             confirmed.model_copy(update=dict(selected=("unseen",))),
+            confirmed.model_copy(update=dict(selected=(plan["items"][0]["key"],) * 2)),
             confirmed.model_copy(update=dict(days=(replace(proposed, tasks=(changed,)),))),
         ):
             with pytest.raises(ProtocolError):
@@ -137,3 +181,54 @@ def test_guard_pending_reorder(tmp_path):
         )
 
     asyncio.run(run_scenario(tmp_path, change_valuation_order))
+
+
+def test_preserve_paused_dependency(tmp_path):
+    """Validate a pending graph against the tasks an automatic Seed will actually keep.
+
+    :param tmp_path: Private market journals.
+    :returns: None.
+    :raises AssertionError: A replacement blocks the outstanding stop confirmation.
+    """
+
+    async def reorder_quotes(wire, engine, host):
+        """Hold a manual validation rule while a revised feed waits for its Worker.
+
+        :param wire: Local Scheduler transport.
+        :param engine: Market runtime.
+        :param host: Pricing Worker.
+        :returns: None.
+        :raises AssertionError: The Scheduler admits a cycle through a retained edge.
+        """
+        now = datetime.now(UTC)
+        day = date(2026, 11, 6)
+        feed = TaskSpec(InstanceKey("quotes", day), argv=("feed",), task_id="quotes")
+        nav = TaskSpec(
+            InstanceKey("nav", day),
+            argv=("nav",),
+            task_id="nav",
+            not_before=now + timedelta(hours=1),
+        )
+        check = TaskSpec(
+            InstanceKey("review", day),
+            depends=TaskDependency(nav.key),
+            argv=("review",),
+            task_id="review",
+            initial_state=TaskState.PAUSED,
+        )
+        batch = SeedBatch(1, "close", day, "uk", "uk", "v1", (), (nav, check))
+        engine.commit_inputs(now, feed, batch)
+        execution = engine.tasks[feed.key].active_id
+        engine.commit_inputs(now, replace(feed, depends=TaskDependency(check.key)))
+        assert engine.switching == {feed.key}
+        # Replacing both tasks would be valid, but retaining review keeps its edge to nav.
+        proposed = (replace(nav, depends=TaskDependency(feed.key)), replace(check, depends=None))
+        receipts = engine.submit_batch("desk.close", replace(batch, tasks=proposed))
+        assert {r["status"] for r in receipts} == {"queued"}
+        engine.commit_inputs(datetime.now(UTC), ExecutionSuperseded(execution))
+        assert not engine.switching
+        assert engine.tasks[feed.key].task_instance_version == 1
+        assert engine.tasks[nav.key].spec == nav and engine.tasks[check.key].spec == check
+        assert {r["status"] for r in engine.read_receipts("desk.close")} == {"rejected"}
+
+    asyncio.run(run_scenario(tmp_path, reorder_quotes))

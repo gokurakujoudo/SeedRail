@@ -9,6 +9,7 @@ import {
   SessionContext,
   sendRequest,
   openTask,
+  showOutcome,
   showTime,
   useSnapshot,
 } from './desk_client'
@@ -56,7 +57,7 @@ function StopProgress({ receipt }: { receipt: DeskReceipt }) {
     if (ended) finish(true)
   }, [ended])
   if (error) return <p role="alert">{error.message}</p>
-  return <p role="status">{ended ? '原执行已结束 · ' + execution!.state : stopMessage(receipt)}</p>
+  return <p role="status">{ended ? '原执行已结束 · ' + showOutcome(execution!) : stopMessage(receipt)}</p>
 }
 
 export function WorkerList() {

@@ -26,7 +26,7 @@ class DependencyTarget(TemplateFields):
 
     task_instance_id: str
     as_of_date: date
-    required: str | None = None
+    required: str | list[str] | None = None
 
     def build_dependency(self) -> TaskDependency:
         """Freeze the upstream key without attaching an execution or version.
@@ -36,7 +36,7 @@ class DependencyTarget(TemplateFields):
         """
         return TaskDependency(
             InstanceKey(self.task_instance_id, self.as_of_date),
-            TaskState(self.required) if self.required is not None else None,
+            tuple(self.required) if isinstance(self.required, list) else self.required,
         )
 
 

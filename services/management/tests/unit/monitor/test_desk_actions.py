@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 import pytest
@@ -12,6 +13,52 @@ from rpc_scenarios import run_scenario
 from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_management.management_command import parse_grants
+from seedrail_scheduler.domain.execution_records import ExecutionFinished, ExecutionStarted
+
+
+def test_audit_corrected_stop(tmp_path):
+    """Keep a natural pricing failure when the desk corrects it before the first stop poll.
+
+    :param tmp_path: Isolated Worker, Scheduler and desk journals.
+    :returns: None.
+    :raises AssertionError: A later correction obscures the original result in the stop audit.
+    """
+
+    async def reconcile_quotes(wire, engine, host):
+        """Post a signed price file while another operator waits for a stop receipt.
+
+        :param wire: Isolated service transport.
+        :param engine: Scheduler handling the quote import.
+        :param host: Local Worker assigned to the import.
+        :returns: None.
+        :raises AssertionError: Polling loses the process result or duplicates its record.
+        """
+        async with open_monitor(wire) as desk:
+            engine.submit_batch("quotes", make_seed(wire.root))
+            engine.commit_inputs(datetime.now(UTC), ExecutionStarted(1))
+            key = dict(task_instance_id="quotes", as_of_date="2026-02-06")
+            stop = dict(request_id="stop", key=key, expected_version=0, action="interrupt")
+            stop["expected_execution_id"] = 1
+            assert (await desk.post("operations", json=stop)).json()["status"] == "stopping"
+            engine.commit_inputs(datetime.now(UTC), ExecutionFinished(1, 7))
+            confirm = dict(
+                stop,
+                request_id="confirm",
+                action="mark_as_success",
+                expected_state="Failure",
+                expected_correction=0,
+                reason="Signed prices matched the exchange.",
+            )
+            result = await desk.post("operations", json=confirm, headers=desk.other)
+            assert result.raise_for_status().json()["state"] == "ManuallySucceeded"
+            await desk.service.run_cycle()
+            (await desk.get("operations/stop")).raise_for_status()
+            rows = (await desk.get("audit?request_id=stop")).json()["items"]
+            (entry,) = [json.loads(r["context"]) for r in rows if r["result"] == "stop_resolved"]
+            assert entry["state"] == "ManuallySucceeded"
+            assert entry["outcome"] == "Failure" and entry["exit_code"] == 7
+
+    asyncio.run(run_scenario(tmp_path, reconcile_quotes))
 
 
 async def exercise_recovery(wire, engine, host):

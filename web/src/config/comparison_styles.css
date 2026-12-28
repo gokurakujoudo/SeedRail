@@ -86,6 +86,8 @@
 .lineIndex,
 .reviewDesk .sourceLine .commentHandle {
   min-width: 48px;
+  flex-shrink: 0;
+  white-space: nowrap;
   align-self: stretch;
   background: #20453c08;
   text-align: right;
@@ -103,6 +105,9 @@
     monospace;
   min-height: 20px;
   position: relative;
+}
+.reviewDesk .sourceLine .commentHandle {
+  padding-left: 20px;
 }
 .commentHandle svg {
   position: absolute;

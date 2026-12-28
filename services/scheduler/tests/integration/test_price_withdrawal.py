@@ -33,7 +33,7 @@ def test_withdraw_prices_before_publication():
 
     :returns: None.
     :raises AssertionError: Withdrawal releases stale prices, cancels dispatched work,
-        blocks a valid alternative feed or exposes a later failure as the task result.
+        blocks a valid alternative feed or conceals a later failure as the task result.
     """
     scheduler = StepScheduler()
     signed = InstanceKey("pricing.sign_report", MONDAY)
@@ -99,13 +99,20 @@ def test_withdraw_prices_before_publication():
         )
         if code == 0:
             assert result.completed[0].outcome == TaskState.FAILURE
-            assert scheduler.tasks[EXCHANGE].state == TaskState.ABOLISHED
-            assert not result.dispatches
+            assert scheduler.tasks[EXCHANGE].state == TaskState.FAILURE
+            (notice,) = result.dispatches
+            assert notice.key == alert and notice.inputs[0].execution_id == retry.execution_id
+            send_events(
+                scheduler,
+                scheduler.now,
+                ExecutionStarted(notice.execution_id),
+                ExecutionFinished(notice.execution_id, 0),
+            )
         else:
             (released,) = result.dispatches
             assert released.key == report and released.inputs[0].execution_id == retry.execution_id
             assert scheduler.tasks[EXCHANGE].state == TaskState.SUCCESS
-        assert scheduler.tasks[alert].state == TaskState.WAIT_DEPENDENCY
+        assert scheduler.tasks[alert].state == TaskState.SUCCESS
 
     final = send_events(
         scheduler,

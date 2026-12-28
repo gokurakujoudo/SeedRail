@@ -224,6 +224,8 @@ class AccessStore:
     def record_stop(self, cmd: OperatorCommand, execution: dict[str, object]) -> None:
         """Link an accepted stop to the actual outcome of the targeted attempt.
 
+        Keep the original exit separate from any correction made before this poll.
+
         :param cmd: Original request including owner and date.
         :param execution: Latest Scheduler facts.
         :returns: None. Only the first terminal observation writes the result.
@@ -241,7 +243,15 @@ class AccessStore:
                     json.dumps(
                         {
                             k: execution[k]
-                            for k in ("state", "finished_at", "reason", "worker", "dispatch_seq")
+                            for k in (
+                                "state",
+                                "outcome",
+                                "exit_code",
+                                "finished_at",
+                                "reason",
+                                "worker",
+                                "dispatch_seq",
+                            )
                         }
                     ),
                 )

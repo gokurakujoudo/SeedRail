@@ -69,6 +69,17 @@ def test_reconcile_boot(tmp_path):
             record.model_copy(
                 update={"report": accepted.model_copy(update={"revision": 2, "reason": "exit"})}
             ),
+            record.model_copy(
+                update={
+                    "report": accepted.model_copy(
+                        update={
+                            "revision": 2,
+                            "reason": "interrupt",
+                            "finished_at": datetime.now(UTC),
+                        }
+                    )
+                }
+            ),
         ]:
             with pytest.raises(ProtocolError):
                 sessions.apply_record("market", altered)

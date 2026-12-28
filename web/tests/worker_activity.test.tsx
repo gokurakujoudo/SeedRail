@@ -89,13 +89,26 @@ it.each(['Success', 'Cancelled'])(
     await screen.findByText(/等待 Worker 确认/)
     const activity = net.data.workers as { current: Record<string, unknown>[] }
     net.data.workers = { ...activity, current: [] }
-    net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, state } }
+    net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, state, outcome: state } }
     await click('刷新视图')
-    await screen.findByText(new RegExp('原执行已结束.*' + state))
+    await screen.findByText('原执行已结束 · ' + state)
     expect(screen.queryByText(/等待 Worker 确认/)).toBeNull()
     expect(net.handle.mock.calls.filter(([path]) => path.endsWith('/operations'))).toHaveLength(1)
   },
 )
+
+it('retains a natural success in the stop notice if the operator has since abolished the price', async () => {
+  const net = openWorker()
+  const stop = { status: 'stopping', request_id: 'quote-stop', source: observed.source, execution_id: 1 }
+  net.data.control = stop
+  net.data['operations/quote-stop'] = {
+    ...stop,
+    execution: { ...initialRun, exit_code: 0, outcome: 'Success', state: 'Abolished' },
+  }
+  await click('查看 market')
+  await click('停止执行')
+  expect((await screen.findByText(/原执行已结束/)).textContent).toContain('原始结果 Success · 当前 Abolished')
+})
 
 it('never treats an outdated or uncertain stop as a cancellation', async () => {
   const net = openWorker()

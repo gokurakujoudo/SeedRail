@@ -200,7 +200,10 @@ def test_replace_paused_price_retry():
     (closed,) = replaced.completed
     assert closed.execution_id == retry and closed.outcome == TaskState.ERROR
     assert "new task instance version" in closed.error
-    assert feed.state == TaskState.FAILURE and feed.result_id == eid
+    assert feed.state == TaskState.ERROR and feed.result_id == retry
+    assert scheduler.executions[eid].outcome == TaskState.FAILURE
+    assert scheduler.tasks[EXCHANGE].state == TaskState.PAUSED
+    assert scheduler.tasks[EXCHANGE].result_id is None
     assert feed.attempts == [eid, retry] and feed.active_id is None
     assert not replaced.dispatches and scheduler.tasks[SNAPSHOT].state == TaskState.WAIT_DEPENDENCY
     assert scheduler.get_next_time() is None

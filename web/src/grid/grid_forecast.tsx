@@ -9,6 +9,9 @@ export type GridForecast = {
   group: string
   seeder: TaskKey
   official?: number
+  not_before?: string | null
+  offset?: number | null
+  holiday?: boolean
   parents?: TaskKey[]
   restricted?: boolean
   expandable?: GridCell['expandable']
@@ -29,17 +32,23 @@ export function buildAxes(cells: GridCell[], estimates: GridForecast[] = [], sor
   const days = [...new Set(all.map((t) => t.key.as_of_date))].sort()
   const observed = [...new Set(cells.map((t) => t.key.as_of_date))].sort()
   const ref = days.includes(sort) ? sort : observed.at(-1) || days.at(-1) || ''
-  const known = orderRows(cells, ref)
-  const names = new Set(known.map((t) => t.key.task_instance_id))
-  const rows: (GridCell | GridForecast)[] = [...known]
-  // A forecast may have no registered counterpart in the requested period.
-  // A forecast can be selected but has no execution record.
-  for (const item of forecasts) {
-    const id = item.key.task_instance_id
-    if (names.has(id)) continue
-    names.add(id)
-    rows.push(item)
-  }
+  const projected = new Map(forecasts.map((t) => [getId(t.key), t]))
+  const sortable = forecasts.map((t) => ({
+    ...t,
+    state: '',
+    version: 0,
+    not_before: t.not_before ?? null,
+    offset: t.offset ?? null,
+    holiday: !!t.holiday,
+    parents: t.parents ?? [],
+    candidate_parents: t.parents ?? [],
+    evidence_parents: [],
+    restricted: !!t.restricted,
+    switching: false,
+    inputs: [],
+    more: false,
+  }))
+  const rows = orderRows([...cells, ...sortable], ref).map((t) => projected.get(getId(t.key)) ?? t)
   return {
     days,
     rows,
@@ -82,6 +91,8 @@ export function selectGrid(
 }
 
 const reasons: Record<string, string> = {
+  Interrupted: 'Seeder 已中断，尚未重新运行',
+  ManuallySucceeded: '已在系统外确认，但未登记后续任务',
   Cancelled: 'Seeder 已取消，接续中断',
   Paused: 'Seeder 已暂停，恢复后才能继续',
   Skipped: 'Seeder 已跳过，未登记后续任务',
@@ -96,7 +107,7 @@ export function ForecastTip({ forecast }: { forecast: GridForecast }) {
   return (
     <>
       <strong>{key.task_instance_id}</strong>
-      <div>未登记 · {key.as_of_date}</div>
+      <div>潜在 · 未登记 · {key.as_of_date}</div>
       <dl>
         {forecast.official != null && (
           <>

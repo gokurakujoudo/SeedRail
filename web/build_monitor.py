@@ -94,7 +94,8 @@ def prepare_browser(root: Path, package: Path, verify: bool) -> None:
             "node",
             "node_modules/vitest/vitest.mjs",
             "run",
-            "--maxWorkers=4",
+            # Leave CPU time for DOM interaction checks when coverage and service tests overlap.
+            "--maxWorkers=2",
             "--coverage.reportOnFailure",
             "--environment=jsdom",
             "--coverage",

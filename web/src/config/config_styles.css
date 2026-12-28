@@ -102,6 +102,11 @@
   min-width: 0;
   padding-top: var(--space-2);
 }
+/* Monaco rounds the gutter width to whole pixels. Keep all digits on the same row. */
+.codeSurface :is(.line-numbers, .inline-deleted-margin-view-zone, .diff-review-line-number) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .configDesk .monaco-editor button {
   padding: 0;
   min-height: unset;

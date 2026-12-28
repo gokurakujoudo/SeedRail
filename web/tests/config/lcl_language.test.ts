@@ -59,10 +59,11 @@ function createDesk() {
     },
   } as unknown as typeof Monaco
   const model = createLclModel(api, source)
-  function getSuggestions(line: string, column = line.length + 1) {
+  function getSuggestions(line: string, column = line.split('\n').at(-1)!.length + 1) {
     source = group + line
     update()
-    return completion.provideCompletionItems(model, { lineNumber: 11, column }, {}, {})!.suggestions
+    return completion.provideCompletionItems(model, { lineNumber: 10 + line.split('\n').length, column }, {}, {})!
+      .suggestions
   }
   function inspectWord(lineNumber: number, column: number) {
     return hover
@@ -171,6 +172,37 @@ it('renders comments, LCL literals, field names and f-string placeholders with i
   desk.getSuggestions('seeder.priority: 0')
   expect(desk.inspectWord(11, 3)).toContain('3000')
   expect(desk.inspectWord(11, 3)).toContain('9999')
+  desk.closeDesk()
+})
+
+it('shows named and typed functions in completions and hovers even after formatting', () => {
+  const desk = createDesk()
+  const helper = 'demo: (name, book, day) -> ["python", name, book, f"{day}"]'
+  const signature = 'callable(name: str, book: str, day: date) → list[str]'
+  const source = [
+    helper,
+    'tasks.nav.argv: demo(task_id, 组合, as_of_date)',
+    'tasks.nav.tags: ' + String.fromCharCode(92),
+    '    de',
+  ].join('\n')
+  expect(desk.getSuggestions(source)).toContainEqual(
+    expect.objectContaining({ label: 'demo', detail: signature, insertText: 'demo($0)' }),
+  )
+  expect(desk.inspectWord(11, 3)).toContain(signature)
+  expect(desk.inspectWord(11, 10)).toContain('name · str')
+  expect(desk.inspectWord(12, 18)).toContain(signature)
+  expect(desk.inspectWord(12, 2)).toContain('list[str]')
+  expect(desk.inspectWord(7, 10)).toContain('callable(ymd: str) → date')
+  desk.getSuggestions('tasks.nav.env: {"A":1}')
+  expect(desk.inspectWord(11, 2)).toContain('dict[str, int]')
+  expect(desk.inspectWord(11, 2)).toContain('字段类型 `dict[str, str]`')
+  desk.getSuggestions('parameters.组合.default: 10')
+  expect(desk.inspectWord(11, 2)).toContain('字段类型 `str`')
+  desk.getSuggestions('date_key: f"{{ref}} {to_ymd(prior)}"')
+  expect(desk.inspectWord(11, 24)).toContain('callable(d: date) → str')
+  expect(desk.inspectWord(11, 13)).toContain('str')
+  desk.getSuggestions('prior_date: (cal, day) -> cal.prev_bd(day)')
+  expect(desk.inspectWord(11, 31)).toContain('callable(d: date) → date')
   desk.closeDesk()
 })
 

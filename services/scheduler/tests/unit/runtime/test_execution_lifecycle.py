@@ -168,7 +168,7 @@ def test_balance_retry_opens_independent_execution(exit_code):
     first = scheduler.step_frame()
     assert not first.dispatches and ledger.phase == TaskState.WAIT_TIME
     assert ledger.state == TaskState.WAIT_TIME and ledger.result_id is None
-    assert ledger.best_result.execution_id == 1
+    assert scheduler.executions[1].state == TaskState.FAILURE
     assert scheduler.tasks[report].state == TaskState.WAIT_DEPENDENCY
     retry = scheduler.step_frame()
     retry_id = retry.dispatches[0].execution_id
@@ -187,11 +187,11 @@ def test_balance_retry_opens_independent_execution(exit_code):
     assert [e.key for e in final.dispatches] == ([report] if exit_code else [])
 
 
-def test_restore_success_after_failed_refresh():
-    """Keep the original bank statement when a requested reload fails.
+def test_report_failed_refresh():
+    """Show the failed bank refresh even if the prior file was accepted.
 
     :returns: None.
-    :raises AssertionError: A stale success escapes early or the failed reload overwrites it.
+    :raises AssertionError: A stale success becomes visible after a failed reload.
     """
     scheduler = StepScheduler()
     scheduler.post_events(CUTOFF, CASH_WORKER, TaskSpec(BALANCE, expected_exit_codes=[0]))
@@ -204,17 +204,16 @@ def test_restore_success_after_failed_refresh():
     assert ledger.state == TaskState.READY and ledger.result_id is None
     scheduler.post_events(CUTOFF, ExecutionStarted(2), ExecutionFinished(2, 9))
     frame = scheduler.step_frame()
-    assert ledger.state == TaskState.SUCCESS and ledger.result_id == 1
-    assert frame.completed[0].outcome == TaskState.FAILURE
-    assert frame.changes[-1].after == TaskState.SUCCESS
-    assert "best result remains Success" in frame.changes[-1].reason
+    assert ledger.state == TaskState.FAILURE and ledger.result_id == 2
+    assert frame.completed[0].outcome == frame.changes[-1].after == TaskState.FAILURE
+    assert scheduler.executions[1].outcome == TaskState.SUCCESS
 
 
-def test_preserve_rejected_transfer_after_retry_error():
-    """Send the bank rejection alert after a retry fails to start.
+def test_report_retry_error():
+    """Hold the bank rejection alert after a retry fails to start.
 
     :returns: None.
-    :raises AssertionError: An infrastructure error hides a business failure or its evidence.
+    :raises AssertionError: A stale rejection triggers a false alert after a connectivity problem.
     """
     scheduler = StepScheduler()
     alert = make_settlement_key("rejection_report")
@@ -234,9 +233,9 @@ def test_preserve_rejected_transfer_after_retry_error():
     frame = scheduler.step_frame()
     ledger = scheduler.tasks[BALANCE]
     assert frame.completed[0].outcome == TaskState.ERROR
-    assert ledger.state == TaskState.FAILURE and ledger.result_id == original
-    (report,) = frame.dispatches
-    assert report.key == alert and report.inputs[0].execution_id == original
+    assert ledger.state == TaskState.ERROR and ledger.result_id == retry.execution_id
+    assert not frame.dispatches and scheduler.tasks[alert].state == TaskState.WAIT_DEPENDENCY
+    assert scheduler.executions[original].outcome == TaskState.FAILURE
 
 
 @pytest.mark.parametrize(

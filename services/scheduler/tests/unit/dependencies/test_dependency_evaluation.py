@@ -102,3 +102,43 @@ def test_default_and_explicit_required_states():
     )
     with pytest.raises(ValueError):
         TaskDependency(a, TaskState.READY)
+
+
+def test_settle_pricing_rules():
+    """Check pricing release and alert conditions across every effective state.
+
+    :returns: None.
+    :raises AssertionError: A recovery or cancellation triggers the wrong branch.
+    """
+    key = make_report_key("morning_fixing")
+    cases = [
+        (None, {"Success", "ManuallySucceeded", "Skipped"}),
+        ("SuccessGroup", {"Success", "ManuallySucceeded"}),
+        ("FailureGroup", {"Failure", "Error", "Overdue", "Abolished"}),
+        ("Failure", {"Failure"}),
+        (["Failure", "Error", "Failure"], {"Failure", "Error"}),
+        ("Cancelled", {"Cancelled"}),
+    ]
+    pending = {
+        "Initialized",
+        "Paused",
+        "WaitTime",
+        "WaitDependency",
+        "Ready",
+        "Running",
+        "Interrupted",
+    }
+    for state in TaskState:
+        tasks = {key: TaskInstance(TaskSpec(key), state)}
+        for required, outcomes in cases:
+            condition = DependencyGroup(
+                DependencyRule.EXACTLY_N, (TaskDependency(key, required),), 1
+            )
+            decision = evaluate_dependencies(condition, tasks)
+            if state in pending:
+                assert decision.verdict == "WAITING" and not decision.settled
+            else:
+                expected = "SATISFIED" if state in outcomes else "IMPOSSIBLE"
+                assert decision.verdict == expected and decision.settled
+            (fact,) = decision.evidence
+            assert fact.key == key and fact.state == state

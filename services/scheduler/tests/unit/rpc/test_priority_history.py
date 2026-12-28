@@ -44,7 +44,8 @@ async def exercise_override(wire, engine, host):
         assert adjusted["version_created_at"] and adjusted["definition"]["priority"] == 0
         assert adjusted["definition"]["retries"] == 4
         assert adjusted["definition"]["registered_priority"] == 3000
-        assert engine.tasks[source.key].state == TaskState.SKIPPED
+        assert engine.executions[1].state == TaskState.SKIPPED
+        assert engine.tasks[source.key].state == TaskState.ERROR
         assert engine.tasks[source.key].get_registered_spec() == source
 
 
@@ -59,6 +60,7 @@ def test_record_price_override(tmp_path):
     with ServiceRuntime(tmp_path / "scheduler.sqlite") as desk:
         key = make_seed(tmp_path).tasks[0].key
         assert desk.tasks[key].spec.priority == 0 and len(desk.versions[key]) == 2
+        assert desk.tasks[key].state == TaskState.ERROR
         assert desk.tasks[key].get_registered_spec().priority == 3000
         assert desk.get_next_time() is None
 

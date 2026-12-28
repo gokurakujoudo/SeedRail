@@ -48,20 +48,20 @@ def test_report_immediate_retry():
     assert desk.tasks[EXCHANGE].state == TaskState.READY
 
 
-def test_preserve_withdrawn_prices():
-    """Distinguish a failed correction from the earlier withdrawal visible to consumers.
+def test_record_withdrawn_prices():
+    """Report both execution and instance transitions on withdrawal and on a failed rerun.
 
     :returns: None.
-    :raises AssertionError: A rerun overwrites the withdrawn result or invents a second failure.
+    :raises AssertionError: An operator action invents an execution or a duplicate failure.
     """
     desk = StepScheduler()
     send_events(desk, OPEN_TIME, LOCAL_WORKER, TaskSpec(EXCHANGE, expected_exit_codes=[0]))
     send_events(desk, OPEN_TIME, ExecutionStarted(1), ExecutionFinished(1, 0))
     withdrawn = send_events(desk, OPEN_TIME, TaskControl(EXCHANGE, ControlAction.ABOLISH))
-    assert len(withdrawn.notifications) == 1 and withdrawn.notifications[0].execution_id is None
+    assert [event.execution_id for event in withdrawn.notifications] == [1, 1]
     send_events(desk, OPEN_TIME, TaskControl(EXCHANGE, ControlAction.FORCE_RERUN))
     end = send_events(desk, OPEN_TIME, ExecutionStarted(2), ExecutionFinished(2, 3))
-    assert end.notifications[-1].after == TaskState.ABOLISHED
+    assert end.notifications[-1].after == TaskState.FAILURE
     assert end.notifications[-1].outcome == TaskState.FAILURE
     assert not send_events(desk, OPEN_TIME, ExecutionFinished(2, 3)).notifications
 

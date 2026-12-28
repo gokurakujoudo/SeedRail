@@ -122,3 +122,44 @@
     flex: 1;
   }
 }
+.dateControl,
+.dateControl > label {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+}
+.dateControl .dateRange {
+  width: max-content;
+  padding-left: 4px;
+}
+.dateRange input[type='text'].clockValue {
+  width: 158px;
+}
+.dateControl small {
+  font-size: 11px;
+  color: var(--sub);
+}
+.dateControl small[role='alert'] {
+  color: #a32e27;
+}
+.calendarActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.calendarActions span {
+  flex: 1;
+  color: var(--sub);
+  text-align: center;
+}
+.calendarActions input {
+  width: 116px;
+}
+.rangeCalendar button:focus-visible {
+  outline: 2px solid var(--pine);
+  outline-offset: 1px;
+}

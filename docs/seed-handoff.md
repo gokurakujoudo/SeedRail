@@ -1,4 +1,4 @@
-# SeedRail 0.0.11 · 从任务模板到 Scheduler
+# SeedRail 0.0.12 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -64,11 +64,13 @@ seeder.argv: seed_next(next_seeder_date)
 - 普通任务直接在表达式中引用日历。使用 LCL 原生对象，例如 `calendars.ALL_WEEKDAYS`（周一至周五）、`calendars.ALL_DAYS`（每天）或 `calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)`（周二至周五）。表达式不要加引号。休市日可以作为请求日期，具体取哪一天由表达式确定。
 - [配置编辑器](config-editor.md)只接受原生日历和衍生表达式。独立 CLI 还支持具名日期表，例如 `calendar_tables: {"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday"}}`，任务中用 `calendar_book["bonds"]` 引用。日期表每天都要标明类型，缺失或越界会报错。旧版的日期表字段 `calendars` 会遮住 LCL 同名命名空间，请将它改为 `calendar_tables`。旧模板中的 `"weekdays"`、`"all_days"` 分别改成不带引号的 `calendars.ALL_WEEKDAYS`、`calendars.ALL_DAYS`。
 - `at_time` 合并日期和带偏移的时刻，导出统一使用 UTC。`duration` 接受 timedelta 的参数。任务字段还支持 `initial_state`、`tags`、`priority`、`env` 和 `cwd`。默认初态为 Initialized，可指定 Paused。省略、None 或空列表形式的期待退出码都会显示为 `null`，允许任意及时正常退出。
-- `depends` 叶节点指定 `task_instance_id`、`as_of_date` 和可选的 `required` 终态。组合节点使用 `rule`、`children`，计数条件再给出 `n`。支持 ALL、ANY、AT_LEAST_N、EXACTLY_N。例如周一估值依赖上个工作日行情，可写为下方表达式。
+- `depends` 叶节点指定 `task_instance_id`、`as_of_date` 和可选的 `required` 条件。组合节点使用 `rule`、`children`，计数条件再给出 `n`。支持 ALL、ANY、AT_LEAST_N、EXACTLY_N。例如周一估值依赖上个工作日行情，可写为下方表达式。
 
 ```text
-tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date), "required":"Success"}
+tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date), "required":"SuccessGroup"}
 ```
+
+省略 `required` 时接受 Success、ManuallySucceeded 或 Skipped。填写 `"SuccessGroup"` 时只接受前两种。只认命令自然成功可填 `"Success"`。失败组 `"FailureGroup"` 包括 Failure、Error、Overdue 和 Abolished。只认其中两种可填 `["Failure", "Error"]`。列表中的单项必须是具体终态，同一条件命中一次。Cancelled 单列，Interrupted 仍待业务处理。
 
 ## 三个日历如何配合
 
@@ -135,6 +137,6 @@ else:
 
 宿主应处理 `frame.stop_requests` 中的执行 ID。只有确认执行已停止，才能提交 `ExecutionSuperseded(execution_id)`。正常结束则按原 Worker 协议报告。宿主从后续帧读取最终回执。上述 `StepScheduler` 示例只在当前进程中保留状态。需要重启恢复时，请用 [SQLiteScheduler](scheduler-store.md) 显式导入。
 
-依赖关系调整应在没有任务运行的维护窗口完成，从尚未 Seed 的新业务日生效。历史业务日期保留原依赖。命令纠错和旧文件重放遵循[跨版本汇总和停止规则](task-template-seeder-design.md)。
+依赖关系调整应在没有任务运行的维护窗口完成，从尚未 Seed 的新业务日生效。历史业务日期保留原依赖。命令纠错和旧文件重放遵循[版本切换和停止规则](task-template-seeder-design.md)。
 
 完整回放见[跨日导入](../services/scheduler/tests/integration/test_seed_handoff.py)、[跨版本废弃](../services/scheduler/tests/integration/test_version_history.py)及[等待停止与重放](../services/scheduler/tests/unit/runtime/test_version_switch.py)。

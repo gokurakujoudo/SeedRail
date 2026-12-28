@@ -46,57 +46,54 @@ def test_reject_misdirected_stop(action):
         TaskState.SUCCESS,
     ],
 )
-def test_preserve_best_balance_result(later):
-    """Wait for a cash refresh to finish before selecting the latest success.
+def test_record_latest_balance_result(later):
+    """Wait for a cash refresh to finish before reporting the latest result.
 
     :param later: Final outcome from a second reconciliation run.
     :returns: None.
-    :raises AssertionError: The aggregate result points to the wrong execution.
+    :raises AssertionError: The current result points to the wrong execution.
     """
     ledger = TaskInstance(TaskSpec(BALANCE))
     original = TaskExecution(31, BALANCE, 1, "cash", CUTOFF, (), outcome=TaskState.SUCCESS)
     ledger.update_phase(TaskState.SUCCESS, original)
     ledger.update_phase(TaskState.RUNNING)
     assert ledger.state == TaskState.RUNNING and ledger.result_id is None
-    assert ledger.best_result.execution_id == 31
     refresh = TaskExecution(42, BALANCE, 2, "cash", CUTOFF, (), outcome=later)
     ledger.update_phase(later, refresh)
     assert ledger.phase == later
-    assert ledger.state == TaskState.SUCCESS
-    assert ledger.result_id == (42 if later == TaskState.SUCCESS else 31)
+    assert ledger.state == later and ledger.result_id == 42
 
 
 @pytest.mark.parametrize(
-    "first, later, expected",
+    "first, later",
     [
-        (TaskState.FAILURE, TaskState.CANCELLED, TaskState.CANCELLED),
-        (TaskState.CANCELLED, TaskState.ERROR, TaskState.CANCELLED),
-        (TaskState.SUCCESS, TaskState.ABOLISHED, TaskState.ABOLISHED),
-        (TaskState.ABOLISHED, TaskState.FAILURE, TaskState.ABOLISHED),
-        (TaskState.ABOLISHED, TaskState.ERROR, TaskState.ABOLISHED),
-        (TaskState.ABOLISHED, TaskState.OVERDUE, TaskState.ABOLISHED),
-        (TaskState.ABOLISHED, TaskState.SKIPPED, TaskState.SKIPPED),
-        (TaskState.ABOLISHED, TaskState.CANCELLED, TaskState.CANCELLED),
-        (TaskState.ABOLISHED, TaskState.SUCCESS, TaskState.SUCCESS),
-        (TaskState.CANCELLED, TaskState.SKIPPED, TaskState.SKIPPED),
-        (TaskState.SKIPPED, TaskState.CANCELLED, TaskState.CANCELLED),
-        (TaskState.OVERDUE, TaskState.FAILURE, TaskState.FAILURE),
-        (TaskState.FAILURE, TaskState.OVERDUE, TaskState.FAILURE),
-        (TaskState.OVERDUE, TaskState.ERROR, TaskState.ERROR),
-        (TaskState.FAILURE, TaskState.ERROR, TaskState.FAILURE),
-        (TaskState.ERROR, TaskState.FAILURE, TaskState.FAILURE),
-        (TaskState.ERROR, TaskState.OVERDUE, TaskState.OVERDUE),
-        (TaskState.SKIPPED, TaskState.SUCCESS, TaskState.SUCCESS),
+        (TaskState.FAILURE, TaskState.CANCELLED),
+        (TaskState.CANCELLED, TaskState.ERROR),
+        (TaskState.SUCCESS, TaskState.ABOLISHED),
+        (TaskState.ABOLISHED, TaskState.FAILURE),
+        (TaskState.ABOLISHED, TaskState.ERROR),
+        (TaskState.ABOLISHED, TaskState.OVERDUE),
+        (TaskState.ABOLISHED, TaskState.SKIPPED),
+        (TaskState.ABOLISHED, TaskState.CANCELLED),
+        (TaskState.ABOLISHED, TaskState.SUCCESS),
+        (TaskState.CANCELLED, TaskState.SKIPPED),
+        (TaskState.SKIPPED, TaskState.CANCELLED),
+        (TaskState.OVERDUE, TaskState.FAILURE),
+        (TaskState.FAILURE, TaskState.OVERDUE),
+        (TaskState.OVERDUE, TaskState.ERROR),
+        (TaskState.FAILURE, TaskState.ERROR),
+        (TaskState.ERROR, TaskState.FAILURE),
+        (TaskState.ERROR, TaskState.OVERDUE),
+        (TaskState.SKIPPED, TaskState.SUCCESS),
     ],
 )
-def test_rank_settlement_outcomes(first, later, expected):
+def test_replace_settlement_outcomes(first, later):
     """Apply operator decisions and execution results in settlement order.
 
     :param first: Initial result of the balance import.
     :param later: Outcome after another request to reconcile the ledger.
-    :param expected: Best terminal state after both requests have settled.
     :returns: None.
-    :raises AssertionError: An active request exposes stale evidence or a tier loses priority.
+    :raises AssertionError: An active request exposes stale evidence or a new result is lost.
     """
     ledger = TaskInstance(TaskSpec(BALANCE), first)
     for phase in (
@@ -108,7 +105,7 @@ def test_rank_settlement_outcomes(first, later, expected):
         ledger.update_phase(phase)
         assert ledger.state == phase and ledger.result_id is None
     ledger.update_phase(later)
-    assert ledger.state == expected
+    assert ledger.state == later
 
 
 def test_reject_unrelated_or_pending_balances():

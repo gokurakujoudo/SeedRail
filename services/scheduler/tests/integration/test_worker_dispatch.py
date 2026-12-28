@@ -175,7 +175,9 @@ def test_skip_abolish_and_invalid_commands():
     )
     assert not frame.dispatches
     assert scheduler.tasks[VENDOR].state == TaskState.ABOLISHED
-    assert scheduler.executions[vendor].state == TaskState.SUCCESS
+    entry = scheduler.executions[vendor]
+    assert entry.state == TaskState.ABOLISHED and entry.outcome == TaskState.SUCCESS
+    assert entry.exit_code == 2 and entry.corrections[0].previous == TaskState.SUCCESS
     assert scheduler.tasks[ALERT].decision.verdict == DependencyVerdict.IMPOSSIBLE
     assert scheduler.get_next_time() is None
     scheduler.post_events(

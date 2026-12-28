@@ -1,4 +1,8 @@
 import { vi } from 'vitest'
+import { configure } from '@testing-library/react'
+
+// A session and its first query must both resolve before the workspace accepts input.
+configure({ asyncUtilTimeout: 4500 })
 export const taskKey = { task_instance_id: 'valuation.A', as_of_date: '2026-02-09' }
 export const fridayKey = { task_instance_id: 'quotes', as_of_date: '2026-02-06' }
 export const logTime = '2026-02-09T09:00:00Z'
@@ -46,7 +50,6 @@ export const taskRow = {
   owner: null,
   active_id: 2,
   latest_id: 2,
-  best_result: { state: 'Success', task_instance_version: 0, execution_id: 1 },
   reason: 'waiting_for_worker',
   state: 'Ready',
   actions: ['cancel', 'skip'],

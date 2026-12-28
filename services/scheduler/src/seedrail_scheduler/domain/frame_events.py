@@ -32,7 +32,7 @@ class StateChange:
 
     :param key: Logical task that changed state.
     :param before: Previously visible instance state.
-    :param after: New instance state after aggregation.
+    :param after: Instance state supplied by the latest execution.
     :param reason: Cause of the transition.
     """
 
@@ -57,6 +57,7 @@ class SchedulerFrame:
     :param warnings: Conditions that need operator attention.
     :param occupied: Reserved slots per worker after dispatch.
     :param receipts: Decisions for imported definitions in submission order.
+    :param recovered: Attempts created or adjusted by a confirmed recovery.
     :param stop_requests: Dispatched executions awaiting confirmation from their workers.
     :param notifications: Execution and instance events in creation order.
     :param control_errors: One result per control, empty for accepted actions.
@@ -76,6 +77,7 @@ class SchedulerFrame:
     warnings: list[str] = field(default_factory=list[str])
     occupied: dict[str, int] = field(default_factory=dict[str, int])
     receipts: list[ImportReceipt] = field(default_factory=list[ImportReceipt])
+    recovered: list[int] = field(default_factory=list[int])
     stop_requests: list[int] = field(default_factory=list[int])
     control_errors: list[str] = field(default_factory=list[str])
     next_at: datetime | None = None

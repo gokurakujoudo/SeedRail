@@ -9,6 +9,7 @@ from seedrail_contracts.dependency_order import iterate_targets
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import parse_batch
 from seedrail_scheduler.domain.execution_records import TaskInstance
+from seedrail_scheduler.runtime.seed_decisions import decide_revision
 
 from .grid_queries import GridQueries
 from .runtime_access import RuntimeAccess
@@ -32,8 +33,8 @@ class SeedRoutes(GridQueries):
             last.dispatched_at,
             last.accepted_at,
             last.stop_reason,
-            task.phase,
-            task.state,
+            task.manual_revision,
+            task.correction_count,
         )
         return sha256(json.dumps(facts, default=str).encode()).hexdigest()
 
@@ -112,6 +113,9 @@ class SeedRoutes(GridQueries):
                 or self.engine.conflicts_with_scope(spec.key, batch.scope)
             )
             restricted = any(not reader.permits_key(k) for k in iterate_targets(spec.depends))
+            decision, reason = decide_revision(
+                batch, spec, self.engine.versions.get(spec.key, []), self.engine.executions
+            )
             rows.append(
                 dict(
                     key=spec.key,
@@ -121,8 +125,9 @@ class SeedRoutes(GridQueries):
                     else "added"
                     if not old
                     else "unchanged"
-                    if old.get_registered_spec() == spec
+                    if decision != "replace"
                     else "replaced",
+                    reason=None if conflict else reason,
                     not_before=spec.not_before,
                     depends=None if restricted else spec.depends,
                     restricted=restricted,
@@ -183,7 +188,7 @@ class SeedRoutes(GridQueries):
         # An overwrite must reserve its observed Seeder in this frame.
         if expected >= 0 and (
             any(self.engine.has_pending_key(spec.key) for spec in batch.tasks)
-            or self.engine.has_graph_conflict(batch.tasks)
+            or self.engine.has_graph_conflict(self.engine.select_revisions(batch)[0])
         ):
             raise ProtocolError("version_pending")
         rows = self.engine.submit_batch("desk." + submission, batch, at)

@@ -183,7 +183,7 @@ class LocalWorker:
         """
         with self.lock:
             self.check_owner()
-            if request.worker != self.name or reason not in ("cancel", "supersede"):
+            if request.worker != self.name or reason not in ("cancel", "supersede", "interrupt"):
                 raise ValueError(
                     f"Check Worker {request.worker} and stop reason {reason} for execution {request.execution_id}."
                 )

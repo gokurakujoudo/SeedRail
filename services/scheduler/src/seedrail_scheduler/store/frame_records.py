@@ -94,11 +94,16 @@ def save_frame(
     """
     versions = {(event.key, event.task_instance_version) for event in frame.notifications}
     versions.update((key, runtime.tasks[key].task_instance_version) for key in frame.evaluations)
+    versions.update(
+        (runtime.executions[eid].key, runtime.executions[eid].task_instance_version)
+        for eid in frame.recovered
+    )
     for key, version in sorted(versions):
         save_instance(db, runtime.versions[key][version])
     ids = {e.execution_id for e in frame.notifications if e.execution_id is not None}
     ids.update(e.execution_id for e in frame.dispatches)
     ids.update(frame.stop_requests)
+    ids.update(frame.recovered)
     ids.update(
         e.execution_id
         for e in frame.events

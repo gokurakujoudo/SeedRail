@@ -252,7 +252,7 @@ it('reports an unavailable successor instead of presenting an old result', async
   expect(screen.queryByText('模板未激活或已禁用')).toBeNull()
 })
 
-it('follows the active or best result without changing the historical definition', async () => {
+it('follows the active or previous execution without changing the historical definition', async () => {
   const net = openGrid()
   net.data.executions = {
     ...observed,
@@ -263,12 +263,12 @@ it('follows the active or best result without changing the historical definition
         manual_action: 'force_rerun',
         definition: { task_id: 'seeder', expected_exit_codes: [0], parameters: {} },
       },
-      { ...initialRun, execution_id: 2, inputs: [], dispatched_at: logTime },
+      { ...initialRun, execution_id: 2, execution_number: 2, inputs: [], dispatched_at: logTime },
     ],
   }
   await click(/活动执行/)
   await screen.findByText('无依赖')
-  await click(/最佳结果/)
+  await click(/#1 · v0/)
   await screen.findByText('人工绕过依赖')
   await screen.findByText(/离线导入/)
   expect(location.hash).toContain('run=1')

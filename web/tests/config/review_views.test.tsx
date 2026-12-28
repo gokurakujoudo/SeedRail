@@ -77,7 +77,7 @@ const round = {
   before: '09:00',
   source: '09:30',
   samples: [sample],
-  checks: [{ attempt: 1, checker: '0.0.11', status: 'partial', results: [paired] }],
+  checks: [{ attempt: 1, checker: '0.0.12', status: 'partial', results: [paired] }],
   events: [
     {
       id: 1,

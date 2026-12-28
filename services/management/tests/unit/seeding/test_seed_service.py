@@ -241,18 +241,18 @@ def test_advance_market_calendar(tmp_path):
             assert (await desk.get("seeders")).json()["groups"][0]["status"] == "paused"
             plan = (await desk.get("seeders/preview", params=params)).json()
             assert plan["status"] == "existing_seeder" and len(plan["items"]) == 1
+            assert plan["items"][0]["change"] == "unchanged"
+            assert "paused" in plan["items"][0]["reason"]
             result = await send_action(desk, "seeders/advance", body, auth)
             actual = (await desk.get("seeders/preview", params=params)).json()
-            assert (
-                actual["kind"] == "actual"
-                and actual["items"][0]["key"]["task_instance_id"] == "pricing.UK.prices"
-            )
+            row = actual["items"][0]
+            assert actual["kind"] == "actual"
+            assert row["key"]["task_instance_id"] == "pricing.UK.prices"
             assert result["reason"] == "existing_seeder" and result["status"] == "registered"
+            assert row["status"] == "unchanged" and row["reason"] == plan["items"][0]["reason"]
             assert engine.tasks[monday].task_instance_version == 0
-            assert (
-                engine.tasks[InstanceKey("pricing.UK.prices", monday.as_of_date)].spec.argv[1]
-                == "exchange"
-            )
+            prices = InstanceKey("pricing.UK.prices", monday.as_of_date)
+            assert engine.tasks[prices].spec.argv[1] == "manual"
             assert (await send_action(desk, "seeders/advance", body, auth))[
                 "status"
             ] == "registered"

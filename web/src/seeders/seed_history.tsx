@@ -155,7 +155,7 @@ function BatchReceipt({ run }: { run: SeedRun }) {
               <th>处理</th>
               <th>原版本</th>
               <th>目标版本</th>
-              <th>提交时需关闭的执行</th>
+              <th>换版前最后一次执行</th>
             </tr>
           </thead>
           <tbody>

@@ -78,6 +78,34 @@ function getSuggestions(prefix: string, types: Map<string, string>) {
   return entries
 }
 
+function readPrefix(model: LclModel, line: number, prefix: string) {
+  for (let i = line - 1; i > 0; i--) {
+    const text = model.getLineContent(i)
+    const end = scanLine(text)
+      .filter((t) => t.scope !== 'comment')
+      .at(-1)
+    if (end?.text !== '\\') break
+    prefix = text.slice(0, end.start) + ' ' + prefix
+  }
+  return prefix
+}
+
+function readHoverToken(line: string, column: number) {
+  const target = column - 1
+  const token = scanLine(line).find((t) => t.start <= target && target < t.start + t.text.length)
+  if (token && /^(?:f|fr|rf)["']/i.test(token.text)) {
+    for (const match of token.text.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
+      if (!match[1]) continue
+      const offset = token.start + match.index + 1
+      const inner = scanLine(match[1]).find(
+        (t) => offset + t.start <= target && target < offset + t.start + t.text.length,
+      )
+      if (inner) return { ...inner, start: offset + inner.start }
+    }
+  }
+  return token
+}
+
 function getAnalysis(model: LclModel) {
   return results.get(model) ?? analyzeTemplate(model.getValue())
 }
@@ -135,11 +163,16 @@ function registerLanguage(api: MonacoApi) {
         startColumn: word.startColumn,
         endColumn: word.endColumn,
       }
-      const options = getSuggestions(prefix, getAnalysis(model).types)
+      const options = getSuggestions(readPrefix(model, position.lineNumber, prefix), getAnalysis(model).types)
       const kinds = languages.CompletionItemKind
       const suggestions = Array.from(options, ([label, item], index) => {
-        const callable = item.args !== undefined
-        const suffix = callable && line[position.column - 1] !== '(' ? (item.args ? '($0)' : '()') : ''
+        const callable = item.args !== undefined || item.type.startsWith('callable(')
+        const suffix =
+          callable && line[position.column - 1] !== '('
+            ? item.args === '' || item.type.startsWith('callable()')
+              ? '()'
+              : '($0)'
+            : ''
         return {
           label,
           range,
@@ -147,7 +180,7 @@ function registerLanguage(api: MonacoApi) {
           insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
           sortText: String(index).padStart(5, '0'),
           kind: callable ? kinds.Function : item.type === 'keyword' ? kinds.Keyword : kinds.Field,
-          detail: callable ? `${label}(${item.args}) → ${item.type}` : item.type,
+          detail: item.args !== undefined ? `${label}(${item.args}) → ${item.type}` : item.type,
           documentation: item.description,
         }
       })
@@ -157,15 +190,24 @@ function registerLanguage(api: MonacoApi) {
   languages.registerHoverProvider('lcl', {
     provideHover(model, position) {
       const line = model.getLineContent(position.lineNumber)
-      const token = scanLine(line).find((t) => t.start < position.column && position.column <= t.start + t.text.length)
+      const token = readHoverToken(line, position.column)
       if (!token || token.scope === 'comment') return
-      const { types } = getAnalysis(model)
+      const { types, hints } = getAnalysis(model)
       const name = token.text
-      const item = getField(name) ?? findSymbol(name, types)
-      const type = types.get(name) ?? item?.type ?? token.type
+      const field = getField(name)
+      const item = field ?? findSymbol(name, types)
+      const type =
+        hints.get(position.lineNumber + ':' + token.start) ??
+        types.get(name) ??
+        (item?.args !== undefined ? 'callable(' + item.args + ') → ' + item.type : item?.type) ??
+        token.type
       if (!type) return
       const title = token.type ? type : name + ' · ' + type
       const contents = [{ value: '`' + title + '`' }]
+      if (field && field.type !== type) {
+        const expected = name.endsWith('.default') ? (types.get(name.split('.')[1]) ?? field.type) : field.type
+        contents.push({ value: '字段类型 `' + expected + '`' })
+      }
       if (item) contents.push({ value: item.description })
       return { contents }
     },

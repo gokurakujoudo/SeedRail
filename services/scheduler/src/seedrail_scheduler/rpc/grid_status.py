@@ -22,6 +22,9 @@ def read_cell_status(reader: RuntimeAccess, versions: list[TaskInstance]) -> dic
     detail = reader.permits_task(task, True)
     complete = detail and all(reader.permits_task(version, True) for version in versions[:-1])
     return dict(
+        phase="history"
+        if not task.active_id or reader.engine.executions[task.active_id].dispatch_seq
+        else "future",
         state_changed_at=reader.engine.state_changed_at.get(identity),
         limited=not detail,
         retry_at=task.retry_at if detail else None,

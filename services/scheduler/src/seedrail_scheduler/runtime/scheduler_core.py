@@ -4,10 +4,11 @@ import heapq
 from dataclasses import replace
 from datetime import datetime
 
+from seedrail_contracts.cascade_requests import CascadeBatch
 from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import (
-    TERMINAL_STATES,
+    CLOSED_STATES,
     TaskSpec,
     TaskState,
     normalize_instant,
@@ -101,11 +102,16 @@ class StepScheduler(VersionScheduler):
             ExecutionFinished,
             DispatchExpired,
             ExecutionSuperseded,
+            CascadeBatch,
             TaskControl,
             TaskWakeup,
         ):
-            if kind is TaskControl:
+            if kind is CascadeBatch:
                 self.complete_requests()
+            if kind is TaskControl:
+                self.complete_recoveries()
+                # A released recovery can be the final live event for a queued import.
+                self.process_requests()
             for event in events:
                 if isinstance(event, kind):
                     self._apply_event(event)
@@ -168,6 +174,8 @@ class StepScheduler(VersionScheduler):
                         self.current_frame.reconcile.append(task.active_id)
             case TaskWakeup(key):
                 self._dirty.add(key)
+            case CascadeBatch():
+                self.reserve_recovery(event)
             case TaskControl():
                 frame = self.current_frame
                 start = len(frame.rejected)
@@ -184,14 +192,19 @@ class StepScheduler(VersionScheduler):
         :param task: Task affected by a change in this frame.
         :returns: None. An impossible dependency stays in ``WaitDependency``.
         """
-        if task.phase in TERMINAL_STATES or task.phase == TaskState.PAUSED:
+        if (
+            task.spec.key in self.switching
+            or task.phase in CLOSED_STATES
+            or task.phase == TaskState.PAUSED
+        ):
             return
         assert task.active_id is not None
         pending = self.executions[task.active_id]
         if pending.manual_action or pending.dispatched_at:
             return
         spec = task.spec
-        if spec.deadline and self.current_frame.at > spec.deadline:
+        deadline = pending.deadline_override or spec.deadline
+        if deadline and self.current_frame.at > deadline:
             self.finish_execution(task, TaskState.OVERDUE)
             return
         if pending.dispatch_seq:

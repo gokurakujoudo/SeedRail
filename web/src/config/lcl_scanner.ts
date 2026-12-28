@@ -27,7 +27,7 @@ export function scanLine(text: string, line = 1): SourceToken[] {
       const entry = nativeCatalog.get(word)
       let scope = 'identifier'
       if (languageKeywords.has(word) || ['using', 'import'].includes(word)) scope = 'keyword'
-      else if (entry) scope = entry.type === word || entry.type === 'BDCalendar' ? 'type' : 'predefined'
+      else if (entry) scope = entry.type === word ? 'type' : 'predefined'
       else if (fieldCatalog.has(word) || /^(tasks|parameters|seeder)\./.test(word)) scope = 'attribute.name'
       else if (/^(?:FRAME_PROXY|NEED_OVERRIDE|RUNTIME_OVERRIDE)$/.test(word)) scope = 'constant'
       return { ...token, scope }

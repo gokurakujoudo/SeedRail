@@ -62,9 +62,6 @@ class InstanceGraph:
         for key, spec in changes.items():
             history = self.versions[key]
             task = TaskInstance(spec, task_instance_version=len(history), source=source)
-            if history:
-                # Only one version can execute, so completion order also breaks all ties.
-                task.best_result = history[-1].best_result
             history.append(task)
             self.tasks[key] = task
         self.upstream = combined

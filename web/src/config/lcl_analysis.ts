@@ -1,10 +1,10 @@
 import type { IRange } from 'monaco-editor'
 import { getField, hostNames, initialStates, nativeCatalog, scalarTypes } from './lcl_catalog'
 import { checkBinding, scanLine, SourceToken } from './lcl_scanner'
-import { findSymbol, inferExpression } from './lcl_types'
+import { acceptsType, findSymbol } from './lcl_types'
+import { inferFields, type FieldDeclaration } from './lcl_inference'
 
 type StaticIssue = IRange & { message: string; first?: SourceToken }
-type FieldDeclaration = { key: SourceToken; value: SourceToken[] }
 type ReportIssue = (token: SourceToken, reason: string, first?: SourceToken) => void
 const closer = new Map([
   ['(', ')'],
@@ -176,8 +176,7 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
   }
   const expected = field === 'default' && section === 'parameters' ? types.get(name) : metadata?.type
   if (!expected || !actual || actual === 'unknown' || expected === 'unknown') return
-  if (actual === 'list' && expected.startsWith('list[')) return
-  if (!actual.split(' | ').every((type) => expected.split(' | ').includes(type)))
+  if (!acceptsType(expected, actual))
     report(
       first,
       `${path} expects ${expected}. Found ${actual}.` +
@@ -224,17 +223,7 @@ export function analyzeTemplate(source: string) {
     }
   }
 
-  // Bound work on cyclic references and deep helper chains. Dynamic values stay unknown.
-  for (let pass = 0; pass < 12; pass++) {
-    let changed = false
-    for (const [name, { value }] of definitions) {
-      if (types.has(name) && types.get(name) !== 'unknown') continue
-      const kind = inferExpression(value, types)
-      types.set(name, kind)
-      if (kind !== 'unknown') changed = true
-    }
-    if (!changed) break
-  }
+  const hints = inferFields(definitions, types, report)
 
   const origin = { line: 1, start: 0, text: ' ', scope: '' }
   if (!definitions.has('task_group_template_id')) report(origin, 'Declare task_group_template_id as a string.')
@@ -253,5 +242,5 @@ export function analyzeTemplate(source: string) {
     }
   }
   for (const row of definitions.values()) validateField(row, types, report)
-  return { issues, types, keys: declarations.map((row) => row.key) }
+  return { issues, types, hints, keys: declarations.map((row) => row.key) }
 }

@@ -65,8 +65,7 @@ class GridScope:
         self.restricted: set[InstanceKey] = set()
         self.parents: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
         self.children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
-        self.prior_parents: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
-        self.prior_children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
+        self.planned_children: dict[InstanceKey, set[InstanceKey]] = defaultdict(set)
         self.planned: dict[InstanceKey, set[InstanceKey]] = {}
 
     def add_projections(self, projected: dict[InstanceKey, set[InstanceKey]]) -> None:
@@ -78,10 +77,10 @@ class GridScope:
         self.planned = projected
         for child, parents in projected.items():
             for parent in parents:
-                self.prior_children[parent].add(child)
+                self.planned_children[parent].add(child)
 
     def find_neighbors(self, key: InstanceKey, direction: GridDirection) -> Iterator[InstanceKey]:
-        """Join current definitions to visible dispatches from superseded versions.
+        """Join current definitions to authorized predictions.
 
         :param key: Authorized source cell.
         :param direction: Which adjacency list to inspect.
@@ -89,11 +88,9 @@ class GridScope:
         """
         graph = self.reader.engine.graph
         if direction == "upstream":
-            neighbors = self.prior_parents.get(key, set()).union(
-                self.planned[key] if key in self.planned else graph.upstream[key]
-            )
+            neighbors = self.planned[key] if key in self.planned else graph.upstream[key]
         else:
-            neighbors = self.prior_children.get(key, set()).union(graph.downstream.get(key, ()))
+            neighbors = self.planned_children.get(key, set()).union(graph.downstream.get(key, ()))
         for target in sorted(neighbors):
             if target in self.planned:
                 yield target

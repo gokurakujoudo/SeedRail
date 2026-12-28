@@ -130,8 +130,10 @@ def run_suite(suite: str, wheel: bool, match: str = "") -> None:
         if match:
             run_module(root, "pytest", *args, "-k", match)
         elif suite == "unit":
-            run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
-            run_module(root, "coverage", "report", "--rcfile", config)
+            try:
+                run_module(root, "coverage", "run", "--rcfile", config, "-m", "pytest", *args)
+            finally:
+                run_module(root, "coverage", "report", "--rcfile", config)
         else:
             run_module(root, "pytest", *args)
     if root.exists():

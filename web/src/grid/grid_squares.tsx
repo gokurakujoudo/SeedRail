@@ -56,6 +56,10 @@ function InstanceTip({ cell, related, absent }: { cell: GridCell; related: GridL
       </div>
       {!cell.masked && (
         <>
+          <div>
+            {cell.phase === 'future' ? '未来 · 已登记，未派发' : '历史 · 最新执行'}
+            {cell.attempts ? ' #' + cell.attempts : ''}
+          </div>
           <dl>
             <dt>状态更新</dt>
             <dd>{showTime(cell.state_changed_at || '')}</dd>
@@ -171,6 +175,7 @@ export function GridSquares({
           className="matrixCell"
           style={{ left: x + (width - square) / 2, top: y + (height - square) / 2 }}
           key={id}
+          data-phase={t.masked ? undefined : t.phase}
           data-state={t.state}
           data-anchor={t.key.task_instance_id === anchor}
           aria-pressed={id === focus}

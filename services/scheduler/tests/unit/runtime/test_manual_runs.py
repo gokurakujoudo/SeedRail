@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from scenarios.cash_scenario import BALANCE, CASH_WORKER, CUTOFF, MINUTE
 from scenarios.settlement_scenario import make_settlement_key
+from seedrail_contracts.cascade_requests import CascadeBatch, RecoveryItem
 from seedrail_contracts.task_definitions import TaskDependency, TaskSpec, TaskState
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
@@ -18,6 +19,33 @@ from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 MARK = TaskControl(BALANCE, ControlAction.MARK_AS_READY)
 FORCE = TaskControl(BALANCE, ControlAction.FORCE_RERUN)
+
+
+@pytest.mark.parametrize("action", [ControlAction.RESUME, ControlAction.MARK_AS_READY])
+def test_hold_forced_payment(action):
+    """Prevent a duplicate transfer after a desk pauses and releases a forced payment.
+
+    :param action: Resume through the schedule or immediately release the held payment.
+    :returns: None.
+    :raises AssertionError: The same forced attempt acquires automatic retries after a hold.
+    """
+    engine = StepScheduler()
+    payment = TaskSpec(BALANCE, expected_exit_codes=[0], retries=2)
+    engine.post_events(CUTOFF, payment, TaskControl(BALANCE, ControlAction.CANCEL))
+    engine.step_frame()
+    engine.post_events(CUTOFF, FORCE)
+    assert not engine.step_frame().dispatches
+    hold = RecoveryItem(2, TaskState.READY, True, None)
+    engine.post_events(CUTOFF, CascadeBatch("bank", "hold", "approved", (hold,)))
+    engine.step_frame()
+    assert engine.tasks[BALANCE].state == TaskState.PAUSED
+    engine.post_events(CUTOFF + MINUTE, CASH_WORKER, TaskControl(BALANCE, action))
+    (run,) = engine.step_frame().dispatches
+    assert run.execution_id == 2
+    engine.post_events(CUTOFF + MINUTE, ExecutionStarted(2), ExecutionFinished(2, 1))
+    assert not engine.step_frame().dispatches
+    assert engine.tasks[BALANCE].state == TaskState.FAILURE and len(engine.executions) == 2
+    assert engine.executions[2].forced_rerun
 
 
 @pytest.mark.parametrize("wait_for_time", [False, True])
@@ -161,8 +189,9 @@ def test_expire_retry_without_worker_confirmation():
     assert expiry.at == CUTOFF + MINUTE + timedelta.resolution
     assert not expiry.reconcile and expiry.completed[0].execution_id == 2
     assert expiry.completed[0].outcome == TaskState.OVERDUE
-    assert scheduler.tasks[BALANCE].state == TaskState.FAILURE
-    assert scheduler.tasks[BALANCE].result_id == 1
+    assert scheduler.tasks[BALANCE].state == TaskState.OVERDUE
+    assert scheduler.tasks[BALANCE].result_id == 2
+    assert scheduler.executions[1].outcome == TaskState.FAILURE
     assert scheduler.tasks[BALANCE].active_id is None
     assert scheduler.get_next_time() is None
 

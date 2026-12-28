@@ -128,7 +128,7 @@ def test_retain_dispatch_links(tmp_path):
             )
             grid = (await desk.get("grid?anchor=publish")).json()
             report = grid["items"][-1]
-            assert grid["total"] == 52
+            assert grid["total"] == 52 and report["phase"] == "history"
             assert report["more"] and len(report["inputs"]) == 50
             assert report["evidence_parents"] == [item["key"] for item in grid["items"][:-1]]
             assert report["inputs"][0]["input"]["key"]["task_instance_id"] == "ledger.01"
@@ -143,7 +143,7 @@ def test_retain_dispatch_links(tmp_path):
             engine.submit_batch("daily-adjustment", replacement)
             for rights, expected in [
                 ("task_execute@clearing", 1),
-                ("task_execute@clearing,task_view@fund", 52),
+                ("task_execute@clearing,task_view@fund", 1),
             ]:
                 token = desk.service.store.set_access(parse_grants("dealer", rights))
                 restricted = (
@@ -155,6 +155,6 @@ def test_retain_dispatch_links(tmp_path):
                 assert restricted["total"] == expected
                 assert len(summary["evidence_parents"]) == expected - 1
                 assert summary["inputs"] == [] and not summary["more"]
-                assert not summary["candidate_parents"]
+                assert not summary["candidate_parents"] and summary["phase"] == "future"
 
     asyncio.run(run_scenario(tmp_path, close_books))

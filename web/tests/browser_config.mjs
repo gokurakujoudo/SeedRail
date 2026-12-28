@@ -1,6 +1,6 @@
 import { verifyHeader } from './compact_headers.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
-import { inspectFormatting } from './config/editor_journey.mjs'
+import { inspectComparison, inspectFormatting } from './config/editor_journey.mjs'
 import assert from 'node:assert/strict'
 import { inspectReviewLinks } from './config/version_graph.mjs'
 import { chromium } from 'playwright-core'
@@ -148,10 +148,7 @@ try {
   await bob.getByLabel('左侧版本').selectOption({ label: '伦敦' })
   await bob.getByLabel('右侧版本').selectOption({ label: '纽约' })
   await button(bob, '比较版本').click()
-  await bob.locator('.monaco-diff-editor').waitFor()
-  await bob.waitForFunction(() =>
-    ['backup', 'exchange'].every((word) => window.monaco.editor.getModels().some((m) => m.getValue().includes(word))),
-  )
+  await inspectComparison(bob)
   await button(bob, '返回源码').click()
   await bob.getByLabel('载入版本').selectOption({ label: '伦敦' })
   await button(bob, '载入编辑区').click()

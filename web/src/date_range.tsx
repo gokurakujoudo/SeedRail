@@ -5,11 +5,7 @@ import './date_range.css'
 
 type DateSpan = { start: string; end: string }
 
-function isDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false
-  const date = new Date(value + 'T00:00:00Z')
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value
-}
+import { isDate, localDate, shiftDay } from './calendar_values'
 
 function getMonth(day: string, offset = 0) {
   // Work on date labels, not on instants in the browser's time zone.
@@ -19,23 +15,23 @@ function getMonth(day: string, offset = 0) {
 }
 
 type PickerProps = DateSpan & {
-  field: React.RefObject<HTMLDivElement | null>
+  field: React.RefObject<HTMLElement | null>
+  single?: boolean
+  clock?: string
   close: (choice?: DateSpan) => void
 }
-function RangeCalendar({ start, end, field, close }: PickerProps) {
-  const now = new Date()
-  const today = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-')
+export function RangeCalendar({ start, end, field, close, single, clock }: PickerProps) {
+  const today = localDate()
+  const [time, setTime] = useState(clock)
+  const [chosen, setChosen] = useState<DateSpan>()
+  const focus = useRef('')
   const first = isDate(start) ? start : isDate(end) ? end : today
   const [month, setMonth] = useState(getMonth(first))
   const [pivot, setPivot] = useState('')
   const [hover, setHover] = useState('')
   const popup = useRef<HTMLDivElement>(null)
   const last = '9999-12-01'
-  const colors = pivot ? [pivot, hover || pivot].sort() : [start, end]
+  const colors = pivot ? [pivot, hover || pivot].sort() : chosen ? [chosen.start, chosen.end] : [start, end]
 
   useLayoutEffect(() => {
     const menu = popup.current!
@@ -47,13 +43,15 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
         (below + menu.offsetHeight < innerHeight ? below : Math.max(6, anchor.top - 4 - menu.offsetHeight)) + 'px'
     }
     position()
+    menu.querySelector<HTMLButtonElement>('[aria-label="' + (focus.current || first) + '"]')?.focus()
+    focus.current = ''
     window.addEventListener('resize', position)
     window.addEventListener('scroll', position, true)
     return () => {
       window.removeEventListener('resize', position)
       window.removeEventListener('scroll', position, true)
     }
-  }, [field, month])
+  }, [field, month, first])
 
   useEffect(() => {
     const outside = (e: Event) => {
@@ -62,6 +60,7 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
     }
     const cancel = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault()
         close()
         field.current?.querySelector('button')?.focus()
       }
@@ -73,15 +72,37 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
       document.removeEventListener('keydown', cancel)
     }
   }, [close, field])
+  function applyChoice() {
+    if (!chosen || time === '') return
+    close(time ? { ...chosen, start: chosen.start + ' ' + (time.length === 5 ? time + ':00' : time) } : chosen)
+    field.current?.querySelector('button')?.focus()
+  }
   function pickDay(day: string) {
-    if (!pivot) {
+    if (!single && !pivot) {
       setPivot(day)
       setHover(day)
+      setChosen(undefined)
       return
     }
-    const [start, end] = [pivot, day].sort()
-    close({ start, end })
-    field.current?.querySelector('button')?.focus()
+    const [start, end] = [pivot || day, day].sort()
+    setChosen({ start, end })
+    setPivot('')
+  }
+  function moveDay(e: React.KeyboardEvent, day: string) {
+    const offsets: Record<string, number> = { ArrowUp: -7, ArrowDown: 7, ArrowLeft: -1, ArrowRight: 1 }
+    if (e.key === 'Enter' && chosen && [chosen.start, chosen.end].includes(day)) {
+      e.preventDefault()
+      applyChoice()
+    }
+    if (!offsets[e.key]) return
+    e.preventDefault()
+    const next = shiftDay(day, offsets[e.key])
+    const target = popup.current!.querySelector<HTMLButtonElement>('[aria-label="' + next + '"]')
+    if (target && !(innerWidth <= 540 && getMonth(next) !== month)) target.focus()
+    else {
+      focus.current = next
+      setMonth(getMonth(next))
+    }
   }
   function renderMonth(value: string) {
     const date = new Date(value)
@@ -110,6 +131,7 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
               data-inside={day > colors[0] && day < colors[1]}
               onMouseEnter={() => setHover(day)}
               onFocus={() => setHover(day)}
+              onKeyDown={(e) => moveDay(e, day)}
               onClick={() => pickDay(day)}
             >
               {i + 1}
@@ -120,7 +142,7 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
     )
   }
   return createPortal(
-    <div className="rangeCalendar" ref={popup} role="dialog" aria-label="选择业务日期范围">
+    <div className="rangeCalendar" ref={popup} role="dialog" aria-label={single ? '选择日期' : '选择业务日期范围'}>
       <div className="rangeTools">
         <button
           type="button"
@@ -130,7 +152,7 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
         >
           <ChevronLeft size={16} />
         </button>
-        <span aria-live="polite">{pivot ? pivot + ' 起 · 选择另一端' : '选择起止日期'}</span>
+        <span aria-live="polite">{pivot ? pivot + ' 起 · 选择另一端' : single ? '选择日期' : '选择起止日期'}</span>
         <button type="button" className="textButton" onClick={() => setMonth(getMonth(today))}>
           回到本月
         </button>
@@ -145,19 +167,71 @@ function RangeCalendar({ start, end, field, close }: PickerProps) {
       </div>
       <div className="rangeMonths">
         {renderMonth(month)}
-        {month !== last && renderMonth(getMonth(month, 1))}
+        {!single && month !== last && renderMonth(getMonth(month, 1))}
+      </div>
+      <div className="calendarActions">
+        {time !== undefined && (
+          <input
+            aria-label="本地时间"
+            type="time"
+            step="1"
+            value={time}
+            onChange={(e) => {
+              setTime(e.target.value)
+              if (!chosen && isDate(start)) setChosen({ start, end })
+            }}
+          />
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setMonth(getMonth(today))
+            setPivot('')
+            setChosen({ start: today, end: today })
+          }}
+        >
+          今天
+        </button>
+        {!single && (
+          <button
+            type="button"
+            onClick={() => {
+              setMonth(getMonth(shiftDay(today, -6)))
+              setPivot('')
+              setChosen({ start: shiftDay(today, -6), end: today })
+            }}
+          >
+            近 7 天
+          </button>
+        )}
+        <span>{chosen && (single ? chosen.start : chosen.start + ' 至 ' + chosen.end)}</span>
+        <button type="button" className="primary" disabled={!chosen || time === ''} onClick={applyChoice}>
+          应用日期
+        </button>
       </div>
     </div>,
-    document.body,
+    field.current?.closest('dialog') ?? document.body,
   )
 }
 
-function DateField(initial: DateSpan) {
+type DateRangeOptions = { startLabel?: string; endLabel?: string; onChange?: (span: DateSpan) => void; label?: string }
+function DateField({
+  start,
+  end,
+  onChange,
+  startLabel = '起始日',
+  endLabel = '截至',
+  label = '业务日期范围',
+}: DateSpan & DateRangeOptions) {
+  const initial = { start, end }
   const [span, setSpan] = useState(initial)
   const [open, setOpen] = useState(false)
   const field = useRef<HTMLDivElement>(null)
   function closeMenu(choice?: DateSpan) {
-    if (choice) setSpan(choice)
+    if (choice) {
+      setSpan(choice)
+      onChange?.(choice)
+    }
     setOpen(false)
   }
   function renderInput(name: keyof DateSpan, title: string) {
@@ -183,13 +257,13 @@ function DateField(initial: DateSpan) {
         onClick={() => setOpen(true)}
         onChange={(e) => {
           setOpen(false)
-          setSpan({ ...span, [name]: e.target.value })
+          closeMenu({ ...span, [name]: e.target.value })
         }}
       />
     )
   }
   return (
-    <div className="dateRange" ref={field} role="group" aria-label="业务日期范围">
+    <div className="dateRange" ref={field} role="group" aria-label={label}>
       <button
         type="button"
         aria-label="选择日期段"
@@ -200,9 +274,9 @@ function DateField(initial: DateSpan) {
       >
         <CalendarRange size={16} />
       </button>
-      {renderInput('start', '起始日')}
+      {renderInput('start', startLabel)}
       <span aria-hidden="true">至</span>
-      {renderInput('end', '截至')}
+      {renderInput('end', endLabel)}
       <button
         type="button"
         aria-label="清空日期段"
@@ -217,6 +291,6 @@ function DateField(initial: DateSpan) {
   )
 }
 
-export function DateRange({ start = '', end = '' }: Partial<DateSpan>) {
-  return <DateField key={start + '/' + end} start={start} end={end} />
+export function DateRange({ start = '', end = '', ...props }: Partial<DateSpan> & DateRangeOptions) {
+  return <DateField {...props} key={props.onChange ? 'edit' : start + '/' + end} start={start} end={end} />
 }

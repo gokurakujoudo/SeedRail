@@ -1,10 +1,10 @@
-# SeedRail 0.0.11 本机 Worker 与 Process Wrapper
+# SeedRail 0.0.12 本机 Worker 与 Process Wrapper
 
 本阶段可以在 Windows 10 x64 和 Python 3.14 上独立运行真实命令。宿主通过 `LocalWorker` 提交、查询和停止执行。Worker 使用自己的目录和 SQLite 文件，可以与 Scheduler 同机运行。启动[本机通信服务](local-rpc.md)后，Worker 会向 Scheduler 注册、发送心跳并补报结果。当前 Monitor 的接收端是本地回调。
 
 ## 如何运行
 
-在仓库根目录用项目虚拟环境安装 `packages/contracts` 和 `services/worker`。两个包同为 0.0.11。Worker 的运行依赖中没有 Scheduler 或 Seeder。
+在仓库根目录用项目虚拟环境安装 `packages/contracts` 和 `services/worker`。两个包同为 0.0.12。Worker 的运行依赖中没有 Scheduler 或 Seeder。
 
 ```powershell
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/worker
@@ -52,7 +52,7 @@ with LocalWorker(Path("east-data"), "east", 2, monitor=print) as worker:
 3. [执行池](../services/worker/src/seedrail_worker/wrapper_pool.py)先提交本地预约，再为该槽位创建独立外层 Job，启动一个 Wrapper。内部入口使用 `lclang.cli` 注册的 `wrap -o ticket ...`。入口只接收本地票据，Worker 已经保存了全部命令参数。票据只能领取一次。
 4. [Wrapper](../services/worker/src/seedrail_worker/process_wrapper.py)在启动前检查停止请求与截止时间。当前检查以调用系统创建进程前的 UTC 采样为准。等于截止时间允许启动。人工放行绕过启动窗口，仍按单调时钟执行运行超时。业务命令以参数数组启动。Windows 批处理文件有额外的解释器规则，本版拒绝直接提交 .cmd 和 .bat。
 5. 主命令返回后，普通后代仍可能继续写数据。Wrapper 保存主进程退出码，等受管进程全部退出并收完两路日志，才提交一次结果。主命令退出和整树结束的时间是 Wrapper 在本机观测的时刻，检查间隔约为 10 毫秒，系统调度可能延长采样间隔。完成后才允许新尝试占用槽位。
-6. Worker 只报告执行事实。Scheduler 负责实例状态聚合、成功判定、自动重试、换版及事件钩子。已派发的下游保留原证据。事件通知不充当进程停止确认。
+6. Worker 只报告执行事实。Scheduler 负责按最新执行更新实例状态、成功判定、自动重试、换版及事件钩子。已派发的下游保留原证据。事件通知不充当进程停止确认。
 
 | report.reason | 含义和后续 Scheduler 处理 |
 | --- | --- |
