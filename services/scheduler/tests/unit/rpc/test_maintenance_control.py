@@ -117,6 +117,13 @@ async def exercise_maintenance(root):
                 app.driver.accept_pulse(store.read_inventory(lease.session)[0], False)
                 assert (await client.get(path)).json()["drained"]
                 assert not runtime.executions[2].worker
+                for invalid_frame in (str(expected), float(expected), True):
+                    invalid = resume | {"frame": invalid_frame}
+                    for action in ("wait", "resume"):
+                        response = await client.post(path, json=invalid | {"action": action})
+                        assert response.status_code == 422
+                        assert response.json()["code"] == "invalid_input"
+                    assert runtime.maintenance.paused and not runtime.executions[2].worker
                 assert (
                     await client.post(path, json=resume | {"frame": expected + 1})
                 ).status_code == 409

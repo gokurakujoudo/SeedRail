@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 
 import httpx
@@ -23,6 +23,7 @@ from host_ownership import (
     HostOwner,
     check_lock,
     hold_lock,
+    hold_worker_journal,
     inspect_hosts,
     inspect_worker,
     load_deployment,
@@ -117,6 +118,51 @@ async def stop_service(config: DeploymentSettings, owners: dict[str, HostOwner],
     raise RuntimeError(f"Cannot confirm shutdown of {role}. Check port {port} and {root}.")
 
 
+async def start_scheduler(
+    config: DeploymentSettings, owners: dict[str, HostOwner]
+) -> dict[str, object]:
+    """Bind a deployment to its first runtime before allowing any other host to start.
+
+    :param config: Local deployment under the controller lock.
+    :param owners: Verified live hosts, updated if the Scheduler starts.
+    :returns: Live maintenance status for the verified database.
+    :raises OSError: The original database or its identity record cannot be opened.
+    :raises RuntimeError: A peer would reconnect to an unverified runtime.
+    :raises sqlite3.Error: The existing service identity cannot be verified.
+    :raises httpx.HTTPError: The Scheduler could not confirm its identity.
+    """
+    pin = config.root / "scheduler.source"
+    database = (config.root / config.scheduler.database).resolve()
+    expected = pin.read_text(encoding="ascii") if pin.exists() else None
+    if expected is None and owners.keys() - {"scheduler"}:
+        raise RuntimeError(f"Missing {pin}. Verify the original deployment before restarting.")
+    if expected is not None and not database.is_file():
+        raise RuntimeError(
+            f"Cannot find {database}. Restore the original Scheduler database before restarting."
+        )
+    # Keep the original Windows file open until the new host confirms its identity.
+    with database.open("rb") if expected is not None else nullcontext():
+        if expected is not None:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                row = db.execute("SELECT source FROM service_identity").fetchone()
+            if row != (expected,):
+                raise RuntimeError(
+                    f"Runtime at {database} differs from {pin}. Restore the original database."
+                )
+        if "scheduler" not in owners:
+            verify_hosts(config, owners)
+            owners["scheduler"] = await launch_service(config, "scheduler")
+        verify_hosts(config, owners)
+        async with httpx.AsyncClient(trust_env=False) as client:
+            status = (await send_message(client, config.peer, "maintenance")).json()
+        if expected is None:
+            with pin.open("x", encoding="ascii") as stream:
+                stream.write(status["source"])
+        elif status["source"] != expected:
+            raise RuntimeError(f"Scheduler on port {config.peer.port} differs from {pin}.")
+        return status
+
+
 @cli.command(
     "start",
     "Start missing local services without changing the dispatch policy.",
@@ -140,12 +186,14 @@ async def start_services(context: CliContext) -> CliResult:
         pending = [role for role in MODULES if role not in owners]
         if not pending or any(check_port(config.ports[role]) for role in pending):
             return CliResult.fail(f"Services already running or ports occupied. Check {root}.")
-        for role in pending:
+        with hold_worker_journal(config):
+            status = await start_scheduler(config, owners)
+            for role in pending:
+                if role in owners:
+                    continue
+                verify_hosts(config, owners)
+                owners[role] = await launch_service(config, role)
             verify_hosts(config, owners)
-            owners[role] = await launch_service(config, role)
-        verify_hosts(config, owners)
-        async with httpx.AsyncClient(trust_env=False) as client:
-            status = (await send_message(client, config.peer, "maintenance")).json()
         return CliResult.success(
             f"Started {pending}. Runtime {status['source']}, paused={status['paused']}."
         )
@@ -175,7 +223,7 @@ async def stop_services(context: CliContext) -> CliResult:
         dict(
             action="wait",
             source=await context.frame.get("source"),
-            frame=await context.frame.get("frame"),
+            frame=int(str(await context.frame.get("frame"))),
         )
     )
     if context.dryrun:

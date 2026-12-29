@@ -23,7 +23,7 @@ class MaintenanceRequest(WireRecord):
 
     action: Literal["status", "pause", "wait", "resume"]
     source: str = ""
-    frame: int = Field(default=0, ge=0)
+    frame: int = Field(default=0, ge=0, strict=True)
 
     @model_validator(mode="after")
     def validate_target(self) -> MaintenanceRequest:
@@ -92,6 +92,8 @@ class MaintenanceRoutes:
                 unconfirmed=pulse.unconfirmed,
                 blocked=bool(pulse.health.reason),
                 clear=fresh
+                and not pulse.health.reason
+                and pulse.health.available > 0
                 and engine.workers[name].online
                 and not (
                     pulse.active or pulse.pending or pulse.unconfirmed or pulse.health.occupied

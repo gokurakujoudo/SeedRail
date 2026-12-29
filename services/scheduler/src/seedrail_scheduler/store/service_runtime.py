@@ -12,10 +12,8 @@ from seedrail_contracts.rpc_messages import WorkerPulse
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import SeedBatch, encode_batch
 from seedrail_contracts.worker_dispatch import DispatchRequest
-from seedrail_scheduler.domain.execution_records import (
-    SchedulerEvent,
-    TaskExecution,
-)
+from seedrail_scheduler.domain.execution_records import SchedulerEvent, TaskExecution
+from seedrail_scheduler.domain.frame_events import SchedulerFrame
 from seedrail_scheduler.runtime.manual_runs import get_priority
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
@@ -37,6 +35,7 @@ class ServiceRuntime(SQLiteScheduler):
         :raises sqlite3.Error: The runtime cannot be recovered.
         """
         super().__init__(path)
+        self._revocations: set[str] = set()
         self.operations = OperatorRecords(self._db)
         self.source: str = self._db.execute("SELECT source FROM service_identity").fetchone()[0]
         if self.workers:
@@ -89,6 +88,39 @@ class ServiceRuntime(SQLiteScheduler):
             (name, pulse.store_id, pulse.boot, pulse.health.generation),
         )
 
+    def revoke_capacity(self, name: str) -> None:
+        """Remember any online route restored by a failed heartbeat transaction.
+
+        :param name: Worker whose session is no longer valid.
+        :returns: None. Its reservations stay with the original Worker.
+        """
+        self._revocations.add(name)
+
+    def flush_revocations(self) -> None:
+        """Journal lost routes before any timer or input can use stale capacity.
+
+        :returns: None. Rollback leaves the revocations pending for the next write.
+        :raises sqlite3.Error: The Scheduler still cannot persist the offline routes.
+        """
+        self.ensure_recovered()
+        if changes := tuple(
+            replace(w, online=False)
+            for name in sorted(self._revocations)
+            if (w := self.workers.get(name)) and w.online
+        ):
+            assert self.now
+            self._commit_frame(self.now, changes, None)
+        self._revocations.clear()
+
+    def step_frame(self) -> SchedulerFrame:
+        """Revoke failed sessions before processing a due timer.
+
+        :returns: The committed timer frame.
+        :raises sqlite3.Error: The offline routes or timer could not be saved.
+        """
+        self.flush_revocations()
+        return super().step_frame()
+
     def advance_before(self, at: datetime) -> None:
         """Commit earlier timers before validating an operation for this frame.
 
@@ -97,6 +129,7 @@ class ServiceRuntime(SQLiteScheduler):
         :raises sqlite3.Error: A timer frame could not be saved.
         :raises RuntimeError: Another writer advanced the journal.
         """
+        self.flush_revocations()
         while (due := self.get_next_time()) is not None and due < at:
             self.step_frame()
 
@@ -114,6 +147,19 @@ class ServiceRuntime(SQLiteScheduler):
         :raises RuntimeError: Another writer advanced the journal.
         """
         self.advance_before(at)
+        self._commit_frame(at, events, operation)
+
+    def _commit_frame(
+        self, at: datetime, events: tuple[SchedulerEvent, ...], operation: OperatorCommand | None
+    ) -> None:
+        """Write inputs at a frame boundary after all preceding events have settled.
+
+        :param at: Logical time of this frame.
+        :param events: Ordered input batch.
+        :param operation: Optional operator receipt.
+        :returns: None after the transaction commits.
+        :raises sqlite3.Error: The journal could not commit the frame.
+        """
         payload = encode_inputs(events)
         with self._write_revision() as rev:
             for item in (

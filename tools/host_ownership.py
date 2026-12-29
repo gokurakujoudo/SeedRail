@@ -180,6 +180,44 @@ def inspect_hosts(config: DeploymentSettings) -> dict[str, HostOwner]:
     return owners
 
 
+@contextmanager
+def hold_worker_journal(config: DeploymentSettings) -> Generator[None]:
+    """Keep the registered Worker journal in place until startup completes.
+
+    :param config: Local deployment under the controller lock.
+    :yields: Permission to start services with the original or first Worker journal.
+    :raises OSError: The registered Worker journal is missing or inaccessible.
+    :raises sqlite3.Error: A service database cannot provide its identity.
+    :raises RuntimeError: The Worker journal changed or predates the last registration.
+    """
+    runtime = (config.root / config.scheduler.database).resolve()
+    expected = None
+    if runtime.is_file() and runtime.stat().st_size:
+        with closing(sqlite3.connect(runtime.as_uri() + "?mode=ro", uri=True)) as db:
+            expected = db.execute(
+                "SELECT store_id,boot FROM worker_stores WHERE name=?", (config.worker.name,)
+            ).fetchone()
+    if expected is None:
+        yield
+        return
+    journal = (config.root / config.worker.root / "worker.sqlite").resolve()
+    with journal.open("rb"):
+        # Let SQLite undo a crashed write before reading the ID, but never create a store.
+        with closing(sqlite3.connect(journal.as_uri() + "?mode=rw", uri=True)) as db:
+            local = db.execute(
+                """SELECT store_id,boot FROM identity_store,worker
+                WHERE identity_store.id=1 AND worker.id=1 AND name=?""",
+                (config.worker.name,),
+            ).fetchone()
+        # A Worker can restart while the Scheduler is down and register a later boot.
+        if not local or local[0] != expected[0] or local[1] < expected[1]:
+            raise RuntimeError(
+                f"Worker {config.worker.name} at {journal} differs from the registration "
+                f"in {runtime}. Restore the original Worker journal before restarting."
+            )
+        yield
+
+
 def inspect_worker(config: DeploymentSettings) -> tuple[str, int]:
     """Independently confirm the original Worker has nothing left to deliver or execute.
 

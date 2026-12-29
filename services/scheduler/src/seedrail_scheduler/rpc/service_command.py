@@ -57,7 +57,7 @@ async def control_maintenance(context: CliContext) -> CliResult:
         {
             "action": await context.frame.get("action"),
             "source": await context.frame.get("source", ""),
-            "frame": await context.frame.get("frame", 0),
+            "frame": int(str(await context.frame.get("frame", "0"))),
         }
     )
     if context.dryrun:

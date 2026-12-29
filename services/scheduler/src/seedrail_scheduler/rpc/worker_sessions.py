@@ -1,5 +1,6 @@
 """Reconcile Worker generations without borrowing their in-flight slots."""
 
+import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -52,6 +53,7 @@ class WorkerSessions:
         :param register: Whether a new lease was requested.
         :returns: Lease for commands and durable report delivery.
         :raises ProtocolError: Stale boot, conflicting storage or invalid sequence.
+        :raises sqlite3.Error: Registration or capacity could not be persisted.
         """
         health = pulse.health
         name = health.worker
@@ -63,7 +65,11 @@ class WorkerSessions:
         ):
             raise ProtocolError("stale_sequence")
         if register:
-            self.engine.register_store(pulse)
+            try:
+                self.engine.register_store(pulse)
+            except sqlite3.Error:
+                self._discard_session(pulse)
+                raise
             lease = WorkerSession(
                 source=self.engine.source, session=uuid4().hex, generation=health.generation
             )
@@ -89,9 +95,37 @@ class WorkerSessions:
         :param name: Worker whose route should change.
         :param eligible: Whether this session is fresh.
         :returns: None.
+        :raises sqlite3.Error: Storage failed and the Worker must register again.
         """
         pulse = self.links[name].pulse
+        try:
+            self._commit_capacity(pulse, eligible)
+        except sqlite3.Error, RuntimeError, ValueError:
+            self._discard_session(pulse)
+            raise
+
+    def _discard_session(self, pulse: WorkerPulse) -> None:
+        """Keep the last inventory for diagnosis and invalidate the lease.
+
+        :param pulse: Last authenticated inventory for this Worker.
+        :returns: None. The next scheduling decision will exclude this Worker.
+        """
+        name = pulse.health.worker
+        self.last_health[name] = pulse.health
+        self.expired_pulses[name] = pulse
+        self.links.pop(name, None)
+        self.engine.revoke_capacity(name)
+
+    def _commit_capacity(self, pulse: WorkerPulse, eligible: bool) -> None:
+        """Reconcile a capacity observation with the current reservations.
+
+        :param pulse: Authenticated inventory.
+        :param eligible: Whether this session can receive new orders.
+        :returns: None. Persist changes through the frame writer.
+        :raises sqlite3.Error: The journal could not read or update the route.
+        """
         health = pulse.health
+        name = health.worker
         bindings = self.engine.list_bindings(name)
         reserved = {(self.engine.source, x.execution_id, x.dispatch_seq) for x in bindings}
         accepted = {
@@ -107,21 +141,31 @@ class WorkerSessions:
             online=eligible and consistent and not health.reason and health.available > 0,
             managed=True,
         )
+        if not snapshot.online:
+            self.engine.revoke_capacity(name)
+        self.engine.flush_revocations()
         if self.engine.workers.get(name) != snapshot:
             self.engine.commit_inputs(datetime.now(UTC), snapshot)
 
+    def find_silent_workers(self, silence: float) -> list[str]:
+        """Identify stale routes without invalidating a lease during a status read.
+
+        :param silence: Maximum tolerated seconds without a valid heartbeat.
+        :returns: Names checked against the same monotonic instant.
+        """
+        now = time.monotonic()
+        return [name for name, link in self.links.items() if now - link.seen >= silence]
+
     def expire_sessions(self, silence: float) -> None:
-        """Stop new work after silence without closing any reserved attempt.
+        """Commit offline routes before timer catch-up without closing reservations.
 
         :param silence: Maximum tolerated seconds without a valid heartbeat.
         :returns: None.
+        :raises sqlite3.Error: Offline routes remain pending until storage recovers.
         """
-        for name, link in list(self.links.items()):
-            if time.monotonic() - link.seen >= silence:
-                self.update_capacity(name, False)
-                self.last_health[name] = link.pulse.health
-                self.expired_pulses[name] = link.pulse
-                del self.links[name]
+        for name in self.find_silent_workers(silence):
+            self._discard_session(self.links[name].pulse)
+        self.engine.flush_revocations()
 
     def apply_record(self, name: str, item: DeliveryRecord) -> None:
         """Commit confirmed evidence before acknowledging its revision.

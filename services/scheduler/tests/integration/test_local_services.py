@@ -15,6 +15,7 @@ from rpc_examples import make_seed
 from scenarios.incident_hosts import PRICE_WRITER, SCHEDULER, WORKER, prepare_hosts
 from seedrail_contracts.seed_batches import encode_batch
 from seedrail_management.config.config_models import ManagementSettings
+from seedrail_scheduler.store.service_runtime import ServiceRuntime
 from seedrail_worker.windows_jobs import ProcessJob
 from service_hosts import await_condition
 
@@ -133,6 +134,7 @@ def test_local_services(tmp_path):
         assert management.database.exists() and len(list(tmp_path.glob("*.owner"))) == 3
         await_condition(lambda: control.get("maintenance").json()["workers"]["market"]["clear"])
         source = control.get("maintenance").json()["source"]
+        assert (tmp_path / "scheduler.source").read_text() == source
         order = make_seed(tmp_path, code=PRICE_WRITER)
         api.post("seeds?submission_id=prices", content=encode_batch(order)).raise_for_status()
         await_condition(
@@ -190,7 +192,7 @@ def test_local_services_replaced(tmp_path):
     """
     other = tmp_path / "second"
     other.mkdir()
-    with open_deployment(tmp_path) as (_, run_local, _, api, control, _):
+    with open_deployment(tmp_path) as (_, run_local, settings, api, control, _):
         run_local(tmp_path, "start")
         await_condition(lambda: control.get("maintenance").json()["workers"]["market"]["clear"])
         order = make_seed(tmp_path, code=PRICE_WRITER.replace("90", "240"))
@@ -199,6 +201,21 @@ def test_local_services_replaced(tmp_path):
         identities = (tmp_path / "worker.owner").read_bytes()
         request_shutdown(tmp_path, "scheduler")
         await_condition(lambda: not (tmp_path / "scheduler.owner").exists())
+        # An unchanged configuration does not prove the journal still belongs to this Worker.
+        journal = settings.database
+        archive = tmp_path / "friday.archive"
+        pin = tmp_path / "scheduler.source"
+        saved = pin.rename(tmp_path / "friday.source")
+        run_local(tmp_path, "start", success=False)
+        saved.rename(pin)
+        journal.rename(archive)
+        run_local(tmp_path, "start", success=False)
+        assert not journal.exists() and not (tmp_path / "scheduler.owner").exists()
+        with ServiceRuntime(journal):
+            pass
+        run_local(tmp_path, "start", success=False)
+        assert not (tmp_path / "scheduler.owner").exists()
+        archive.replace(journal)
         with open_deployment(other) as (_, _, replacement, *_):
             original = {path: path.read_bytes() for path in tmp_path.glob("*.json")}
             for path in other.glob("*.json"):

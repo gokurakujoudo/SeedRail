@@ -67,6 +67,7 @@ class SQLiteScheduler(StepScheduler):
         :raises ValueError: A saved frame diverges from the deterministic replay.
         :raises sqlite3.Error: The journal cannot be read.
         """
+        self._replay_pending = True
         super().__init__()
         self.overview = OverviewIndex()
         self.__dict__.pop("current_frame", None)
@@ -87,6 +88,17 @@ class SQLiteScheduler(StepScheduler):
             else:
                 self.overview.observe_frame(self.current_frame, revision)
             self._revision = revision
+        self._replay_pending = False
+
+    def ensure_recovered(self) -> None:
+        """Retry an interrupted rollback before exposing any partially replayed state.
+
+        :returns: None when all previously committed frames are available.
+        :raises sqlite3.Error: The journal is still unavailable.
+        :raises ValueError: A saved frame diverges from replay.
+        """
+        if self._replay_pending:
+            self._restore_runtime()
 
     @contextmanager
     def _write_revision(self) -> Generator[int]:
