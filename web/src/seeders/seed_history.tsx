@@ -1,6 +1,6 @@
 import React, { useContext, useState } from 'react'
 import { canAccess, openTask, SessionContext, showText, showTime } from '../desk_client'
-import { type SeedSeries, type SeedRun, ValueGrid, displayBindings } from './seed_form'
+import { type SeedSeries, type SeedRun, ValueGrid, displayBindings } from './seed_models'
 import { TemplateSource } from './template_source'
 import { CalendarRefs } from './seed_scope'
 

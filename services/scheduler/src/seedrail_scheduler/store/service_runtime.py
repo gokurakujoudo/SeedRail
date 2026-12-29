@@ -16,6 +16,7 @@ from seedrail_scheduler.domain.execution_records import (
     SchedulerEvent,
     TaskExecution,
 )
+from seedrail_scheduler.runtime.manual_runs import get_priority
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 from .frame_records import save_frame
@@ -125,6 +126,7 @@ class ServiceRuntime(SQLiteScheduler):
                     )
             target = self.tasks.get(operation.get_key()) if operation else None
             previous = target.state if target else None
+            previous_priority = get_priority(self, target) if target else None
             StepScheduler.post_events(self, at, *decode_inputs(payload))
             self._db.execute(
                 "INSERT INTO runtime_log VALUES(?,'inputs',?,?)", (rev, at.isoformat(), payload)
@@ -145,7 +147,8 @@ class ServiceRuntime(SQLiteScheduler):
                     self.executions,
                     rev + 1,
                     previous,
-                    target.spec.priority if target else None,
+                    previous_priority,
+                    self.priority_overrides,
                 )
             self._revision += 1
         self.overview.observe_frame(frame, rev + 1, (start, stop))

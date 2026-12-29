@@ -7,14 +7,19 @@ from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
-from seedrail_contracts.rpc_transport import ProtocolError
+from lclang.config import ConfigDefinition, parse_config
+from seedrail_contracts.rpc_transport import ProtocolError, send_message
+from seedrail_contracts.seed_batches import collect_fields
+from seedrail_contracts.seed_graph import SeedGraph
 
+from ..config.calendar_sources import read_calendars, verify_calendars
 from ..config.calendar_visibility import restrict_calendars
 from ..config.config_models import ManagementSettings
-from ..config.config_rules import check_source
+from ..config.config_rules import check_disabled, check_source
 from ..config.config_service import ConfigService
-from ..config.preview_runner import preserve_defaults, run_preview
+from ..config.preview_runner import read_schema, run_preview
 from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
+from .registration_scope import bind_origin, check_series
 from .seed_delivery import SeedDelivery
 from .seed_inputs import MainSelection, SeedSelection
 from .seed_preview import inspect_successor
@@ -49,6 +54,62 @@ class SeedViews:
         app.get("/v1/seeders/preview")(self.preview_successor)
         app.post("/v1/config/publish")(self.publish_main)
         app.get("/v1/seeders/fields")(self.read_fields)
+        app.post("/v1/seeders/graph")(self.preview_graph)
+
+    async def preview_graph(self, request: Request) -> dict[str, Any]:
+        """Inspect the proposed day's dependencies and visible direct consumers.
+
+        :param request: Active version, requested date and exact input bindings.
+        :returns: Authorized task identifiers and edges without command fields.
+        :raises ProtocolError: A source changed, inputs failed or the service is offline.
+        :raises ValueError: Invalid request body or repeated fields.
+        """
+        user = self.config.sessions.check_request(request)
+        user.require_access(EXECUTE)
+        body = check_source((await request.body()).decode())
+        item = SeedSelection.model_validate(json.loads(body, object_pairs_hook=collect_fields))
+        scope = template_path(self.db, item.template)
+        user.require_access(EXECUTE, scope)
+        item = bind_origin(self.db, item, scope)
+        row = read_publication(self.db, item.template)
+        if not row or row["version"] != item.version or check_disabled(row["source"]):
+            raise ProtocolError("inactive_group")
+        source = check_source(row["source"])
+        # A plain groups.X(...).task reference already fixes its business date.
+        # Only calendar lookups need other templates in the private interpreter.
+        calendars = read_calendars(self.db) if source.count("business_calendar") > 1 else {}
+        report = await asyncio.to_thread(
+            run_preview,
+            template=item.template,
+            source=source,
+            day=str(item.day),
+            parameters=item.parameters,
+            expressions=item.expressions,
+            publications=calendars,
+            graph_only=True,
+        )
+        if "error" in report:
+            raise ProtocolError(report["error"], 422)
+        check_series(item, report)
+        query = SeedGraph(
+            group=report["group"],
+            day=item.day,
+            parents=report["parents"],
+            grants=tuple(sorted(user.allowed_folders("task_view"))),
+        )
+        try:
+            reply = await send_message(
+                self.delivery.client, self.delivery.peer, "management/seed-graph", query
+            )
+        except httpx.HTTPError as exc:
+            raise ProtocolError("scheduler_unavailable", 503) from exc
+        self.config.verify_user(request, user)
+        if row != read_publication(self.db, item.template) or scope != template_path(
+            self.db, item.template
+        ):
+            raise ProtocolError("main_changed")
+        verify_calendars(self.db, [report])
+        return dict(reply.json(), incomplete=report["incomplete"])
 
     async def preview_successor(
         self, request: Request, execution_id: int, source: str
@@ -67,12 +128,15 @@ class SeedViews:
         self.config.verify_user(request, user)
         return result
 
-    async def read_fields(self, request: Request, template: str, version: str) -> dict[str, Any]:
+    async def read_fields(
+        self, request: Request, template: str, version: str, names_only: bool = False
+    ) -> dict[str, Any]:
         """Read only parameter declarations for the selected active version.
 
         :param request: Manual operator identity.
         :param template: Selected template identifier.
         :param version: Expected active version.
+        :param names_only: A locked replay only needs the declared task names.
         :returns: Parameter types and defaults without program text.
         :raises ProtocolError: The snapshot is unavailable or not allowed.
         """
@@ -81,12 +145,21 @@ class SeedViews:
         row = read_publication(self.db, template)
         if not row or row["version"] != version:
             raise ProtocolError("inactive_group")
-        result = await asyncio.to_thread(
-            run_preview, template=template, source=check_source(row["source"])
-        )
+        source = check_source(row["source"])
+        if names_only:
+            # Replays restore exact inputs from the journal. Reading section names
+            # involves no expression evaluation or interpreter startup.
+            names = dict.fromkeys(
+                field.name.split(".")[1]
+                for field in parse_config(source.removeprefix("\ufeff")).declarations
+                if isinstance(field, ConfigDefinition) and field.name.startswith("tasks.")
+            )
+            return dict(enabled=not check_disabled(source), task_names=[*names, "seeder"])
+        result = await asyncio.to_thread(read_schema, template, source)
         self.config.verify_user(request, user)
         user.require_access(EXECUTE, template_path(self.db, template))
-        preserve_defaults(result)
+        if row != read_publication(self.db, template):
+            raise ProtocolError("main_changed")
         return result
 
     async def list_series(self, request: Request) -> dict[str, Any]:

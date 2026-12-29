@@ -3,6 +3,7 @@
 import json
 from collections import ChainMap
 from dataclasses import replace
+from datetime import date
 from typing import Any
 
 from seedrail_contracts.dependency_order import iterate_targets
@@ -29,6 +30,20 @@ class RuntimeAccess:
         self.engine = view.engine
         self.grants: dict[str, list[str]] = json.loads(access)
         self.cache: dict[InstanceKey, bool] = {}
+        self.temporary: set[InstanceKey] | None = None
+
+    def load_owners(self) -> None:
+        """Read temporary task identities once before scanning the runtime.
+
+        :returns: None. The cache belongs to this observation and principal.
+        :raises sqlite3.Error: The ownership journal could not be read.
+        """
+        self.temporary = {
+            InstanceKey(task, date.fromisoformat(day))
+            for task, day in self.engine.operations.db.execute(
+                "SELECT task, day FROM temporary_owners"
+            )
+        }
 
     def is_temporary_task(self, key: InstanceKey) -> bool:
         """Identify a private command once per observation.
@@ -36,6 +51,8 @@ class RuntimeAccess:
         :param key: Registered logical task.
         :returns: True when an operator created the task as a one-off command.
         """
+        if self.temporary is not None:
+            return key in self.temporary
         if key not in self.cache:
             self.cache[key] = self.engine.operations.find_owner(key) is not None
         return self.cache[key]
@@ -151,6 +168,7 @@ class RuntimeAccess:
             if task.historical
             else "seed"
         )
+        row["dispatch_priority"] = self.engine.priority_overrides.get(eid, spec.priority)
         priorities = dict(
             priority=spec.priority, registered_priority=task.get_registered_spec().priority
         )

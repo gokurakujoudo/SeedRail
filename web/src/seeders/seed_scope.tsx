@@ -1,4 +1,5 @@
 import React from 'react'
+import { SeedGraph } from './seed_graph'
 import './seed_scope.css'
 
 export type CalendarSource = {
@@ -23,10 +24,12 @@ type ScopeProps = {
   names: string[]
   selected: string[]
   choose: (selection: string[]) => void
+  graph?: { query?: string; hint: string }
 }
 
-export function SeedScope({ names, selected, choose }: ScopeProps) {
+export function SeedScope({ names, selected, choose, graph }: ScopeProps) {
   const picked = new Set(selected)
+  const toggle = (name: string) => choose(names.filter((v) => (v === name) !== picked.has(v)))
   return (
     <section className="seedScope" aria-label="登记任务">
       <header className="line">
@@ -43,20 +46,20 @@ export function SeedScope({ names, selected, choose }: ScopeProps) {
         <button type="button" onClick={() => choose([])}>
           清空
         </button>
-        <small>未选的任务保持原状。选择下游不会自动勾选上游。</small>
+        <small>
+          {graph ? '图与列表同步选择。只读节点不参与登记。' : '整段按组日历补普通任务，不改变接续。'}未选任务保持原状。
+        </small>
       </header>
-      <div>
-        {names.map((n) => (
-          <label key={n}>
-            <input
-              type="checkbox"
-              aria-label={'选择任务 ' + n}
-              checked={picked.has(n)}
-              onChange={() => choose(names.filter((v) => (v === n) !== picked.has(v)))}
-            />
-            {n === 'seeder' ? 'Seeder · 接续下一业务日' : n}
-          </label>
-        ))}
+      <div className={graph ? 'seedDayScope' : 'seedRangeScope'}>
+        <div className="seedTaskList">
+          {names.map((n) => (
+            <label key={n} data-selected={picked.has(n)}>
+              <input type="checkbox" aria-label={'选择任务 ' + n} checked={picked.has(n)} onChange={() => toggle(n)} />
+              <span>{n === 'seeder' ? 'Seeder · 接续下一业务日' : n}</span>
+            </label>
+          ))}
+        </div>
+        {graph && <SeedGraph {...graph} picked={picked} toggle={toggle} />}
       </div>
     </section>
   )

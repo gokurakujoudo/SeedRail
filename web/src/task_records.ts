@@ -34,6 +34,7 @@ export type RepairObservation = {
   correction_count: number
 }
 export type ExecutionFact = {
+  dispatch_priority?: number
   repair?: RepairObservation
   repair_timeout?: number | null
   repair_blocked?: boolean

@@ -9,7 +9,12 @@ from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from scenarios.template_scenario import PRICING, make_request
 from seedrail_contracts.task_definitions import InstanceKey
-from seedrail_scheduler.domain.execution_records import ControlAction, TaskControl
+from seedrail_scheduler.domain.execution_records import (
+    ControlAction,
+    ExecutionFinished,
+    ExecutionStarted,
+    TaskControl,
+)
 from seedrail_seeder.task_templates import preview_seed
 
 
@@ -54,6 +59,9 @@ tasks.settle.depends: groups.fx(portfolio).prices
             revision = engine.read_revision()
             params = dict(anchor='pricing("UK").prices', start="2026-02-09", end="2026-02-09")
             result = (await desk.get("grid", params=params, headers=desk.viewer)).json()
+            extra = await desk.get("grid", params=params | dict(part="plan"), headers=desk.viewer)
+            assert extra.json()["items"] == result["items"]
+            assert extra.json()["forecasts"] == result["forecasts"]
             assert result["total"] == 1
             friday = result["items"][0]
             assert friday["key"] == dict(task_instance_id='fx("UK").prices', as_of_date=str(day))
@@ -110,9 +118,19 @@ def test_confirm_seeder_origins(tmp_path):
                 dict(day="2026-02-09", execution=friday.active_id),
                 {"Authorization": "Bearer " + token},
             )
+            eid = friday.active_id
+            engine.commit_inputs(
+                datetime.now(UTC), ExecutionStarted(eid), ExecutionFinished(eid, 0)
+            )
             for access in (desk.admin, desk.viewer):
                 result = (await desk.get('grid?group=pricing("UK")', headers=access)).json()
-                edges = [i["created_by"] for i in result["items"] if "created_by" in i]
+                query = dict(group='pricing("UK")')
+                live = await desk.get("grid", params=query | dict(part="current"), headers=access)
+                old = await desk.get("grid", params=query | dict(part="history"), headers=access)
+                current, history = live.json()["items"], old.json()["items"]
+                assert len(history) == 1 and history[0]["task_id"] == "seeder"
+                assert len(current) == 3 and all(i in result["items"] for i in current + history)
+                edges = [i["created_by"] for i in current if "created_by" in i]
                 assert len(edges) == 2 and edges[0] == edges[1]
                 assert ("execution_id" in edges[0]) == (access == desk.admin)
                 assert edges[0]["key"]["as_of_date"] == "2026-02-06"

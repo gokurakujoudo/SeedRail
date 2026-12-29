@@ -47,14 +47,16 @@ def build_command(bound: BoundTemplate, day: date) -> list[str]:
     return ["seedrail-seeder", "advance", "--as-of", to_ymd(day)]
 
 
-async def resolve_task(bound: BoundTemplate, task_id: str, calendar: BDCalendar) -> TaskSpec:
-    """Evaluate a task or the unique continuation against an independent LCL frame.
+async def task_bindings(
+    bound: BoundTemplate, task_id: str, calendar: BDCalendar
+) -> tuple[dict[str, object], date]:
+    """Supply identical task-local bindings for graph inspection and registration.
 
-    :param bound: Parsed request and effective parameter values.
-    :param task_id: Local task name or the reserved seeder.
-    :param calendar: Group calendar evaluated once in the Seeder's identity scope.
-    :returns: Frozen definition with a concrete business date.
-    :raises ValueError: Evaluation failed or a continuation could change the command.
+    :param bound: Validated parameters and calendar-independent definitions.
+    :param task_id: Local task name or the continuation.
+    :param calendar: Group business calendar.
+    :returns: Fresh frame values and the date for checking the continuation.
+    :raises Exception: The next business date is unavailable.
     """
     day = bound.request.as_of_date
     rolling = task_id == "seeder"
@@ -74,28 +76,42 @@ async def resolve_task(bound: BoundTemplate, task_id: str, calendar: BDCalendar)
         "calendar_book": bound.calendars,
         "seeder.business_calendar": calendar,
     }
+    next_day = day
+    if rolling:
+        next_day = await calendar.next_bd(day)
+
+        def seed_successor(target: date) -> list[str]:
+            """Build the managed command without exposing the request object as an argument.
+
+            :param target: Computed next business day.
+            :returns: Validated CLI tokens.
+            :raises ValueError: The target day does not advance.
+            """
+            return build_command(bound, target)
+
+        preset.update(
+            business_calendar=calendar,
+            next_seeder_date=next_day,
+            seed_next=seed_successor,
+        )
+    return preset, next_day
+
+
+async def resolve_task(bound: BoundTemplate, task_id: str, calendar: BDCalendar) -> TaskSpec:
+    """Evaluate a task or the unique continuation against an independent LCL frame.
+
+    :param bound: Parsed request and effective parameter values.
+    :param task_id: Local task name or the reserved seeder.
+    :param calendar: Group calendar evaluated once in the Seeder's identity scope.
+    :returns: Frozen definition with a concrete business date.
+    :raises ValueError: Evaluation failed or a continuation could change the command.
+    """
+    day = bound.request.as_of_date
+    rolling = task_id == "seeder"
     prefix = "seeder." if rolling else f"tasks.{task_id}."
-    field = prefix + "argv"
+    field = "seeder.business_calendar" if rolling else prefix + "argv"
     try:
-        next_day = day
-        if rolling:
-            field = "seeder.business_calendar"
-            next_day = await calendar.next_bd(day)
-
-            def seed_successor(target: date) -> list[str]:
-                """Build the managed command without exposing the request object as an argument.
-
-                :param target: Computed next business day.
-                :returns: Validated CLI tokens.
-                :raises ValueError: The target day does not advance.
-                """
-                return build_command(bound, target)
-
-            preset.update(
-                business_calendar=calendar,
-                next_seeder_date=next_day,
-                seed_next=seed_successor,
-            )
+        preset, next_day = await task_bindings(bound, task_id, calendar)
         async with bound.config.to_frame(preset=preset) as frame:
             options = bound.group.seeder if rolling else bound.group.tasks[task_id]
             key = InstanceKey(f"{bound.task_group_id}.{task_id}", day)
@@ -220,16 +236,19 @@ async def resolve_business_calendar(bound: BoundTemplate, day: date) -> BDCalend
     return calendar
 
 
-async def preview_seed(request: SeedRequest) -> SeedBatch:
+async def preview_seed(request: SeedRequest | BoundTemplate) -> SeedBatch:
     """Resolve a complete request without publishing a file or invoking commands.
 
-    :param request: Template reference, business date and scalar bindings.
+    :param request: A standalone request or an already bound snapshot for this day.
     :returns: Stable snapshot with a content label for tracing replays.
     :raises CalendarUnavailable: Some dependency dates cannot be calculated.
     :raises ValueError: Configuration, graph or task validation failed.
     """
+    snapshot = None
+    if isinstance(request, BoundTemplate):
+        snapshot, request = request, request.request
     try:
-        bound = await bind_template(request)
+        bound = snapshot or await bind_template(request)
         # A misplaced exit policy could silently allow every exit code.
         for path in bound.config.definitions:
             owner, _, option = path.partition(".")
@@ -249,8 +268,7 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
         calendar = await resolve_business_calendar(bound, request.as_of_date)
         # A declaration takes precedence over a host preset. Substitute the
         # resolved calendar so a consumer's task_id cannot change the lookup.
-        fields = tuple(f for f in bound.config.expanded if f.name != "seeder.business_calendar")
-        bound = replace(bound, config=replace(bound.config, expanded=fields))
+        bound = bound.without_calendar()
         with ACTIVE_CALENDARS.set(request.context):
             tasks = [
                 await resolve_task(bound, name, calendar) for name in names if name in selection

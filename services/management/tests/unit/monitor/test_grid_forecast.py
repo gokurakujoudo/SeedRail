@@ -131,6 +131,8 @@ def test_trace_manual_backfill(tmp_path):
             query = dict(group='pricing("UK")', end="2026-02-10", limit=6)
             result = (await desk.get("grid", params=query)).json()
             assert result["total"] == 3 and not result["forecasts_truncated"]
+            plans = (await desk.get("grid", params=query | dict(part="plan"))).json()
+            assert plans["forecasts"] == result["forecasts"] and not plans["items"]
             assert sorted(
                 (f["key"]["as_of_date"], f["key"]["task_instance_id"]) for f in result["forecasts"]
             ) == [

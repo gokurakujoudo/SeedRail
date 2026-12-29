@@ -9,6 +9,7 @@ from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import (
     CLOSED_STATES,
+    InstanceKey,
     TaskSpec,
     TaskState,
     normalize_instant,
@@ -32,6 +33,7 @@ from seedrail_scheduler.domain.frame_events import SchedulerFrame, TaskWakeup
 from seedrail_scheduler.domain.status_events import HookTopic
 
 from .live_feedback import apply_update
+from .manual_runs import get_priority
 from .operator_controls import apply_control
 from .version_switch import VersionRequest, VersionScheduler
 from .worker_feedback import record_feedback
@@ -238,7 +240,16 @@ class StepScheduler(VersionScheduler):
         ]
         if not available:
             return
-        for key in sorted(self._ready, key=lambda k: (-self.tasks[k].spec.priority, k)):
+
+        def dispatch_order(k: InstanceKey) -> tuple[int, InstanceKey]:
+            """Put the highest effective attempt priority first, breaking ties by key.
+
+            :param k: Ready instance key.
+            :returns: Deterministic placement for the next available slot.
+            """
+            return -get_priority(self, self.tasks[k]), k
+
+        for key in sorted(self._ready, key=dispatch_order):
             task = self.tasks[key]
             name = next((n for n in available if task.spec.tags <= self.workers[n].tags), None)
             if name is None:

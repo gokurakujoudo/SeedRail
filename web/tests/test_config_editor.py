@@ -67,7 +67,8 @@ def test_research_portfolios(tmp_path):
             ["node", str(Path("browser/tests/browser_config.mjs").resolve()), url],
             cwd=tmp_path,
             check=True,
-            timeout=150,
+            # Several authenticated tabs now exercise Monaco navigation in addition to review.
+            timeout=260,
         )
     with AccessStore(config.database) as store:
         catalog = TemplateStore(store).list_versions()

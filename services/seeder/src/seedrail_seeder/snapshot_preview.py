@@ -14,12 +14,13 @@ from lclang.lang import define_frame, to_source
 from seedrail_contracts.dependency_order import DependencyCycle, iterate_targets
 from seedrail_contracts.seed_batches import DuplicateInstanceKey, encode_batch
 
+from .dependency_preview import preview_edges
 from .group_references import CalendarContext
 from .group_switch import read_switch
 from .task_templates import CalendarUnavailable, preview_seed, resolve_business_calendar
 from .template_declarations import read_group
 from .template_formatting import format_template
-from .template_inputs import PARAMETER_TYPES, SeedRequest, bind_template
+from .template_inputs import PARAMETER_TYPES, BoundTemplate, SeedRequest, bind_inputs
 
 
 async def simulate_group(
@@ -35,6 +36,7 @@ async def simulate_group(
     publications: dict[str, dict[str, Any]] | None = None,
     task_names: list[str] | None = None,
     include_seeder: bool = True,
+    graph_only: bool = False,
 ) -> dict[str, Any]:
     """Inspect a single file and optionally simulate a business day without publication.
 
@@ -42,6 +44,7 @@ async def simulate_group(
     :param filename: Original import basename, never used to open a path.
     :param publications: Active calendar sources frozen by Management.
     :param include_seeder: Include the continuation when no manual subset is supplied.
+    :param graph_only: Read candidate edges without validating commands or registering tasks.
     :param task_names: Explicit registration scope, resolved before building the graph.
     :param source: Exact version or private draft text.
     :param day: ISO business date, empty to inspect parameters only.
@@ -75,123 +78,130 @@ async def simulate_group(
         group = await read_group(config, identity)
         if group.calendars:
             raise ValueError(f"Choose a built-in calendar for {template!r}.")
-        result: dict[str, Any] = dict(
+        metadata: dict[str, Any] = dict(
             enabled=True, parameters={k: v.model_dump() for k, v in group.parameters.items()}
         )
-        result.update(
+        metadata.update(
             identity_parameters=group.identity_parameters, task_names=[*group.tasks, "seeder"]
         )
         if not day:
-            return result
-        inputs = dict(parameters or {})
-        async with define_frame(preset={"as_of_date": date.fromisoformat(day)}) as frame:
-            for key, expression in (expressions or {}).items():
-                try:
-                    value = await frame.evaluate(expression)
-                except Exception:
-                    return dict(error="invalid_expression", parameter=key)
-                if (
-                    key in inputs
-                    or key not in group.parameters
-                    or type(value) is not PARAMETER_TYPES[group.parameters[key].type]
-                ):
-                    return dict(error="invalid_expression", parameter=key)
-                inputs[key] = value
-        # JSON.stringify drops the decimal point of integral floating-point inputs.
-        for key, declaration in group.parameters.items():
-            if declaration.type == "float" and type(inputs.get(key)) is int:
-                inputs[key] = float(inputs[key])
+            return metadata
         if task_names is None and (history_end or not include_seeder):
             task_names = list(group.tasks)
-        request = SeedRequest(
-            template=path,
-            as_of_date=date.fromisoformat(day),
-            parameters=inputs,
-            resolver=resolver,
-            template_id=identity,
-            context=CalendarContext(publications),
-            task_names=tuple(task_names) if task_names is not None else None,
-        )
-        if history_end:
-            bound = await bind_template(request)
-            calendar = await resolve_business_calendar(bound, request.as_of_date)
-            cursor = await calendar.this_or_next_bd(request.as_of_date)
-            days: list[dict[str, Any]] = []
-            while cursor <= date.fromisoformat(history_end):
-                report = await simulate_group(
-                    template,
-                    source,
-                    str(cursor),
-                    parameters,
-                    expressions=expressions,
-                    publications=publications,
-                    task_names=task_names,
+
+        async def simulate_day(day: str, history_end: str = "") -> dict[str, Any]:
+            """Bind each date in its own frame using the loaded configuration.
+
+            :param day: Business date for this independent set of expressions.
+            :param history_end: Optional end date for the outer calendar walk.
+            :returns: One simulation, an input diagnostic or a list of business days.
+            :raises ValueError: The date, parameters or resolved tasks are invalid.
+            """
+            inputs = dict(parameters or {})
+            async with define_frame(preset={"as_of_date": date.fromisoformat(day)}) as frame:
+                for key, expression in (expressions or {}).items():
+                    try:
+                        value = await frame.evaluate(expression)
+                    except Exception:
+                        return dict(error="invalid_expression", parameter=key)
+                    if (
+                        key in inputs
+                        or key not in group.parameters
+                        or type(value) is not PARAMETER_TYPES[group.parameters[key].type]
+                    ):
+                        return dict(error="invalid_expression", parameter=key)
+                    inputs[key] = value
+            # JSON.stringify drops the decimal point of integral floating-point inputs.
+            for key, declaration in group.parameters.items():
+                if declaration.type == "float" and type(inputs.get(key)) is int:
+                    inputs[key] = float(inputs[key])
+            request = SeedRequest(
+                template=path,
+                as_of_date=date.fromisoformat(day),
+                parameters=inputs,
+                resolver=resolver,
+                template_id=identity,
+                context=CalendarContext(publications),
+                task_names=tuple(task_names) if task_names is not None else None,
+            )
+            bound = bind_inputs(request, config, group)
+            if graph_only:
+                return await preview_edges(bound)
+            if history_end:
+                calendar = await resolve_business_calendar(bound, request.as_of_date)
+                cursor = await calendar.this_or_next_bd(request.as_of_date)
+                days: list[dict[str, Any]] = []
+                while cursor <= date.fromisoformat(history_end):
+                    report = await simulate_day(str(cursor))
+                    if "error" in report:
+                        return report
+                    if report["preview"]["group"] != bound.task_group_id:
+                        return dict(error="identity_changed")
+                    days.append(report)
+                    calendar = await resolve_business_calendar(bound, cursor)
+                    cursor = await calendar.next_bd(cursor)
+                return dict(days=days)
+            if forecast_end:
+                return await forecast_dates(bound, date.fromisoformat(forecast_end))
+            try:
+                batch = await preview_seed(bound)
+            except CalendarUnavailable:
+                return dict(
+                    error="upstream_unavailable",
+                    groups=sorted({f["template"] for f in request.context.failures}),
+                    unavailable=request.context.failures,
                 )
-                if "error" in report:
-                    return report
-                if report["preview"]["group"] != bound.task_group_id:
-                    return dict(error="identity_changed")
-                days.append(report)
-                calendar = await resolve_business_calendar(bound, cursor)
-                cursor = await calendar.next_bd(cursor)
-            return dict(days=days)
-        if forecast_end:
-            return await forecast_dates(request, date.fromisoformat(forecast_end))
-        try:
-            batch = await preview_seed(request)
-        except CalendarUnavailable:
-            return dict(
-                error="upstream_unavailable",
-                groups=sorted({f["template"] for f in request.context.failures}),
-                unavailable=request.context.failures,
+            result = dict(metadata)
+            result["calendar_sources"] = list(request.context.observations.values())
+            display = json.loads(
+                encode_batch(batch).replace(
+                    json.dumps(str(root), ensure_ascii=False)[1:-1], "<snapshot>"
+                )
             )
-        result["calendar_sources"] = list(request.context.observations.values())
-        display = json.loads(
-            encode_batch(batch).replace(
-                json.dumps(str(root), ensure_ascii=False)[1:-1], "<snapshot>"
-            )
-        )
-        keys = {task.key for task in batch.tasks}
-        result["warnings"] = [
-            dict(task=task.task_id, target=key.task_instance_id, day=str(key.as_of_date))
-            for task in batch.tasks
-            for key in iterate_targets(task.depends)
-            if key not in keys
-        ]
-        for observation in result["calendar_sources"]:
-            observation["targets"] = [
-                w
-                for w in result["warnings"]
-                if w["target"].rsplit(".", 1)[0] == observation["group"]
+            keys = {task.key for task in batch.tasks}
+            result["warnings"] = [
+                dict(task=task.task_id, target=key.task_instance_id, day=str(key.as_of_date))
+                for task in batch.tasks
+                for key in iterate_targets(task.depends)
+                if key not in keys
             ]
-        result["business_offsets"] = display["business_offsets"]
-        result["seeder_calendar"] = to_source(
-            config.definitions["seeder.business_calendar"].expression
-        )
-        result["preview"] = dict(
-            group=batch.task_group_id,
-            date=day,
-            parameters=dict(batch.parameters),
-            tasks=display["tasks"],
-        )
-        return result
+            for observation in result["calendar_sources"]:
+                observation["targets"] = [
+                    w
+                    for w in result["warnings"]
+                    if w["target"].rsplit(".", 1)[0] == observation["group"]
+                ]
+            result["business_offsets"] = display["business_offsets"]
+            result["seeder_calendar"] = to_source(
+                config.definitions["seeder.business_calendar"].expression
+            )
+            result["preview"] = dict(
+                group=batch.task_group_id,
+                date=day,
+                parameters=dict(batch.parameters),
+                tasks=display["tasks"],
+            )
+            return result
+
+        return await simulate_day(day, history_end)
 
 
 MAX_FORECAST_TASKS = 2000
 
 
-async def forecast_dates(request: SeedRequest, end: date) -> dict[str, Any]:
+async def forecast_dates(bound: BoundTemplate, end: date) -> dict[str, Any]:
     """Evaluate future instance IDs and earliest handoffs without issuing a command.
 
-    :param request: Frozen publication, inputs and first target of a real Seeder.
+    :param bound: Frozen publication, inputs and first target of a real Seeder.
     :param end: Inclusive date bound for this interval.
     :returns: Ordered projected days and a flag if the display budget was reached.
     :raises ValueError: The template or a future expression cannot be evaluated.
     """
     days: list[dict[str, Any]] = []
     count = 0
+    request = bound.request
     while request.as_of_date <= end:
-        batch = await preview_seed(request)
+        batch = await preview_seed(replace(bound, request=request))
         seeder = next(t for t in batch.tasks if t.task_id == "seeder")
         count += len(batch.tasks)
         if count > MAX_FORECAST_TASKS:

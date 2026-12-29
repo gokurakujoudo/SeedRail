@@ -26,9 +26,15 @@
 .impactPanel header h3 {
   margin-right: auto;
 }
-.impactPanel > .editorBody {
-  flex: 1;
-  min-height: 0;
+.impactProgress {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--sub);
+}
+.impactProgress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--pine);
 }
 .impactBody {
   overflow: auto;
@@ -61,6 +67,11 @@
   white-space: normal;
   padding: 0;
   color: var(--pine);
+}
+.impactBody table button::after {
+  content: '↗';
+  font-size: 11px;
+  margin-left: 3px;
 }
 .impactBody p {
   margin: var(--space-2) 0;

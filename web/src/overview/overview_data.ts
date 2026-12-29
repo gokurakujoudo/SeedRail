@@ -1,3 +1,4 @@
+import type { RecoveryPage } from './recovery_list'
 import { isDate, localDate, shiftDay } from '../calendar_values'
 import type { RouteState, TaskKey } from '../desk_client'
 
@@ -48,6 +49,7 @@ type EngineHealth = {
   future: number
 }
 export type OverviewData = {
+  recoveries?: RecoveryPage
   source: string
   observed_at: string
   revision: number

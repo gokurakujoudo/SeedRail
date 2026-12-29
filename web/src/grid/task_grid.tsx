@@ -1,48 +1,29 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Filter, RefreshCw, Plus } from 'lucide-react'
-import {
-  canAccess,
-  SessionContext,
-  changeView,
-  openTask,
-  RouteState,
-  TaskKey,
-  useSnapshot,
-  ViewPage,
-  showTime,
-} from '../desk_client'
+import { canAccess, SessionContext, changeView, openTask, RouteState, TaskKey, showTime } from '../desk_client'
 import { TaskDetail } from '../task_detail'
 import { DateRange } from '../date_range'
-import { getQuery, getId, GridCell } from './grid_order'
+import { getQuery, getId } from './grid_order'
+import { useGridParts } from './grid_parts'
 import { GridLabels } from './grid_labels'
 import { groupGridCells, groupGridCounts, showGridState } from './grid_status'
 import { useGridFolds, GridPages } from './grid_folds'
-import { useBatchOverlay, type GridJournal } from './grid_batches'
-import { buildAxes, selectGrid, type GridForecast } from './grid_forecast'
+import { useBatchOverlay } from './grid_batches'
+import { buildAxes, selectGrid } from './grid_forecast'
 import './grid_styles.css'
 
 import { GridLegend } from './grid_links'
 import { GridSquares } from './grid_squares'
 import { GridInspector } from './grid_inspector'
 import { width, height, left, top, square } from './grid_geometry'
-type GridResult = ViewPage<GridCell> &
-  GridJournal & {
-    truncated: boolean
-    forecasts?: GridForecast[]
-    forecasts_truncated?: boolean
-    range_start?: string
-    range_end?: string
-  }
 export function TaskGrid({ route: r }: { route: RouteState }) {
   const client = useQueryClient()
   const session = useContext(SessionContext)
   const dynamic = r.grid === 'anchor'
   const fromOverview = r.overviewBack?.startsWith('page=overview&')
   const query = getQuery(r)
-  const snapshot = useSnapshot<GridResult>('grid?' + query, r.source)
-  const { error } = snapshot
-  const data = error ? undefined : snapshot.data
+  const { data, error, loading, registeredReady } = useGridParts(query, r.source)
   const overlay = useBatchOverlay(dynamic ? undefined : data)
   const [base, setBase] = useState(r.sort)
   const pane = useRef<HTMLDivElement>(null)
@@ -51,11 +32,11 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
   const status = showGridState(r.status || '')
   const edge = 8
   const sort = r.sort || (dynamic && r.center) || base
-  const axes = useMemo(() => buildAxes(cells, error ? [] : data?.forecasts, sort, edge), [cells, data, error, sort])
+  const axes = useMemo(() => buildAxes(cells, data?.forecasts, sort, edge), [cells, data, sort])
   const { ref, groups } = axes
   useEffect(() => {
-    if (!base && ref) setBase(ref)
-  }, [ref, base])
+    if (registeredReady && !base && ref) setBase(ref)
+  }, [registeredReady, ref, base])
   const family = dynamic ? r.family : ''
   const anchor = dynamic ? r.target : ''
   const focus = getId({ task_instance_id: r.focus, as_of_date: r.dayKey })
@@ -92,7 +73,7 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
         panel.scrollLeft = x - left - edge
       if (y < panel.scrollTop + top || y + height > panel.scrollTop + panel.clientHeight) panel.scrollTop = y - top
     }
-  }, [focus, !!selected, !!r.id, ref, query.toString()])
+  }, [focus, all.get(focus)?.x, all.get(focus)?.y, !!r.id, ref, query.toString()])
   return (
     <section className="matrix">
       <div className="matrixBar">
@@ -181,8 +162,9 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
           </button>
         )}
       </div>
-      {error && <p role="alert">{error.message}</p>}
+      {error && <p role="alert">{error}</p>}
       <GridLegend cells={visible}>
+        {loading && <small role="status">正在读取{loading}…</small>}
         <small title={Intl.DateTimeFormat().resolvedOptions().timeZone + ' · 修订 ' + (data?.revision ?? '—')}>
           {visible.length}/{data?.registered_total ?? cells.length} 实例 · {showTime(data?.observed_at || '')}
           {counts.has(status) && ' · ' + status + ' 共 ' + counts.get(status) + ' 项'}
@@ -215,7 +197,15 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
       <div className="matrixSplit">
         <div className="matrixPane" ref={pane}>
           {(!rows.length || !days.length) && (
-            <p>{folds.active ? '已折叠全部实例' : data ? '该范围内没有可见实例' : '正在读取实例…'}</p>
+            <p>
+              {folds.active
+                ? '已折叠全部实例'
+                : loading
+                  ? '正在读取实例…'
+                  : error
+                    ? '数据未完整载入，请刷新重试'
+                    : '该范围内没有可见实例'}
+            </p>
           )}
           {!!rows.length && !!days.length && (
             <div
@@ -264,7 +254,7 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
             source={r.source}
             route={r}
             back={back}
-            stale={!!error}
+            stale={!!error && !selected}
           />
         )}
       </div>

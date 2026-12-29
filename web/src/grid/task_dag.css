@@ -97,11 +97,17 @@ dialog.taskDag {
   inset: 0;
   pointer-events: none;
 }
-.dagStage .dagNode {
+.dagCard {
   position: absolute;
+}
+.dagStage .dagNode {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  cursor: grab;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 17px 16px 17px;
+  grid-template-rows: 1fr 16px 17px;
   gap: var(--space-1);
   justify-content: stretch;
   text-align: left;
@@ -116,17 +122,23 @@ dialog.taskDag {
   background: #e9f6ed;
 }
 .dagNode:disabled {
-  opacity: 0.53;
+  opacity: 0.72;
   pointer-events: none;
 }
-.dagNode b,
 .dagNode small {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .dagNode b {
-  font-size: 13px;
+  font:
+    650 12px/17px Consolas,
+    'Cascadia Mono',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  align-self: center;
 }
 .dagNode small {
   flex: 1;
@@ -136,8 +148,10 @@ dialog.taskDag {
 .dagNode span {
   display: flex;
   align-items: center;
-  gap: 3px;
-  font: 11px Arial, sans-serif;
+  gap: var(--space-2);
+  font:
+    11px Arial,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -160,4 +174,33 @@ dialog.taskDag {
   .dagTools > * {
     flex: none;
   }
+}
+.inlineDiagram {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  isolation: isolate;
+}
+.inlineDiagram .dagTools {
+  position: absolute;
+  bottom: var(--space-2);
+  right: var(--space-2);
+  gap: 2px;
+  padding: 2px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  box-shadow: 0 2px 6px #08241b15;
+}
+.inlineDiagram .dagTools button {
+  padding: 2px;
+  border-color: transparent;
+}
+.inlineDiagram .dagTools output {
+  font-size: 12px;
+}
+.dagNode[aria-pressed='true'] b {
+  color: var(--pine);
 }

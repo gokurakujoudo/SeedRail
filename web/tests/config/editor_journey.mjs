@@ -114,11 +114,41 @@ async function inspectHelperSignatures(page, original) {
     return editor.getPosition()
   })
   await page.keyboard.press('F12')
-  const peek = page.getByRole('dialog', { name: '关联源码' })
-  await peek.locator('.monaco-editor').waitFor()
-  await page.keyboard.press('Escape')
-  await peek.waitFor({ state: 'detached' })
-  assert.deepEqual(await page.evaluate(() => window.monaco.editor.getEditors()[0].getPosition()), position)
+  const cursor = () => page.evaluate(() => window.monaco.editor.getEditors()[0].getPosition())
+  assert.equal((await cursor()).lineNumber, position.lineNumber - 2)
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  await page.keyboard.press('Alt+ArrowLeft')
+  assert.deepEqual(await cursor(), position)
+  await page.keyboard.press('Alt+ArrowRight')
+  assert.equal((await cursor()).lineNumber, position.lineNumber - 2)
+  await page.keyboard.press('Alt+ArrowLeft')
+  const point = await page.evaluate(() => {
+    const editor = window.monaco.editor.getEditors()[0]
+    const { left, top } = editor.getDomNode().getBoundingClientRect()
+    const relative = editor.getScrolledVisiblePosition(editor.getPosition())
+    return { x: left + relative.left, y: top + relative.top + relative.height / 2 }
+  })
+  await page.mouse.move(point.x, point.y)
+  await page.keyboard.down('Control')
+  const link = page.locator('.definitionLink').first()
+  await link.waitFor()
+  assert.equal(await link.evaluate((node) => getComputedStyle(node).cursor), 'pointer')
+  await page.mouse.click(point.x, point.y)
+  await page.keyboard.up('Control')
+  await link.waitFor({ state: 'detached' })
+  assert.equal((await cursor()).lineNumber, position.lineNumber - 2)
+  await page.keyboard.press('Alt+ArrowLeft')
+  assert.equal((await cursor()).lineNumber, position.lineNumber)
+  await page.keyboard.press('F12')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Alt+ArrowLeft')
+  assert.equal((await cursor()).lineNumber, position.lineNumber + 1)
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Alt+ArrowLeft')
+  assert.equal(
+    await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue()),
+    example.replace('demo()', 'demo(task_id, portfolio, as_of_date)'),
+  )
   await page.getByRole('button', { name: '格式化', exact: true }).click()
   await page.waitForFunction(() =>
     window.monaco.editor
@@ -179,4 +209,57 @@ export async function inspectFormatting(page) {
   await inspectLineNumbers(page)
   await replaceSource(page, original)
   await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
+}
+
+export async function linkQuotes(page) {
+  await page.waitForFunction(() => window.monaco.editor.getEditors()[0]?.getValue().includes('enabled: False'))
+  await page.evaluate(() => {
+    const model = window.monaco.editor.getModels()[0]
+    model.setValue(
+      model.getValue().replace('enabled: False', 'enabled: True') + 'tasks.close.depends: groups.pricing("A").prices\n',
+    )
+  })
+}
+
+export async function inspectLinkedFiles(page) {
+  const press = (name) => page.getByRole('button', { name, exact: true }).click()
+  await press('模板文件')
+  await press('打开 quotes.lclcfg')
+  await page.getByLabel('当前版本').selectOption({ label: '开市准备' })
+  await page.getByText('编辑模式', { exact: true }).waitFor()
+  await page.waitForFunction(() => window.monaco.editor.getEditors()[0]?.getValue().includes('groups.pricing'))
+  const original = await page.evaluate(() => {
+    const editor = window.monaco.editor.getEditors()[0]
+    const body = editor.getValue()
+    editor.setValue(body + '# in progress')
+    editor.setPosition(editor.getModel().getPositionAt(body.indexOf('.prices') + 2))
+    editor.focus()
+    return body
+  })
+  const next = page.context().waitForEvent('page')
+  await page.keyboard.press('F12')
+  const upstream = await next
+  await upstream.waitForFunction(() => {
+    const editor = window.monaco?.editor?.getEditors()[0]
+    return editor?.getModel().getLineContent(editor.getPosition().lineNumber).startsWith('tasks.prices.')
+  })
+  assert.equal(await upstream.evaluate(() => window.opener === null), true)
+  await upstream.getByRole('button', { name: '下游影响' }).click()
+  const panel = upstream.getByRole('dialog', { name: '下游影响' })
+  const entry = panel.getByRole('button', { name: /quotes/ })
+  await entry.waitFor()
+  const reverse = page.context().waitForEvent('page')
+  await entry.click()
+  const target = await reverse
+  await target.waitForFunction(() => {
+    const editor = window.monaco?.editor?.getEditors()[0]
+    return editor?.getModel().getLineContent(editor.getPosition().lineNumber).startsWith('tasks.close.depends')
+  })
+  assert.equal(await target.evaluate(() => window.monaco.editor.getEditors()[0].getValue()), original)
+  await target.close()
+  assert.equal(await panel.isVisible(), true)
+  await upstream.close()
+  assert.equal(await page.evaluate(() => window.monaco.editor.getEditors()[0].getValue()), original + '# in progress')
+  await replaceSource(page, original)
+  await page.getByText('已保存', { exact: true }).waitFor()
 }

@@ -208,20 +208,20 @@ def inspect_paths(engine: ServiceRuntime, envelope: RecoveryEnvelope) -> Recover
                 continue
             # A visible node represents the latest attempt. Dispatch used a specific
             # execution and correction, even when the parent was later withdrawn.
-            parent = latest[fact.key]
+            parent_id = latest[fact.key]
             assert fact.execution_id is not None
             evidence.append(
                 dict(
                     **asdict(fact),
-                    parent_id=parent,
+                    parent_id=parent_id,
                     execution_number=engine.executions[fact.execution_id].attempt,
                 )
             )
             if (
-                fact.execution_id == parent
+                fact.execution_id == parent_id
                 and fact.correction_count == engine.tasks[fact.key].correction_count
             ):
-                current.add(parent)
+                current.add(parent_id)
         rows[latest[k]] = dict(
             id=latest[k],
             key=dict(task_instance_id=k.task_instance_id, as_of_date=k.as_of_date),
@@ -230,6 +230,9 @@ def inspect_paths(engine: ServiceRuntime, envelope: RecoveryEnvelope) -> Recover
             action=action,
             reason=reason,
             execution_number=attempt.attempt,
+            priority=engine.priority_overrides.get(latest[k], task.spec.priority)
+            if action == "reuse"
+            else task.spec.priority,
             # Only a retained wait keeps the deadline of the prior recovery.
             deadline=task.spec.deadline
             if action in ("new", "interrupt")

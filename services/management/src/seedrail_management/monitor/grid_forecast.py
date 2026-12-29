@@ -106,6 +106,8 @@ def match_origins(db: sqlite3.Connection, result: dict[str, Any]) -> None:
     :raises sqlite3.Error: The journal could not be read.
     """
     origins = result.pop("_origins")
+    if not origins:
+        return
     attempts = origins["attempts"]
     links = {cell["submission"] for cell in origins["children"]}
     parents = {

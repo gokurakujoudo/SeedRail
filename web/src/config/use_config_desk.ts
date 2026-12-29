@@ -11,6 +11,7 @@ import {
   splitVersions,
 } from './config_client'
 import type { EditorMode } from './source_editor'
+import { readDocument } from './reference_routes'
 
 export function useConfigDesk() {
   const session = useContext(SessionContext)
@@ -19,6 +20,7 @@ export function useConfigDesk() {
   const previewRequest = useRef(0)
   const [page, setPage] = useState<'files' | 'source' | 'history'>('files')
   const [reviewPage, openReview] = useState<number | 'list' | 'policy' | 'new'>()
+  const [reviewRevision, refreshReview] = useState(0)
   const [current, setCurrent] = useState('')
   const folder = catalog.folders.find((f) => f.folder_id === current)
   const [template, setTemplate] = useState('')
@@ -32,6 +34,7 @@ export function useConfigDesk() {
   const [mode, setMode] = useState<EditorMode>('编辑')
   const [comparison, setComparison] = useState<{ before: string; after: string; title: string }>()
   const [generation, setGeneration] = useState(0)
+  const [initialLine, setInitialLine] = useState<number>()
   const file = catalog.files.find((f) => f.template === template)
   const graph = file && splitVersions(catalog, file)
   const rows = graph ? [...graph.main, ...graph.branches] : []
@@ -46,6 +49,7 @@ export function useConfigDesk() {
   const readVersion = (row: VersionSummary) => callConfig<VersionRecord>('read', getReference(row))
   const editText = useCallback((value: string) => {
     previewRequest.current++
+    setInitialLine(undefined)
     setText(value)
     setReport(undefined)
   }, [])
@@ -80,10 +84,11 @@ export function useConfigDesk() {
     setReport(undefined)
     changePage('files')
   }
-  function openVersion(group: string, row?: VersionRecord) {
+  function openVersion(group: string, row?: VersionRecord, line?: number) {
     setTemplate(group)
     setOpened(row)
     editText(row?.source ?? '')
+    setInitialLine(line)
     setNote(row?.note ?? '')
     changePage('source')
     setGeneration((n) => n + 1)
@@ -91,7 +96,11 @@ export function useConfigDesk() {
   async function refreshList() {
     const serial = ++pending.current
     const result = await callConfig<ConfigCatalog>('status')
-    if (serial === pending.current) setCatalog(result)
+    if (serial === pending.current) {
+      // Comments and approvals can change while the template catalog stays identical.
+      refreshReview((n) => n + 1)
+      setCatalog((previous) => (JSON.stringify(previous) === JSON.stringify(result) ? previous : result))
+    }
     return result
   }
   async function organizeFiles(action: string, fields: object, message: string) {
@@ -110,15 +119,12 @@ export function useConfigDesk() {
     openVersion(group, head ? await readVersion(head) : undefined)
   }
   useEffect(() => {
-    const target = readRoute().template
+    const route = readRoute()
     void runAction(async () => {
       const data = await refreshList()
-      if (!target) return
-      const file = data.files.find((f) => f.template === target)
-      if (!file) throw Error('找不到可访问的组模板 ' + target)
-      const { main, head } = splitVersions(data, file)
-      const version = main.find((row) => row.version === file.published) ?? head
-      openVersion(target, version ? await readVersion(version) : undefined)
+      if (!route.template) return
+      const { row, line } = await readDocument(route, data, readVersion)
+      openVersion(route.template, row, line)
     })
     const refresh = () => void refreshList().catch((e) => setError(e.message))
     const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel('seedrail')
@@ -223,6 +229,7 @@ export function useConfigDesk() {
   return {
     catalog,
     reviewPage,
+    reviewRevision,
     openReview,
     linkedReview,
     refreshList,
@@ -253,6 +260,7 @@ export function useConfigDesk() {
     setMode,
     comparison,
     generation,
+    initialLine,
     setGeneration,
     text,
     note,

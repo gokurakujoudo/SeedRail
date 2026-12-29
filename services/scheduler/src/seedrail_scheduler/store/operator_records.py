@@ -64,6 +64,7 @@ class OperatorRecords:
         revision: int,
         previous: TaskState | None,
         previous_priority: int | None,
+        overrides: Mapping[int, int],
     ) -> None:
         """Record acceptance or rejection before releasing the frame transaction.
 
@@ -73,6 +74,7 @@ class OperatorRecords:
         :param executions: Immutable attempts indexed by their execution IDs.
         :param previous: Logical state before this request.
         :param previous_priority: Dispatch precedence before applying this request.
+        :param overrides: Effective per-execution recovery priorities.
         :param revision: Committed frame number.
         :returns: None.
         :raises sqlite3.Error: The entire frame must be rolled back.
@@ -125,7 +127,7 @@ class OperatorRecords:
         if task and eid and (not control or control.action in ("mark_as_ready", "force_rerun")):
             result.update(
                 previous_priority=previous_priority,
-                priority=task.spec.priority,
+                priority=overrides.get(eid, task.spec.priority),
                 remaining_retries=0
                 if executions[eid].forced_rerun
                 else task.spec.retries - task.retries_used,

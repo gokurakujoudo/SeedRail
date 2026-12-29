@@ -21,6 +21,7 @@ from .calendar_visibility import restrict_calendars
 from .config_models import ConfigRequest, PreviewRequest
 from .config_rules import check_content, check_name, check_source
 from .folder_store import FOLDER_ACTIONS
+from .impact_cache import ImpactCache
 from .library_access import check_target, filter_catalog
 from .preview_runner import preserve_defaults, run_preview
 from .template_impact import ImpactReader, inspect_impact
@@ -44,6 +45,7 @@ class ConfigService:
         self.sessions = sessions
         self.checks = ReviewChecks(store.db)
         self.impact_reader: ImpactReader | None = None
+        self.impact_cache = ImpactCache()
         for action in (
             *REVIEW_ACTIONS,
             "status",
@@ -161,7 +163,9 @@ class ConfigService:
         if action == "status":
             return filter_catalog(library.db, user, library.list_versions())
         if action == "impact":
-            report = await inspect_impact(library.db, user, item, self.impact_reader)
+            report = await inspect_impact(
+                library.db, user, item, self.impact_reader, self.impact_cache
+            )
             self.verify_user(request, user)
             return report
         if action == "receipt":

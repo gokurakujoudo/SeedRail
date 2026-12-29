@@ -183,3 +183,45 @@ it('separates a weekend without frames from a broken Seeder', async () => {
   await clickButton('编排详情')
   expect(readRoute().page).toBe('seeders')
 })
+it('shows one recovery receipt, its selected DAG and the exact automatic retry in a separate tab', async () => {
+  const id = 'cash-repair'
+  const task = {
+    key: taskKey,
+    version: 3,
+    execution_id: 21,
+    execution_number: 2,
+    state: 'Ready',
+    priority: 7700,
+    parents: [],
+    used: [],
+  }
+  const repair = {
+    id,
+    actor: 'deskA',
+    at: logTime,
+    status: 'applied',
+    counts: { Ready: 1 },
+    first: taskKey,
+    tasks: [task],
+  }
+  const page = { total: 11, items: [repair] }
+  const net = makeShift({ recoveries: page })
+  const open = vi.fn()
+  vi.stubGlobal('open', () => ({ opener: null, location: { replace: open } }))
+  await clickButton(/级联重跑 11/)
+  await clickButton(/deskA/)
+  await screen.findByLabelText('批次任务 DAG')
+  expect(readRoute().recovery).toBe(id)
+  expect(net.handle.mock.calls.some(([p]) => p.includes('recovery=cash-repair'))).toBe(true)
+  await clickButton(/查看执行 #2/)
+  expect(open.mock.calls[0][0]).toContain('run=21')
+  await clickButton(/deskA/)
+  await waitFor(() => expect(screen.queryByLabelText('批次任务 DAG')).toBeNull())
+  await clickButton('下一页批次')
+  await waitFor(() => expect(readRoute().recovery_offset).toBe('10'))
+  await waitFor(() => expect((screen.getByLabelText('上一页批次') as HTMLButtonElement).disabled).toBe(false))
+  await clickButton('上一页批次')
+  await waitFor(() => expect(readRoute().recovery_offset).toBe('0'))
+  await clickButton(/全部实例/)
+  await waitFor(() => expect(screen.queryByLabelText('批次任务 DAG')).toBeNull())
+})

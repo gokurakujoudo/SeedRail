@@ -6,6 +6,7 @@ import { analyzeTemplate } from '../../src/config/lcl_analysis'
 import type { ConfigDesk } from '../../src/config/use_config_desk'
 
 vi.mock('../../src/config/lcl_language', () => ({
+  getAnalysis: (model) => analyzeTemplate(model.getValue()),
   createLclModel: (api, source, refresh) => {
     refresh(analyzeTemplate(source).keys)
     return api.editor.createModel(source)

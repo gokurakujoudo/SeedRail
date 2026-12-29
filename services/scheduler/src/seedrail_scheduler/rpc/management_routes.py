@@ -41,6 +41,7 @@ class ManagementRoutes(SeedRoutes):
         self.router.post("/cascades", response_model=None)(recovery.submit_cascade)
         self.router.post("/history", response_model=None)(self.process_history)
         self.router.post("/forecast", response_model=None)(self.forecast_seed)
+        self.router.post("/seed-graph", response_model=None)(self.inspect_graph)
         self.router.get("/grid", response_model=None)(self.read_grid)
         self.router.post("/grid/resolve", response_model=None)(self.read_grid)
         self.router.get("/seeders", response_model=None)(self.list_seeders)

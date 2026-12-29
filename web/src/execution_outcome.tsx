@@ -20,6 +20,7 @@ export function ExecutionOutcome({ run }: { run: ExecutionFact }) {
     <>
       <p>
         Worker　{run.worker || '—'}　·　退出码 {run.exit_code ?? '—'}
+        {run.dispatch_priority != null && '　·　本次优先级 ' + run.dispatch_priority}
         {run.manual_action && '　·　' + actions[run.manual_action]}
       </p>
       {!!run.corrections?.length && (

@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
+import { localDate, localOptions } from '../calendar_values'
 import { DateControl } from '../date_control'
 import { executionTitle, showExecution, showTime } from '../desk_client'
 import { CascadeGraph } from './cascade_graph'
+import { PendingSelection } from '../grid/diagram_drawing'
 import {
   initialChoice,
   findRequired,
@@ -13,7 +15,7 @@ import {
   type Choice,
 } from './cascade_paths'
 
-export type RecoveryOptions = { items: Choice[]; minutes?: number; target?: string }
+export type RecoveryOptions = { items: Choice[]; minutes?: number; target?: string; priority?: number }
 function describeTask(row: CascadeItem) {
   return row.key.task_instance_id + ' · ' + row.key.as_of_date
 }
@@ -57,8 +59,19 @@ export function CascadeReview({
   const [choices, change] = useState<Record<number, Partial<Choice>>>({})
   const [mode, setMode] = useState('minutes')
   const [duration, setDuration] = useState('30')
-  const [target, setTarget] = useState('')
+  const [defaultTime] = useState(() => {
+    const future = new Date(Date.now() + 3600000)
+    return localDate(future) + ' ' + future.toTimeString().slice(0, 8)
+  })
+  const [target, setTarget] = useState(() => {
+    const matches = localOptions(defaultTime)
+    return matches.length === 1 ? matches[0].value : 'invalid'
+  })
+  const [override, setOverride] = useState('')
+  const priority = override === '' ? undefined : Number(override)
+  const invalidPriority = priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 9999)
   const [confirming, review] = useState(false)
+  const [choosing, track] = useState(0)
   const required = findRequired(plan, selected)
   const rows = available.filter((t) => selected.has(t.id)).map((row) => ({ ...row, required: required.has(row.id) }))
   const items = rows.map((t) => ({ ...initialChoice(t), ...choices[t.id] }))
@@ -107,13 +120,16 @@ export function CascadeReview({
         </details>
       )}
       {!confirming && (
-        <CascadeGraph
-          plan={plan}
-          selected={selected}
-          expanded={expanded}
-          toggle={toggle}
-          expand={(id) => expand(new Set([...expanded, id]))}
-        />
+        <PendingSelection.Provider value={track}>
+          <CascadeGraph
+            plan={plan}
+            originDate={originDate}
+            selected={selected}
+            expanded={expanded}
+            toggle={toggle}
+            expand={(id) => expand(new Set([...expanded, id]))}
+          />
+        </PendingSelection.Provider>
       )}
       <fieldset className="cascadeTimes" disabled={confirming}>
         <b>最晚启动</b>
@@ -134,9 +150,22 @@ export function CascadeReview({
           </label>
         )}
         <div hidden={mode !== 'target'}>
-          <DateControl title="目标时刻" time onChange={setTarget} />
+          <DateControl title="目标时刻" time value={defaultTime} onChange={setTarget} />
         </div>
         <small>只延长勾选项，不改变超时或无限期任务。</small>
+        <label title="只影响本批执行和自动重试，留空沿用各任务优先级">
+          统一优先级{' '}
+          <input
+            aria-label="统一优先级"
+            type="number"
+            min={0}
+            max={9999}
+            placeholder="不变"
+            value={override}
+            onChange={(e) => setOverride(e.target.value)}
+          />
+        </label>
+        {invalidPriority && <span role="alert">优先级应为 0 到 9999 的整数。</span>}
         {invalid && <span role="alert">请填写正整数分钟或有效的本地时刻。</span>}
       </fieldset>
       <div className="cascadeTable">
@@ -151,6 +180,7 @@ export function CascadeReview({
                 '初始状态',
                 '延期',
                 '最晚启动（本机）',
+                '优先级',
                 '上游与注意事项',
               ].map((t) => (
                 <th key={t}>{t}</th>
@@ -198,9 +228,15 @@ export function CascadeReview({
                   </td>
                   <td>{released && !choice.paused ? '已直接放行' : newDeadline(row, choice)}</td>
                   <td>
+                    {row.priority ?? '—'}
+                    {priority !== undefined && ' → ' + priority}
+                  </td>
+                  <td>
                     {row.reason}
                     {released && (
-                      <small>{choice.paused ? '恢复后重新检查原时间和依赖，使用本次截止' : '仍跳过时间和依赖检查'}</small>
+                      <small>
+                        {choice.paused ? '恢复后重新检查原时间和依赖，使用本次截止' : '仍跳过时间和依赖检查'}
+                      </small>
                     )}
                     {!row.required && row.action !== 'reuse' && <small>存在替代路径或依据不足，建议暂停</small>}
                     {parents.map((parent) => describeInput(row, parent, selected.has(parent.id)))}
@@ -224,7 +260,9 @@ export function CascadeReview({
             <button
               disabled={busy}
               className="primary"
-              onClick={() => submit({ items, ...(extend ? (mode === 'minutes' ? { minutes } : { target }) : {}) })}
+              onClick={() =>
+                submit({ items, priority, ...(extend ? (mode === 'minutes' ? { minutes } : { target }) : {}) })
+              }
             >
               确认级联重跑
             </button>
@@ -232,7 +270,11 @@ export function CascadeReview({
         ) : (
           <>
             <span>仅处理已选任务。使用当前已登记版本，未选下游仍可能启动或过期。</span>
-            <button disabled={!rows.length || invalid} className="primary" onClick={() => review(true)}>
+            <button
+              disabled={!rows.length || invalid || invalidPriority || choosing > 0}
+              className="primary"
+              onClick={() => review(true)}
+            >
               核对 {rows.length} 项
             </button>
           </>

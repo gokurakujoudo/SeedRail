@@ -99,6 +99,16 @@
 | 切换或复制标签时，目标账号退出或被撤权 | 迟到的响应不能恢复旧权限。前进、后退也会重新检查账号 | [会话恢复](../web/tests/session_recovery.test.tsx)、[标签绑定](../web/tests/browser_bindings.test.tsx) |
 | 行情单在等待 Worker 或重试 | 区分离线、对账、停接和满载。显示首次异常和状态更新时间，按目录限制节点信息 | [节点](../services/scheduler/tests/unit/rpc/test_overview_workers.py)、[总览](../web/tests/system_overview.test.tsx) |
 
+### 交互与调度复核
+
+| 场景 | 预期 | 验证 |
+| --- | --- | --- |
+| 级联调整优先级后暂停、放行、重启和重试 | 确认中断前不改变优先级。按执行排序，批次只跟踪本轮执行。权限或页码变化后重新定位可见任务 | [调度时间线](../services/scheduler/tests/unit/rpc/test_recovery_overview.py)、[总览](../web/tests/system_overview.test.tsx) |
+| 打开已编排的指定日期重跑，预览进程不可用 | 无需启动预览进程即可读出任务名。图加载失败仍可勾选清单。预览和提交继续严格校验 | [单日选项](../services/management/tests/unit/seeding/test_seed_graph.py)、[选择联动](../web/tests/seed_graph.test.tsx) |
+| 图上快速选择、拖动与双击 | 完整显示实例名，拖动画布不切换选择，判定双击期间不能核对旧清单 | [级联确认](../web/tests/cascade_confirmation.test.tsx)、[鼠标操作](../web/tests/grid/dag_gestures.test.tsx) |
+| 重复核对相同配置，切换标签，修改草稿 | 复用静态引用，每次核对授权和运行数据。保留原文、位置和回溯路径 | [影响缓存](../services/management/tests/unit/config/test_impact_cache.py)、[编辑器](../web/tests/config/editor_navigation.test.ts) |
+| Grid 计划较慢、刷新或撤权 | 首次分部显示，刷新保留同一范围内的最近完整图，不混入不同修订或越权数据 | [分批读取](../web/tests/grid/grid_parts.test.tsx) |
+
 ## 复核方式
 
 使用项目 venv，从仓库根目录运行以下命令。入口会为每个套件建立独立的 Python 临时目录并在退出时清理。Python 单元测试检查语句和分支覆盖率，Web 套件分别核验语句、分支、函数和行覆盖率。实际 Worker 进程测试与手动推进的业务时间线分别运行。

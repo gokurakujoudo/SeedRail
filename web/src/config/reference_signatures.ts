@@ -76,7 +76,10 @@ export function getSignature({ desk }: ReferenceBridge, name: string) {
             version: row.official!,
           }
         })
-        .catch(() => undefined),
+        .catch(() => {
+          cache.delete(name)
+          return undefined
+        }),
     )
   }
   return cache.get(name)
@@ -89,7 +92,7 @@ function inferValue(tokens: SourceToken[], analysis: Analysis) {
   return token.type ?? analysis.hints.get(token.line + ':' + token.start) ?? analysis.types.get(token.text) ?? 'unknown'
 }
 
-export async function inspectReferences(link: ReferenceBridge, source: string) {
+export async function inspectReferences(link: ReferenceBridge, source: string | Analysis) {
   const notices: Notice[] = []
   function report(token: SourceToken, message: string) {
     notices.push({
@@ -100,7 +103,7 @@ export async function inspectReferences(link: ReferenceBridge, source: string) {
       endColumn: token.start + 1 + token.text.length,
     })
   }
-  const analysis = analyzeTemplate(source)
+  const analysis = typeof source === 'string' ? analyzeTemplate(source) : source
   const { desk } = link
   const historical =
     link.historical || (!link.template && desk.opened?.official && desk.file?.published !== desk.opened.version)

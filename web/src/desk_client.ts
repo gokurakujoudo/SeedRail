@@ -125,6 +125,8 @@ export const meanings: RouteState = {
   runtime_changed: '运行库已更换，请返回列表重新选择',
   unknown_instance: '上游实例尚未登记',
   unknown_operation: '未找到请求，请先核对历史',
+  preview_timeout: '预览超时。请核对参数和日历表达式后重试，尚未登记任务。',
+  invalid_expression: '无法解析表达式，请核对参数类型和语法。',
   preview_unavailable: '无法访问此预览',
   worker_offline: '原 Worker 已离线',
   not_dispatched: '尚未派发',

@@ -4,13 +4,16 @@ import json
 from datetime import date
 from typing import Any
 
+from seedrail_contracts.task_definitions import InstanceKey
+
 from .grid_scope import GridScope
 
 
-def read_origins(scope: GridScope) -> dict[str, Any]:
+def read_origins(scope: GridScope, selected: set[InstanceKey]) -> dict[str, Any]:
     """Collect private identities for matching to Management's continuation journal.
 
     :param scope: Permitted cells of the same Scheduler observation.
+    :param selected: Children in this response. Their Seeder may be in another part.
     :returns: Creation receipts and visible Seeder attempts. Management removes
         the private identifiers before sending the result to the browser.
     :raises sqlite3.Error: The local registration journal cannot be read.
@@ -36,9 +39,10 @@ def read_origins(scope: GridScope) -> dict[str, Any]:
                         number=execution.attempt,
                         detail=reader.permits_task(task, True),
                     )
-        registrations.append(
-            (submission, key.task_instance_id, str(key.as_of_date), task.task_instance_version)
-        )
+        if key in selected:
+            registrations.append(
+                (submission, key.task_instance_id, str(key.as_of_date), task.task_instance_version)
+            )
     # Check all visible candidates in one indexed join. A missing receipt or a manual
     # priority revision cannot substantiate creation of the current definition.
     children = [
@@ -131,6 +135,7 @@ def read_registrations(
     }
     return dict(
         waiting=waiting,
+        dates=sorted({str(k.as_of_date) for k in scope.chosen - scope.planned.keys()}),
         changes=[row for i, row in enumerate(candidates) if i in confirmed],
         incomplete=incomplete or len(confirmed) != len(candidates),
     )

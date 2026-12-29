@@ -107,7 +107,7 @@ function readHoverToken(line: string, column: number) {
   return token
 }
 
-function getAnalysis(model: LclModel) {
+export function getAnalysis(model: LclModel) {
   return results.get(model) ?? analyzeTemplate(model.getValue())
 }
 

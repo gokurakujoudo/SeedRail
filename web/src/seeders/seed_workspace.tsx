@@ -1,14 +1,8 @@
 import React, { useContext, useState } from 'react'
 import { CalendarPlus, Sprout } from 'lucide-react'
 import { SessionContext, changeView, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
-import {
-  SeedForm,
-  ValueGrid,
-  displayBindings,
-  type SeedTemplate,
-  type SeedSeries,
-  type LockedOrigin,
-} from './seed_form'
+import { SeedForm } from './seed_form'
+import { ValueGrid, displayBindings, type SeedTemplate, type SeedSeries, type LockedOrigin } from './seed_models'
 import { SeedHistory, labels } from './seed_history'
 import './seed_styles.css'
 
@@ -86,6 +80,7 @@ export function SeedWorkspace() {
         }
       : undefined
   const source = templates.find((t) => t.template === selected?.template)
+  const editing = !error && (mode === 'new' || mode === 'rerun' || !!prefill)
   const show = (page: string) => {
     setMode(page)
     report('')
@@ -108,8 +103,8 @@ export function SeedWorkspace() {
     }
   }
   return (
-    <section className="seedDesk">
-      <aside>
+    <section className={'seedDesk' + (editing ? ' seedEditing' : '')}>
+      <aside hidden={editing}>
         <header className="line">
           <h3>编排组 · {groups.length}</h3>
           {canRun && data && (
@@ -149,7 +144,7 @@ export function SeedWorkspace() {
           </p>
         )}
         {prefill && <p>该实例来自离线导入。已载入实例参数，请选择业务日期。</p>}
-        {!error && (mode === 'new' || mode === 'rerun' || prefill) ? (
+        {editing ? (
           <SeedForm
             key={mode}
             templates={templates.filter((t) => t.can_run)}

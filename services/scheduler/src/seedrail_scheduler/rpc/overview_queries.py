@@ -7,11 +7,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Depends
 from seedrail_contracts.rpc_transport import ProtocolError
-from seedrail_contracts.task_definitions import InstanceKey, TaskState
+from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import TaskExecution, TaskInstance
 
 from .overview_flow import read_flow
 from .overview_health import find_reason, read_hosts, read_scheduler
+from .overview_recoveries import read_recoveries
 from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
 
@@ -27,6 +28,8 @@ class OverviewQuery:
     :param mode: List selection, independent of aggregate totals.
     :param value: Exact state or waiting reason when filtering.
     :param offset: Number of visible matches to skip.
+    :param recovery: One opaque batch ID to expand without returning unrelated details.
+    :param recovery_offset: Number of accessible repair summaries to skip.
     """
 
     access: str
@@ -36,6 +39,8 @@ class OverviewQuery:
     mode: Literal["pending", "outside", "all", "state", "reason"] = "pending"
     value: str = ""
     offset: int = 0
+    recovery: str = ""
+    recovery_offset: int = 0
 
     def includes_version(self, task: TaskInstance) -> bool:
         """Check frozen ancestry rather than current template location.
@@ -67,17 +72,13 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
     :raises ProtocolError: Range or permission is invalid.
     :raises sqlite3.Error: Reading operational metadata failed.
     """
-    if query.end < query.start or query.offset < 0:
+    if query.end < query.start or min(query.offset, query.recovery_offset) < 0:
         raise ProtocolError("invalid_overview_range", 422)
     engine = view.engine
     reader = RuntimeAccess(view, query.access)
     if not (reader.grants["task_view"] or reader.grants["read_temporary"]):
         raise ProtocolError("access_denied", 403)
-    temporary = {
-        InstanceKey(k, date.fromisoformat(d))
-        for k, d in engine.operations.db.execute("SELECT task, day FROM temporary_owners")
-    }
-    reader.cache = {k: k in temporary for k in engine.tasks}
+    reader.load_owners()
     rows: list[dict[str, Any]] = []
     states = dict.fromkeys(TaskState, 0)
     reasons: Counter[str] = Counter()
@@ -148,6 +149,7 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
         continuations=continuations,
         flow=read_flow(reader, attempts, at),
         workers=hosts,
+        recoveries=read_recoveries(reader, query.folder, query.recovery, query.recovery_offset),
         scheduler=read_scheduler(reader, at),
     )
 

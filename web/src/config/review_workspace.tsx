@@ -32,7 +32,7 @@ export function ReviewWorkspace({ desk: d }: { desk: ConfigDesk }) {
     return () => {
       active = false
     }
-  }, [page, d.catalog])
+  }, [page, d.reviewRevision, folder_id])
   async function acceptResult(result: { pr?: number }, action: string) {
     setPending('')
     notifyTabs('config')

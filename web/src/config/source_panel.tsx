@@ -5,7 +5,7 @@ import { EditorActions, FormatResult, SourceEditor } from './source_editor'
 import { PreviewPanel } from './preview_panel'
 import type { ConfigDesk } from './use_config_desk'
 import { showTime } from '../desk_client'
-import { useReferences } from './reference_peek'
+import { useReferences } from './use_references'
 
 export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
   const row = d.opened!
@@ -112,6 +112,7 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
           key={d.generation}
           actions={actions}
           navigation={references.navigation}
+          initialLine={d.initialLine}
           value={d.text}
           original=""
           mode="编辑"
@@ -188,7 +189,8 @@ export function SourcePanel({ desk: d }: { desk: ConfigDesk }) {
         />
       )}
       <small>
-        Ctrl + 单击 / F12 查看定义　Shift + F12 查下游　Esc 返回　·　支线保存后配置用户可查看，请只填写非敏感连接名。
+        Ctrl + 单击 / F12 跳到定义　Alt + ← / → 后退和前进　Shift + F12
+        查下游　·　支线保存后配置用户可查看，请只填写非敏感连接名。
       </small>
     </>
   )

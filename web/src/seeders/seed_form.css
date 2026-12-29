@@ -1,0 +1,160 @@
+.seedDesk.seedEditing {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.seedDesk.seedEditing > aside {
+  display: none;
+}
+.seedDesk.seedEditing > article {
+  display: flex;
+  flex-direction: column;
+}
+.seedEditing .historyCheck,
+.seedForm {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.seedForm {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+.seedFormHeader {
+  border-bottom: 1px solid var(--line);
+  justify-content: flex-start;
+}
+.seedFormHeader b {
+  color: var(--pine);
+  overflow-wrap: anywhere;
+}
+.seedFormHeader button:last-child {
+  margin-left: auto;
+}
+.seedForm .seedEmpty {
+  align-content: center;
+  flex: 1;
+}
+.seedSettings {
+  overflow: auto;
+  max-height: 41%;
+  flex: none;
+  display: grid;
+  gap: var(--space-2);
+}
+.seedControls,
+.seedLocked,
+.seedLocked small,
+.seedParameters,
+.seedParameters button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.seedControls {
+  align-items: start;
+  column-gap: var(--space-4);
+}
+.seedControls > label {
+  display: grid;
+  gap: var(--space-1);
+}
+.seedControls > label:first-child {
+  min-width: 0;
+  flex: 0 1 220px;
+}
+.seedControls select {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.seedControls .dateControl {
+  grid-template-columns: minmax(0, auto) auto;
+}
+.seedControls .dateControl > :is(label, span) {
+  grid-column: 1 / -1;
+}
+.seedControls .dateControl > .dateRange {
+  grid-column: 1;
+}
+.seedControls .dateControl > small {
+  align-self: center;
+}
+.seedControls .dateControl select {
+  grid-column: 1;
+}
+.seedLocked {
+  padding: var(--space-2) var(--space-3);
+  background: var(--wash);
+  border-radius: 4px;
+  column-gap: var(--space-4);
+}
+.seedForm .seedLocked small {
+  display: inline-flex;
+}
+.seedLocked span,
+.seedParameters > button {
+  overflow-wrap: anywhere;
+}
+.seedLocked b {
+  font-family: Consolas, monospace;
+  color: var(--pine);
+}
+.seedInputs {
+  display: grid;
+  gap: var(--space-2);
+}
+.seedParameters > button {
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #f8fbfa;
+  font-size: 12px;
+}
+.seedParameters > button:disabled {
+  opacity: 1;
+  background: var(--wash);
+}
+.seedParameters > button span {
+  color: var(--sub);
+  font-weight: normal;
+}
+.seedParameters span[data-required='true'] {
+  color: #97440c;
+}
+.seedForm .scenarioForm .prBar:empty {
+  display: none;
+}
+.seedForm .scenarioForm .prBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.seedForm .inputGrid {
+  max-width: 860px;
+}
+@media (max-width: 700px) {
+  .seedControls > label:first-child {
+    flex: 1 1 140px;
+  }
+  .seedControls {
+    column-gap: var(--space-2);
+  }
+  .seedControls .dateControl {
+    grid-template-columns: 1fr;
+  }
+  .seedControls .dateControl > small {
+    grid-column: 1;
+  }
+  .seedSettings {
+    max-height: 36%;
+  }
+}

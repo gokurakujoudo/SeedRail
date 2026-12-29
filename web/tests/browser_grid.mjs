@@ -22,6 +22,7 @@ try {
   await button('market_close("UK").primary_quotes 2026-12-11 Failure').waitFor()
   const tools = ':scope > button, .dateRange, form > button, select, input[name=limit]'
   await verifyHeader(page, '.matrixBar', tools, false)
+  await page.locator('.matrixCell').nth(79).waitFor()
   assert.equal(await page.locator('.matrixCell').count(), 80)
   assert.equal(await page.locator('.matrixAxis > div').count(), 10)
   assert.ok(

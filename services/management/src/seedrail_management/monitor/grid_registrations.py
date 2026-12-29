@@ -26,6 +26,7 @@ def attach_unchanged_days(
     result: dict[str, Any],
     group: str,
     batches: dict[str, dict[str, Any]],
+    dates: set[str],
 ) -> None:
     """Include retained dates of an observed batch without marking any task.
 
@@ -37,13 +38,13 @@ def attach_unchanged_days(
     :param result: Visible cells and runtime identity.
     :param group: Exact group on the current grid.
     :param batches: Confirmed or pending batches from this page.
+    :param dates: All registered business dates on this page, including live cells.
     :returns: None. Adds retained days to matching batches.
     :raises sqlite3.Error: The historical choices are unreadable.
     """
     ids = [k.removeprefix("history.") for k, v in batches.items() if v["kind"] == "history"]
     if not ids:
         return
-    dates = {item["key"]["as_of_date"] for item in result["items"]}
     for key, raw in db.execute(
         """SELECT id, info FROM seed_runs
         WHERE status='unchanged' AND json_extract(info,'$.runtime_source')=?
@@ -135,7 +136,8 @@ def attach_registrations(
                 changes=[{k: c[k] for k in ("task", "version", "restricted")} for c in changes],
             )
         )
-    attach_unchanged_days(db, user, result, group, batches)
+    dates = set(facts.get("dates", ())) or {item["key"]["as_of_date"] for item in result["items"]}
+    attach_unchanged_days(db, user, result, group, batches, dates)
     for batch in batches.values():
         batch["id"] = derive_reference(result["source"], batch["id"])
         batch["days"].sort(key=itemgetter("day"))

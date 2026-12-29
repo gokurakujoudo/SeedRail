@@ -1,7 +1,8 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type * as Monaco from 'monaco-editor'
-import { createLclModel } from './lcl_language'
-import { bindNavigation, type ReferenceBridge } from './reference_links'
+import { createLclModel, getAnalysis } from './lcl_language'
+import { bindNavigation } from './editor_navigation'
+import type { ReferenceBridge } from './reference_links'
 import type { SourceToken } from './lcl_scanner'
 import { TemplateOutline } from './template_outline'
 import { inspectReferences } from './reference_signatures'
@@ -79,6 +80,7 @@ export function SourceEditor({
   const [keys, setKeys] = useState<SourceToken[]>([])
   const [line, setLine] = useState(1)
   const highlight = useRef<number>(0)
+  const previousMark = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null)
   const [failed, setFailed] = useState(false)
   const initial = useRef(value)
   initial.current = value
@@ -91,7 +93,7 @@ export function SourceEditor({
     }
     let cancelled = false
     const revision = model.getVersionId()
-    void inspectReferences(link, model.getValue()).then((issues) => {
+    void inspectReferences(link, getAnalysis(model)).then((issues) => {
       if (cancelled || model.isDisposed() || model.getVersionId() !== revision) return
       window.monaco.editor.setModelMarkers(
         model,
@@ -114,14 +116,17 @@ export function SourceEditor({
     editor.setPosition({ lineNumber, column })
     editor.focus()
     setLine(lineNumber)
-    const decoration = editor.createDecorationsCollection([
+    window.clearTimeout(highlight.current)
+    previousMark.current?.clear()
+    previousMark.current = editor.createDecorationsCollection([
       {
         range: { startLineNumber: lineNumber, endLineNumber: lineNumber, startColumn: 1, endColumn: 1 },
         options: { isWholeLine: true, className: 'outlineTarget' },
       },
     ])
     highlight.current = window.setTimeout(() => {
-      if (editorRef.current === editor) decoration.clear()
+      previousMark.current?.clear()
+      previousMark.current = null
     }, 700)
   }
   useImperativeHandle(actions, () => ({
@@ -172,7 +177,7 @@ export function SourceEditor({
         if (mode === '编辑') {
           const control = editor.create(host.current!, { ...options, model })
           editorRef.current = control
-          bindNavigation(control, model, () => bridge.current)
+          const unbind = bindNavigation(control, model, () => bridge.current, revealKey)
           if (initialLine) revealKey(initialLine, 1)
           control.onDidChangeCursorPosition(({ position }) => setLine(position.lineNumber))
           control.onDidScrollChange(({ scrollTopChanged }) => {
@@ -181,7 +186,9 @@ export function SourceEditor({
           })
           control.onDidChangeModelContent(() => update(model.getValue()))
           release = () => {
+            unbind()
             window.clearTimeout(highlight.current)
+            previousMark.current = null
             editorRef.current = null
             control.dispose()
             model.dispose()

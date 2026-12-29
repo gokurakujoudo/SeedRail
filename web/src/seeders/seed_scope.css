@@ -1,30 +1,122 @@
-.seedScope,
 .dailyChecks {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: var(--space-2) var(--space-3);
 }
-.seedScope > div {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
-  gap: var(--space-2);
-  max-height: 24vh;
-  overflow: auto;
-  padding: var(--space-2) 0;
+.seedScope {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
 }
-.seedScope > div > label {
+.seedScope > header.line {
+  justify-content: flex-start;
+}
+.seedScope > header strong {
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+}
+.seedDayScope,
+.seedRangeScope {
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.seedDayScope {
+  grid-template-columns: clamp(208px, 18vw, 292px) minmax(0, 1fr);
+}
+.seedTaskList {
+  overflow: auto;
+  min-height: 0;
+}
+.seedDayScope .seedTaskList {
+  border-right: 1px solid var(--line);
+}
+.seedRangeScope .seedTaskList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+.seedTaskList label {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   overflow-wrap: anywhere;
   color: #29453f;
   font-size: 13px;
+  cursor: pointer;
+  min-height: calc(var(--control-height) + var(--space-1));
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid #e9eeeb;
+}
+.seedTaskList label[data-selected='true'] {
+  background: #f2faf6;
+  color: #11543f;
+}
+.seedTaskList label:hover {
+  background: #e3f3eb;
 }
 .seedScope input[type='checkbox'] {
   flex: none;
   margin: 0;
   width: 15px;
   height: 15px;
+  accent-color: var(--pine);
+}
+.seedTaskList label span {
+  min-width: 0;
+}
+.seedGraphHint {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--sub);
+  padding: var(--space-3);
+  overflow: auto;
+  text-align: center;
+}
+.seedGraphFrame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.seedGraphFrame > .seedDag {
+  flex: 1;
+  min-height: 0;
+}
+.seedGraphWarning {
+  color: #874616;
+  background: #fff6df;
+  padding: var(--space-1) var(--space-3);
+  max-height: 20%;
+  overflow: auto;
+}
+@media (max-width: 700px) {
+  .seedDayScope {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(64px, 30%) minmax(0, 1fr);
+  }
+  .seedDayScope .seedTaskList {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
+    align-content: start;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .seedScope > header.line small {
+    display: none;
+  }
+  .seedScope > header.line {
+    padding-block: var(--space-1);
+  }
 }
 .dailyChecks {
   flex: none;

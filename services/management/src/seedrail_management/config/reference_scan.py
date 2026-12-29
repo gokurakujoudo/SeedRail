@@ -7,6 +7,7 @@ import tokenize
 from typing import Any
 
 from ..identity.folder_access import VIEW, DeskIdentity, folder_path
+from .impact_cache import ImpactCache
 
 
 def find_references(source: str, template: str) -> list[tuple[int, str]]:
@@ -58,13 +59,14 @@ def find_references(source: str, template: str) -> list[tuple[int, str]]:
 
 
 def list_references(
-    db: sqlite3.Connection, user: DeskIdentity, template: str
+    db: sqlite3.Connection, user: DeskIdentity, template: str, cache: ImpactCache
 ) -> tuple[list[dict[str, Any]], bool]:
     """Read visible active files, current main, named drafts and submitted review snapshots.
 
     :param db: Consistent Management connection.
     :param user: Caller authorized separately for every referencing template.
     :param template: Target group whose original and proposed names are both relevant.
+    :param cache: Source positions only. Version details and grants come from this request.
     :returns: Matching positions and a flag indicating an explicit scan limit.
     :raises sqlite3.Error: Configuration history is unavailable.
     """
@@ -84,7 +86,11 @@ def list_references(
             continue
         item = dict(row)
         source = item.pop("source")
-        for line, task in find_references(source, template):
+        key, hits = cache.references.read_source(template, source)
+        if hits is None:
+            hits = find_references(source, template)
+            cache.references.store_result(key, hits[:301])
+        for line, task in hits:
             if len(matches) >= 300:
                 return matches, True
             matches.append(dict(item, line=line, task=task))

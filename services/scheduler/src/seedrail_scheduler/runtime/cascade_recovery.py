@@ -113,6 +113,8 @@ class RecoveryScheduler(ExecutionLifecycle):
             task.retry_deadline = row.deadline
             previous = self.queue_execution(task)
         eid = previous.execution_id
+        if row.priority is not None:
+            self.priority_overrides[eid] = row.priority
         task.manual_revision += 1
         self.executions[eid] = replace(
             previous,

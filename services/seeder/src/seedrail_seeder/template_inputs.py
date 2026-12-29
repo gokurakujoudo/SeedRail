@@ -1,6 +1,6 @@
 """Load a task group once and bind typed request values without source interpolation."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from math import isfinite
 from pathlib import Path
@@ -61,6 +61,14 @@ class BoundTemplate:
     group: GroupTemplate
     values: dict[str, ParameterValue]
     calendars: dict[str, BDCalendar]
+
+    def without_calendar(self) -> BoundTemplate:
+        """Let each task frame use the calendar already resolved for the group.
+
+        :returns: A copy with the dynamic calendar declaration removed.
+        """
+        fields = tuple(f for f in self.config.expanded if f.name != "seeder.business_calendar")
+        return replace(self, config=replace(self.config, expanded=fields))
 
 
 def make_instant(day: date, clock: str) -> datetime:
@@ -132,10 +140,22 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
             f"Provide a business date for {request.template}. Received {request.as_of_date!r}."
         )
     config = await load_config(request.template, resolver=request.resolver)
+    group = await read_group(config, request.template_id or request.template.stem)
+    return bind_inputs(request, config, group)
+
+
+def bind_inputs(request: SeedRequest, config: Config, group: GroupTemplate) -> BoundTemplate:
+    """Apply the supplied values to declarations from the same snapshot.
+
+    :param request: Requested date and typed overrides.
+    :param config: Parsed single template.
+    :param group: Checked declarations from this configuration.
+    :returns: Frame inputs with the resolved schedule identity.
+    :raises ValueError: Reserved bindings or parameter values are invalid.
+    """
     names = {name.split(".")[0] for name in config.definitions}
     if conflicts := names & (HOST_NAMES - {"seeder"}):
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
-    group = await read_group(config, request.template_id or request.template.stem)
     values = resolve_parameters(group, names, request.parameters)
     group_id = render_group(
         group.task_group_template_id, tuple(values[name] for name in group.identity_parameters)

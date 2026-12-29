@@ -20,7 +20,9 @@ export function InstanceDag({ selected, source, expand = '', onClose }: Inspecto
   const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean }>('grid?' + query, source)
   const current = data?.items.find((t) => getId(t.key) === getId(selected.key) && !t.masked)
   if (!error && current && data)
-    return <TaskDag cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+    return (
+      <TaskDag source={source} cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+    )
   return (
     <>
       <span role={error || data ? 'alert' : 'status'}>

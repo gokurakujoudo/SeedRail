@@ -14,27 +14,38 @@ from .calendar_sources import read_calendars
 from .config_models import ConfigRequest
 from .config_rules import check_name, check_source
 from .continuation_impact import trace_successors
+from .impact_cache import ImpactCache
 from .preview_runner import run_preview
 from .reference_scan import list_references
 
 type ImpactReader = Callable[[str], Awaitable[dict[str, object]]]
 
 
-async def describe_structure(template: str, source: str) -> dict[str, Any]:
+async def describe_structure(template: str, source: str, cache: ImpactCache) -> dict[str, Any]:
     """Ask the isolated interpreter for declarations only, never launch tasks.
 
     :param template: Permanent identifier, even for a file with an implicit ID.
     :param source: Original or proposed single-file configuration.
+    :param cache: Previous successful declarations for this Management service.
     :returns: Checked metadata or a non-blocking reason for unavailable validation.
     """
+    key, result = cache.structures.read_source(template, source)
+    if result is not None:
+        return result
     try:
-        return await asyncio.to_thread(run_preview, template=template, source=source)
+        result = await asyncio.to_thread(run_preview, template=template, source=source)
     except ProtocolError as error:
         return dict(error=error.code)
+    cache.structures.store_result(key, result)
+    return result
 
 
 async def inspect_impact(
-    db: sqlite3.Connection, user: DeskIdentity, item: ConfigRequest, reader: ImpactReader | None
+    db: sqlite3.Connection,
+    user: DeskIdentity,
+    item: ConfigRequest,
+    reader: ImpactReader | None,
+    cache: ImpactCache | None = None,
 ) -> dict[str, Any]:
     """Check both sides before exposing code positions or execution evidence.
 
@@ -42,6 +53,7 @@ async def inspect_impact(
     :param user: Authenticated reviewer or author.
     :param item: Target template and proposed file, never an instruction to publish.
     :param reader: Optional service bridge for operational data.
+    :param cache: Static file analyses shared across requests to the same library.
     :returns: Structural comparison and separately authorized operational impact.
     :raises ProtocolError: Access denied, invalid source, or an active version changed.
     :raises sqlite3.Error: Metadata could not be read.
@@ -54,9 +66,10 @@ async def inspect_impact(
     source = check_source(item.source or "")
     publications = read_calendars(db)
     active = publications.get(template)
-    before = await describe_structure(template, active["source"]) if active else {}
-    proposal = await describe_structure(template, source) if source else {"enabled": False}
-    refs, limited = list_references(db, user, template)
+    cache = cache or ImpactCache()
+    before = await describe_structure(template, active["source"], cache) if active else {}
+    proposal = await describe_structure(template, source, cache) if source else {"enabled": False}
+    refs, limited = list_references(db, user, template, cache)
     result: dict[str, Any] = dict(
         before=before,
         after=proposal,

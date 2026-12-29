@@ -2,20 +2,17 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { readRoute } from '../../src/desk_client'
+import { openDocument } from '../../src/document_navigation'
 import { ImpactPanel, describeIdentity } from '../../src/config/impact_panel'
-import { useReferences } from '../../src/config/reference_peek'
+import { useReferences } from '../../src/config/use_references'
 import type { ConfigDesk } from '../../src/config/use_config_desk'
+import { before, createDesk, day, key, parent, proposal, report, row } from './impact_fixture'
 
-vi.mock('../../src/config/source_editor', () => ({
-  SourceEditor: ({ value, initialLine }: { value: string; initialLine: number }) => (
-    <pre data-testid="code">
-      {initialLine} {value}
-    </pre>
-  ),
-}))
+vi.mock('../../src/document_navigation', () => ({ openDocument: vi.fn() }))
 
 const original = HTMLDialogElement.prototype.showModal
 beforeEach(() => {
+  vi.mocked(openDocument).mockReset().mockReturnValue(true)
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true
   }
@@ -25,62 +22,18 @@ afterEach(() => {
   cleanup()
 })
 
-const proposal = 'tasks.close.argv: ["publish"]'
-const day = '2026-12-04'
-const key = { task_instance_id: 'nav().value', as_of_date: day }
-const target = { task_instance_id: 'prices().publish', as_of_date: day }
-const row = { template: 'nav', version: 'nav2', official: 2, task: 'publish', line: 2 }
-const feed = { key, target, execution: 12, version: 0 }
-const parent = { key, group: 'nav()', day }
-const before = {
-  enabled: true,
-  parameters: { book: { type: 'str' } },
-  identity_parameters: ['book'],
-  task_names: ['publish'],
-}
-const report = {
-  before,
-  after: { enabled: true, task_names: ['close'] },
-  official: 2,
-  observation: 'current',
-  restricted: true,
-  references: [row, { ...row, template: 'quotes', pr: 1, task: '' }],
-  runtime: {
-    source: 'market',
-    observed_at: '2026-12-04T08:00:00Z',
-    future: [
-      { ...parent, conflict: 'confirmed' },
-      { ...parent, paused: true, conflict: 'possible' },
-      { ...parent, problem: 'missing_source' },
-      { ...parent, after: 'nav("UK")' },
-      { ...parent, targets: [{ task: 'fix', target: 'nav().fix', day }] },
-    ],
-    candidates: [{ ...feed, condition: 'ANY' }],
-    evidence: [{ ...feed, state: 'Success', number: 1, target_version: 0, target_number: 2 }],
-  },
-}
-function createDesk() {
-  const catalog = { files: [{ template: 'nav', published: 'nav2' }], versions: [row] }
-  return {
-    catalog,
-    text: proposal,
-    template: 'prices',
-    leaveEditor: () => true,
-    callConfig: vi.fn(async (action: string) => (action === 'status' ? catalog : report)),
-    readVersion: vi.fn(async () => ({ ...row, source: 'tasks.value.argv: ["publish"]' })),
-  } as unknown as ConfigDesk
-}
 function Files({ desk }: { desk: ConfigDesk }) {
   const {
-    navigation: { jump },
+    navigation: { jump, cancelPending },
     controls,
   } = useReferences(desk)
   return (
     <>
       {controls}
-      <button onClick={() => jump({ template: 'prices', task: 'close' }, false)}>本地</button>
       <button onClick={() => jump({ template: 'nav', task: 'value' }, false)}>上游</button>
       <button onClick={() => jump({ template: 'nav', task: '' }, false)}>上游组</button>
+      <button onClick={() => jump({ template: 'nav', task: 'value' }, true)}>上游的引用</button>
+      <button onClick={cancelPending}>本地</button>
       <button onClick={() => jump({ template: 'prices', task: 'close' }, true)}>下游</button>
       <button onClick={() => jump({ template: '', task: '' }, true)}>动态</button>
       <button onClick={() => jump({ template: 'prices', task: 'deleted' }, false)}>已删除</button>
@@ -103,7 +56,14 @@ it('separates verified collisions from suspended paths and opens the exact dispa
   expect(screen.getByText('Success')).toBeTruthy()
   const buttons = screen.getAllByRole('button', { name: key.task_instance_id })
   fireEvent.click(buttons[1])
-  expect(readRoute()).toMatchObject({ id: key.task_instance_id, date: day, run: '12', source: 'market' })
+  expect(openDocument).toHaveBeenCalledWith({
+    page: 'tasks',
+    id: key.task_instance_id,
+    date: day,
+    run: '12',
+    source: 'market',
+  })
+  expect(screen.getByRole('dialog')).toBeTruthy()
   await clickAction('返回')
   expect(screen.queryByRole('dialog')).toBeNull()
 })
@@ -124,48 +84,42 @@ it('distinguishes offline, failed and restricted scans from no impact', async ()
   await clickAction('重新核对')
   await screen.findByText(/需要对应目录/)
   await clickAction('nav')
-  expect((await screen.findByTestId('code')).textContent).toContain('2 tasks.value')
-  fireEvent.keyDown(await screen.findByRole('dialog', { name: '关联源码' }), { key: 'Escape' })
+  expect(openDocument).toHaveBeenCalledWith({
+    page: 'config',
+    template: 'nav',
+    version: 'nav2',
+    stamp: 'saved',
+    line: '2',
+  })
+  expect(screen.queryByRole('dialog', { name: '关联源码' })).toBeNull()
   await clickAction('返回')
 })
 
-it('keeps a local draft while peeking at live definitions and reverse references', async () => {
+it('keeps a local draft while opening live definitions and reverse references', async () => {
   const desk = createDesk()
   render(<Files desk={desk} />)
-  await clickAction('本地')
-  expect((await screen.findByTestId('code')).textContent).toContain(proposal)
-  await clickAction(/返回 · Esc/)
   await clickAction('上游')
-  expect((await screen.findByTestId('code')).textContent).toContain('1 tasks.value')
-  await clickAction(/返回 · Esc/)
+  expect(openDocument).toHaveBeenCalledWith({ page: 'config', template: 'nav', definition: 'value' })
+  expect(screen.queryByRole('dialog')).toBeNull()
   await clickAction('下游')
   await screen.findByText('动态或间接引用 · 待核实')
   expect(screen.queryByText('Success')).toBeNull()
   await clickAction('返回')
   await clickAction('动态')
   await screen.findByText(/未能定位静态/)
-  await clickAction(/返回 · Esc/)
   await clickAction('已删除')
   await screen.findByText(/仍引用原 ID/)
   expect(desk.text).toBe(proposal)
 })
 
-it('never substitutes an active publication for unresolved history or a changed branch', async () => {
+it('never substitutes an active publication for unresolved history', async () => {
   const desk = createDesk()
   Object.assign(desk, { opened: { official: 1, version: 'v1' }, file: { published: 'v2' } })
   render(<Files desk={desk} />)
-  await clickAction('本地')
-  await screen.findByTestId('code')
   await clickAction('上游')
   await screen.findByText(/历史版本没有固定/)
   expect(desk.readVersion).not.toHaveBeenCalled()
-  const actions = await screen.findAllByRole('button', { name: /返回 · Esc/ })
-  fireEvent.click(actions.at(-1)!)
-  await clickAction(/返回 · Esc/)
-  await clickAction('下游影响')
-  vi.mocked(desk.readVersion).mockRejectedValueOnce(Error('version_changed'))
-  await clickAction('nav')
-  await waitFor(() => expect(screen.getByText(/来源不可用或已变化/)).toBeTruthy())
+  expect(openDocument).not.toHaveBeenCalled()
 })
 
 it('reports a clean review, a task removal and an incomplete activation separately', async () => {
@@ -218,48 +172,78 @@ it('releases stale responses after an operator compares another activation targe
   expect(screen.getByRole('button', { name: /下游影响.*范围受限/ })).toBeTruthy()
 })
 
-it('opens the group definition and prevents a late live version or access error from replacing a newer position', async () => {
+it('opens the group definition synchronously and keeps the draft if a new tab is blocked', async () => {
   const desk = createDesk()
   render(<Files desk={desk} />)
   await clickAction('上游组')
-  expect((await screen.findByTestId('code')).textContent).toContain('1 tasks.value')
-  // React mounts the editor before the effect that opens its native dialog.
-  fireEvent.keyDown(await screen.findByRole('dialog', { name: '关联源码' }), { key: 'Tab' })
-  await clickAction(/返回 · Esc/)
-  for (const denied of [true, false]) {
-    let finish!: () => void
-    const reads = vi.mocked(desk.readVersion)
-    reads.mockClear()
-    reads.mockImplementationOnce(
-      () =>
-        new Promise((resolve, reject) => {
-          finish = () =>
-            denied ? reject(Error('revoked')) : resolve({ ...row, source: 'tasks.value.argv: ["old"]' } as any)
-        }),
-    )
-    await clickAction('上游')
-    await waitFor(() => expect(reads).toHaveBeenCalledOnce())
-    await clickAction('本地')
-    await act(async () => {
-      finish()
-    })
-    expect(screen.getAllByRole('dialog')).toHaveLength(1)
-    expect(screen.getByTestId('code').textContent).toContain(proposal)
-    await clickAction(/返回 · Esc/)
-  }
+  expect(openDocument).toHaveBeenCalledWith({ page: 'config', template: 'nav', definition: '' })
+  vi.mocked(openDocument).mockReturnValue(false)
+  await clickAction('上游')
+  await screen.findByText(/拦截/)
+  expect(desk.text).toBe(proposal)
 })
 
-it('follows a visible future Seeder only after the user agrees to leave an unsaved draft', async () => {
+it('keeps the impact dialog and unsaved draft when following a future Seeder', async () => {
   const desk = createDesk()
-  const leave = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+  const leave = vi.fn()
   Object.assign(desk, { leaveEditor: leave })
   history.replaceState({}, '', '/#page=config')
   const runtime = { ...report.runtime, future: [{ ...parent, day: '', after: parent.group }], truncated: true }
   vi.mocked(desk.callConfig).mockResolvedValue({ ...report, official: null, before: {}, restricted: false, runtime })
   render(<ImpactPanel desk={desk} template="prices" source={proposal} />)
   await clickAction('下游影响')
+  vi.mocked(openDocument).mockReturnValueOnce(false)
   await clickAction('nav()')
+  await screen.findByText(/拦截/)
   expect(readRoute().page).toBe('config')
   await clickAction('nav()')
-  expect(readRoute().id).toBe(key.task_instance_id)
+  expect(openDocument).toHaveBeenCalledWith({
+    page: 'tasks',
+    id: key.task_instance_id,
+    date: day,
+    source: 'market',
+    runVersion: '0',
+  })
+  expect(leave).not.toHaveBeenCalled()
+  expect(screen.queryByText(/拦截/)).toBeNull()
+})
+
+it('shows indeterminate progress and shares an in-flight check with the publication dialog', async () => {
+  const desk = createDesk()
+  let resolve!: (value: unknown) => void
+  vi.mocked(desk.callConfig).mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done
+    }),
+  )
+  render(<ImpactPanel desk={desk} template="prices" source={proposal} auto />)
+  await clickAction(/下游影响.*核对中/)
+  expect(screen.getByRole('progressbar').hasAttribute('value')).toBe(false)
+  await act(async () => resolve(report))
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+  await clickAction('返回')
+  expect(desk.callConfig).toHaveBeenCalledOnce()
+  await clickAction(/下游影响/)
+  expect(desk.callConfig).toHaveBeenCalledTimes(2)
+})
+
+it('drops late reads of upstream source after the user has selected a different reference', async () => {
+  const desk = createDesk()
+  let finish!: () => void
+  const read = vi.mocked(desk.readVersion)
+  read.mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        finish = () => done({ ...row, source: 'tasks.value.argv: ["nav"]' } as any)
+      }),
+  )
+  render(<Files desk={desk} />)
+  await clickAction('上游的引用')
+  await waitFor(() => expect(read).toHaveBeenCalledOnce())
+  await clickAction('本地')
+  await act(async () => finish())
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await clickAction('上游的引用')
+  await screen.findByText(/nav.value · 下游影响/)
+  expect(desk.callConfig).toHaveBeenCalledWith('impact', { template: 'nav', source: 'tasks.value.argv: ["publish"]' })
 })

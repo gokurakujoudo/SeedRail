@@ -10,6 +10,16 @@ from seedrail_scheduler.domain.status_events import record_instance
 from .execution_lifecycle import ExecutionLifecycle
 
 
+def get_priority(runtime: ExecutionLifecycle, task: TaskInstance) -> int:
+    """Resolve precedence for an active attempt or a new independent run.
+
+    :param runtime: Scheduler owning the recovery choices.
+    :param task: Definition and its active execution, if any.
+    :returns: Attempt precedence while active, otherwise the version default.
+    """
+    return runtime.priority_overrides.get(task.active_id or 0, task.spec.priority)
+
+
 def revise_priority(runtime: ExecutionLifecycle, task: TaskInstance, value: int) -> TaskInstance:
     """Apply a priority-only version without rerunning the template or importing a new Seed.
 
@@ -19,7 +29,7 @@ def revise_priority(runtime: ExecutionLifecycle, task: TaskInstance, value: int)
     :returns: Published version awaiting its first manual execution.
     """
     key = task.spec.key
-    reason = f"Dispatch priority for {key} changed from {task.spec.priority} to {value}."
+    reason = f"Dispatch priority for {key} changed from {get_priority(runtime, task)} to {value}."
     if task.active_id is not None:
         outcome = TaskState.ERROR if task.phase == TaskState.PAUSED else TaskState.ABOLISHED
         runtime.finish_execution(task, outcome, superseded=True, error=reason)
@@ -76,7 +86,7 @@ def request_run(
         if task.state not in CLOSED_STATES or active is not None:
             rejected.append(f"{message} Stop execution {task.active_id} first.")
             return
-    if priority is not None and priority != task.spec.priority:
+    if priority is not None and priority != get_priority(runtime, task):
         task = revise_priority(runtime, task, priority)
         active = None
     if active is None:

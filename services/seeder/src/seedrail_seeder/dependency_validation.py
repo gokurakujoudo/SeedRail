@@ -149,6 +149,7 @@ async def check_siblings(
 
     # Evaluate only the selected operands. Never invent a missing business date.
     known: list[DependencyNode] = []
+    child: DependencyNode | None
     for part in operands:
         check_recursion(to_source(part))
         value = await evaluate_operand(frame, part, context)

@@ -1,6 +1,6 @@
 import { verifyHeader } from './compact_headers.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
-import { inspectComparison, inspectFormatting } from './config/editor_journey.mjs'
+import { inspectComparison, inspectFormatting, inspectLinkedFiles, linkQuotes } from './config/editor_journey.mjs'
 import assert from 'node:assert/strict'
 import { inspectReviewLinks } from './config/version_graph.mjs'
 import { chromium } from 'playwright-core'
@@ -183,13 +183,7 @@ try {
   await admin.getByLabel('新支线名').fill('开市准备')
   await button(admin, '确认从 main 新建支线').click()
   await admin.getByText('已保存支线 · 开市准备').waitFor()
-  await admin.waitForFunction(() =>
-    window.monaco.editor.getModels().some((m) => m.getValue().includes('enabled: False')),
-  )
-  await admin.evaluate(() => {
-    const model = window.monaco.editor.getModels()[0]
-    model.setValue(model.getValue().replace('enabled: False', 'enabled: True'))
-  })
+  await linkQuotes(admin)
   await button(admin, '覆盖保存').click()
   await admin.getByText('已保存支线 · 开市准备').waitFor()
   await button(admin, '版本与比较').click()
@@ -239,6 +233,7 @@ try {
   bob.once('dialog', (dialog) => dialog.accept())
   await button(bob, '合并 PR').click()
   await bob.getByText('已合并', { exact: true }).waitFor()
+  await inspectLinkedFiles(admin)
   await button(alice, '刷新评审').click()
   await alice.getByText('已合并', { exact: true }).waitFor()
   await button(alice, '返回模板').click()

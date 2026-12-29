@@ -5,10 +5,49 @@ import io
 import json
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from scenarios.template_scenario import PRICING, ROLLOVER, VALUATION
 from seedrail_seeder.snapshot_preview import serve_preview, simulate_group
+
+
+@pytest.mark.parametrize("mode", ["single", "history", "forecast"])
+def test_reuse_market_snapshot(monkeypatch, mode):
+    """Keep date expressions fresh while reading the selected file only once.
+
+    :param monkeypatch: Count actual template loads and declaration reads.
+    :param mode: One requested day, historical selection or forecast.
+    :returns: None.
+    """
+    from seedrail_seeder import snapshot_preview, template_inputs
+
+    loaders = []
+    for name in ("load_config", "read_group"):
+        reader = AsyncMock(wraps=getattr(snapshot_preview, name))
+        for module in (snapshot_preview, template_inputs):
+            monkeypatch.setattr(module, name, reader)
+        loaders.append(reader)
+    options = {} if mode == "single" else {mode + "_end": "2026-02-09"}
+    report = asyncio.run(
+        simulate_group(
+            "pricing",
+            PRICING,
+            "2026-02-06",
+            {"portfolio": "UK"},
+            expressions={"source": 'f"close-{as_of_date}"'},
+            **options,
+        )
+    )
+    if mode == "forecast":
+        assert [row["day"] for row in report["days"]] == ["2026-02-06", "2026-02-09"]
+    else:
+        days = report.get("days", [report])
+        expected = ["2026-02-06", "2026-02-09"] if mode == "history" else ["2026-02-06"]
+        assert [row["preview"]["tasks"][0]["argv"][1] for row in days] == [
+            "close-" + day for day in expected
+        ]
+    assert [reader.await_count for reader in loaders] == [1, 1]
 
 
 def test_project_midweek_chain(monkeypatch):

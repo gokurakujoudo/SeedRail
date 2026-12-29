@@ -45,6 +45,7 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
   const [preview, setPreview] = useState<Review>()
   const [busy, setBusy] = useState(false)
   const [issue, setIssue] = useState('')
+  const [ticket, setTicket] = useState('')
   const [sent, setSent] = useState('')
   useEffect(() => {
     const modal = dialog.current!
@@ -78,12 +79,13 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
     setBusy(true)
     setIssue('')
     try {
-      const result = await sendRequest<{ status: string }>('cascades/run', session, {
+      const result = await sendRequest<{ status: string; recovery?: string }>('cascades/run', session, {
         ...query,
         ...options,
         token: plan.token,
         request_id: id,
       })
+      setTicket(result.recovery ?? '')
       setSent(result.status)
       void client.invalidateQueries()
     } catch (error) {
@@ -156,6 +158,16 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
                   : '未取得确认，请先核对原请求，避免重复操作。'}
           </p>
           <p>请求 ID　{preview.id}</p>
+          {sent !== 'unknown' && (
+            <button
+              onClick={() => {
+                close()
+                changeView({ page: 'overview', tab: 'recoveries', recovery: ticket })
+              }}
+            >
+              总览查看批次
+            </button>
+          )}
           <button
             onClick={() => {
               close()

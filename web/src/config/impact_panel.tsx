@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { GitFork, RefreshCw, X } from 'lucide-react'
-import { describeRequirement, openTask, showTime, TaskKey } from '../desk_client'
-import { showVersion } from './config_client'
+import { describeRequirement, showTime, type RouteState, type TaskKey } from '../desk_client'
+import { openDocument } from '../document_navigation'
+import { getReference } from './config_client'
+import { ImpactReferences } from './impact_references'
+import { blockedTab } from './reference_routes'
 import { describeIdentity, type SourceHit, type TaskImpact, type ImpactReport } from './impact_models'
 import type { ConfigDesk } from './use_config_desk'
 import './impact_styles.css'
@@ -15,17 +18,19 @@ type PanelProps = {
   task?: string
   auto?: boolean
   close?: () => void
-  readFile?: (file: SourceHit) => void
 }
-export function ImpactPanel({ desk, template, source, task = '', auto, close, readFile }: PanelProps) {
+export function ImpactPanel({ desk, template, source, task = '', auto, close }: PanelProps) {
   const [open, setOpen] = useState(!!close)
   const [generation, refresh] = useState(0)
   const [report, receive] = useState<ImpactReport>()
   const [message, show] = useState('')
+  const [blocked, setBlocked] = useState(false)
   const modal = useRef<HTMLDialogElement>(null)
+  const active = open || !!auto
   useEffect(() => {
-    if (!open && !auto) return
+    if (!active) return
     let cancelled = false
+    setBlocked(false)
     receive(undefined)
     show('')
     desk
@@ -39,7 +44,7 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
     return () => {
       cancelled = true
     }
-  }, [template, source, generation, auto, open])
+  }, [template, source, generation, active, desk.catalog])
   useEffect(() => {
     if (open) modal.current?.showModal?.()
   }, [open])
@@ -54,15 +59,38 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
     setOpen(false)
     close?.()
   }
-  function visitTask(key: TaskKey, eid?: number) {
-    if (runtime && desk.leaveEditor()) openTask(key, runtime.source, {}, eid)
+  function visit(route: RouteState) {
+    setBlocked(!openDocument(route))
+  }
+  function readFile(row: SourceHit) {
+    visit({ page: 'config', ...getReference(row), line: String(row.line) })
+  }
+  function visitTask({ task_instance_id: id, as_of_date: date }: TaskKey, version: number, eid?: number) {
+    if (runtime)
+      visit({
+        page: 'tasks',
+        id,
+        date,
+        source: runtime.source,
+        ...(eid != null ? { run: String(eid) } : { runVersion: String(version) }),
+      })
+  }
+  function showImpact() {
+    if (auto && (message || report)) refresh((n) => n + 1)
+    setOpen(true)
   }
   function showLink(item: TaskImpact, index: number) {
     return (
       <tr key={index}>
         <td>
-          <button onClick={() => visitTask(item.key, item.execution)}>{item.key.task_instance_id}</button> · v
-          {item.version}
+          <button
+            type="button"
+            title="在新标签页查看任务"
+            onClick={() => visitTask(item.key, item.version, item.execution)}
+          >
+            {item.key.task_instance_id}
+          </button>{' '}
+          · v{item.version}
           {item.number ? ' #' + item.number : ''}
         </td>
         <td>{item.key.as_of_date}</td>
@@ -80,7 +108,7 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
   return (
     <>
       {!close && (
-        <button type="button" onClick={() => setOpen(true)} title="查看接续、候选依赖与派发依据">
+        <button type="button" onClick={showImpact} title="查看接续、候选依赖与派发依据">
           <GitFork size={14} />
           下游影响
           {auto &&
@@ -123,9 +151,21 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
               返回
             </button>
           </header>
-          <div className="impactBody">
+          {blocked && (
+            <p role="alert" className="notice">
+              {blockedTab}
+            </p>
+          )}
+          <div className="impactBody" aria-busy={!report && !message}>
             {!report ? (
-              <p>{message ? '未核实 · ' + message : '核对当前激活版、可见模板和生产登记…'}</p>
+              message ? (
+                <p role="alert">未核实 · {message}</p>
+              ) : (
+                <div className="impactProgress">
+                  <progress aria-label="正在核对下游影响" />
+                  <span>正在核对当前激活版、可见模板和生产登记…</span>
+                </div>
+              )
             ) : (
               <>
                 <p>
@@ -145,39 +185,7 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
                 )}
                 <p>既有依赖仍查原 ID 和业务日。缺实例时等待。不会自动迁移、改名或重跑下游。</p>
                 {limited && <p className="impactCaution">范围受限 · 仅列有权查看的内容，每类最多 300 项。</p>}
-                <h3>引用位置 · 激活版、最新主线、支线及开放 PR</h3>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>模板</th>
-                      <th>来源</th>
-                      <th>行</th>
-                      <th>引用任务</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.references
-                      .filter((r) => !task || !r.task || r.task === task)
-                      .map((r, i) => (
-                        <tr key={i}>
-                          <td>
-                            {readFile && !r.pr ? (
-                              <button type="button" onClick={() => readFile(r)}>
-                                {r.template}
-                              </button>
-                            ) : (
-                              r.template
-                            )}
-                          </td>
-                          <td>
-                            {r.pr ? 'PR #' + r.pr : showVersion(r)} {r.active ? '· 激活' : ''}
-                          </td>
-                          <td>{r.line || '—'}</td>
-                          <td>{r.task || '动态或间接引用 · 待核实'}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+                <ImpactReferences hits={report.references} task={task} readFile={readFile} />
                 {!runtime ? (
                   <p>
                     {report.observation === 'offline'
@@ -205,7 +213,14 @@ export function ImpactPanel({ desk, template, source, task = '', auto, close, re
                         {runtime.future.map((r, i) => (
                           <tr key={i}>
                             <td>
-                              <button onClick={() => visitTask(r.key)}>{r.group}</button> · {r.key.as_of_date}
+                              <button
+                                type="button"
+                                title="在新标签页查看任务"
+                                onClick={() => visitTask(r.key, r.version)}
+                              >
+                                {r.group}
+                              </button>{' '}
+                              · {r.key.as_of_date}
                               {r.paused ? ' · 已暂停' : ''}
                             </td>
                             <td>{r.day || '—'}</td>

@@ -46,7 +46,7 @@ export async function inspectServiceHeaders(page) {
   await verifyHeader(page, '.seedDesk > aside > header.line')
   await create.click()
   await page.getByRole('heading', { name: '手工 Seed', exact: true }).waitFor()
-  await verifyHeader(page, '.seedDesk > article > header.line')
+  await verifyHeader(page, '.seedDesk .seedFormHeader')
   await page.getByRole('link', { name: 'Worker', exact: true }).click()
   const node = page.locator('.nodeActivity .worker h3 button').first()
   await node.waitFor()

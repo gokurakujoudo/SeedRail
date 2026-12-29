@@ -11,6 +11,7 @@ export type ReferenceBridge = {
   template?: string
   historical?: boolean
   jump: (target: TaskLink, reverse: boolean) => void
+  cancelPending?: () => void
 }
 export const bridges = new WeakMap<Monaco.editor.ITextModel, () => ReferenceBridge | undefined>()
 
@@ -66,9 +67,18 @@ export function resolveLink(source: string, line: number, column: number, templa
       if (name) return { template: name, task }
     }
   }
+  if (tokens.some((t) => ['->', 'for', 'as'].includes(t.text))) return
+  if (!task && token.scope === 'identifier' && tokens[index - 1]?.text !== '.' && tokens[index + 1]?.text !== '=') {
+    const matches = rows.flatMap((text, i) => {
+      const key = text.split(':', 1)[0].trim()
+      return key === owner || key === 'parameters.' + owner + '.type' ? [i + 1] : []
+    })
+    if (matches.length === 1 && matches[0] !== line) return { template, task: '', line: matches[0] }
+  }
 }
 
 export function locateTask(source: string, name: string) {
+  if (!name) return source.split(/\r?\n/).findIndex((line) => /^\s*task_group_template_id\s*:/.test(line)) + 1 || 1
   const index = source
     .split(/\r?\n/)
     .findIndex((line) => line.trimStart().startsWith(name === 'seeder' ? 'seeder.' : 'tasks.' + name + '.'))
@@ -165,33 +175,4 @@ export async function describeGroup(model: Monaco.editor.ITextModel, prefix: str
     },
     dispose: () => {},
   }
-}
-
-export function bindNavigation(
-  control: Monaco.editor.IStandaloneCodeEditor,
-  model: Monaco.editor.ITextModel,
-  current: () => ReferenceBridge | undefined,
-) {
-  bridges.set(model, current)
-  function navigate(position: Monaco.IPosition | null, reverse: boolean) {
-    const bridge = current()
-    if (!bridge || !position) return
-    const target = resolveLink(
-      model.getValue(),
-      position.lineNumber,
-      position.column,
-      bridge.template || bridge.desk.template,
-    )
-    bridge.jump(target ?? { template: '', task: '' }, reverse)
-  }
-  control.onKeyDown?.((event) => {
-    if (event.browserEvent.key === 'F12') {
-      event.preventDefault()
-      event.stopPropagation()
-      navigate(control.getPosition(), event.shiftKey)
-    }
-  })
-  control.onMouseDown?.((event) => {
-    if (event.event.ctrlKey || event.event.metaKey) navigate(event.target.position, false)
-  })
 }

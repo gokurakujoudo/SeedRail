@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +25,20 @@ def preserve_defaults(result: dict[str, Any]) -> None:
     for field in result.get("parameters", {}).values():
         if type(field["default"]) in (int, float):
             field["default_literal"] = json.dumps(field["default"])
+
+
+@lru_cache(maxsize=16)
+def read_schema(template: str, source: str) -> dict[str, Any]:
+    """Reuse the input form of an identical immutable, authorized snapshot.
+
+    :param template: Active template identifier.
+    :param source: Exact source text checked by the caller.
+    :returns: Read-only declarations, with numeric literals preserved.
+    :raises ProtocolError: The snapshot could not be evaluated safely.
+    """
+    result = run_preview(template=template, source=source)
+    preserve_defaults(result)
+    return result
 
 
 BOOT = """import sys

@@ -6,6 +6,7 @@ import { StatusBadge } from '../desk_labels'
 import { changeView, openTask, RouteState, SessionContext, showTime, useSnapshot } from '../desk_client'
 import { getItemId, OverviewData, OverviewRow, reasonNames, resolveDates, showClock } from './overview_data'
 import { OverviewHealth } from './overview_health'
+import { RecoveryList } from './recovery_list'
 import './overview_styles.css'
 
 export function SystemOverview({ route }: { route: RouteState }) {
@@ -25,6 +26,11 @@ export function SystemOverview({ route }: { route: RouteState }) {
   const folder = route.folder || ''
   const offset = resetFilter ? 0 : Math.max(0, Number(route.offset) || 0)
   const args = new URLSearchParams({ ...range, folder, mode, value, offset: String(offset) })
+  const batches = route.tab === 'recoveries' && details
+  if (batches) {
+    if (route.recovery) args.set('recovery', route.recovery)
+    if (route.recovery_offset) args.set('recovery_offset', route.recovery_offset)
+  }
   const result = useSnapshot<OverviewData>('overview?' + args)
   const error = result.error as (Error & { code?: string }) | null
   const data =
@@ -34,7 +40,18 @@ export function SystemOverview({ route }: { route: RouteState }) {
   const [panel, switchPanel] = useState('queue')
   const total = data && Object.values(data.states).reduce((a, b) => a + b, 0)
   function applyFilter(update: RouteState) {
-    changeView({ ...route, mode, value, offset: '0', selected: '', notice: '', ...update })
+    changeView({
+      ...route,
+      mode,
+      value,
+      offset: '0',
+      selected: '',
+      notice: '',
+      tab: '',
+      recovery: '',
+      recovery_offset: '',
+      ...update,
+    })
     switchPanel('queue')
   }
   function visitRow(row: OverviewRow, grid = false) {
@@ -111,7 +128,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
                 <button
                   key={name}
                   aria-label={name + ' ' + count}
-                  aria-pressed={mode === 'state' && value === name}
+                  aria-pressed={!batches && mode === 'state' && value === name}
                   onClick={() => applyFilter({ mode: 'state', value: name })}
                 >
                   <StatusBadge state={name} />
@@ -125,7 +142,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
                 {Object.entries(data.reasons).map(([key, count]) => (
                   <button
                     key={key}
-                    aria-pressed={mode === 'reason' && value === key}
+                    aria-pressed={!batches && mode === 'reason' && value === key}
                     onClick={() => applyFilter({ mode: 'reason', value: key })}
                   >
                     {reasonNames[key]} <b>{count}</b>
@@ -138,109 +155,127 @@ export function SystemOverview({ route }: { route: RouteState }) {
                 {data.flow && (
                   <button
                     aria-label={'待处理 ' + data.pending}
-                    aria-pressed={mode === 'pending'}
+                    aria-pressed={!batches && mode === 'pending'}
                     onClick={() => applyFilter({ mode: 'pending' })}
                   >
                     待处理 <b>{data.pending}</b>
                   </button>
                 )}
-                <button aria-pressed={mode === 'all'} onClick={() => applyFilter({ mode: 'all' })}>
+                <button aria-pressed={!batches && mode === 'all'} onClick={() => applyFilter({ mode: 'all' })}>
                   全部实例 <b>{total}</b>
                 </button>
                 {data.flow && (
-                  <button aria-pressed={mode === 'outside'} onClick={() => applyFilter({ mode: 'outside' })}>
+                  <button
+                    aria-pressed={!batches && mode === 'outside'}
+                    onClick={() => applyFilter({ mode: 'outside' })}
+                  >
                     段外待处理 <b>{data.outside}</b>
                   </button>
                 )}
-                {(mode === 'state' || mode === 'reason') && (
+                {!!data.recoveries?.total && (
+                  <button aria-pressed={batches} onClick={() => applyFilter({ tab: 'recoveries' })}>
+                    级联重跑 <b>{data.recoveries.total}</b>
+                  </button>
+                )}
+                {!batches && (mode === 'state' || mode === 'reason') && (
                   <strong>
                     {reasonNames[value] || value} · {data.total}
                   </strong>
                 )}
               </div>
-              <div className="shiftScroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>任务实例</th>
-                      <th>业务日</th>
-                      <th>最新状态</th>
-                      {data.flow && (
-                        <>
-                          <th>状态更新</th>
-                          <th>待处理原因</th>
-                          <th>首次发现</th>
-                          <th>等待原因</th>
-                        </>
-                      )}
-                      <th>查看</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((item) => (
-                      <tr key={getItemId(item)} className={route.selected === getItemId(item) ? 'isSelected' : ''}>
-                        <td>
-                          <button onClick={() => visitRow(item)}>{item.key.task_instance_id}</button>
-                        </td>
-                        <td>{item.key.as_of_date}</td>
-                        <td>
-                          <StatusBadge state={item.state} />
-                        </td>
-                        {data.flow && (
-                          <>
-                            <td>{item.state_changed_at ? showTime(item.state_changed_at) : '—'}</td>
+              {batches && data.recoveries ? (
+                <RecoveryList source={data.source} page={data.recoveries} route={route} />
+              ) : (
+                <>
+                  <div className="shiftScroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>任务实例</th>
+                          <th>业务日</th>
+                          <th>最新状态</th>
+                          {data.flow && (
+                            <>
+                              <th>状态更新</th>
+                              <th>待处理原因</th>
+                              <th>首次发现</th>
+                              <th>等待原因</th>
+                            </>
+                          )}
+                          <th>查看</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.items.map((item) => (
+                          <tr key={getItemId(item)} className={route.selected === getItemId(item) ? 'isSelected' : ''}>
                             <td>
-                              {item.incident ? (
-                                <span className="isLate">
-                                  {item.incident} × {item.occurrences}
-                                </span>
-                              ) : (
-                                '—'
-                              )}
+                              <button onClick={() => visitRow(item)}>{item.key.task_instance_id}</button>
                             </td>
-                            <td>{item.first ? showTime(item.first) : '—'}</td>
-                            <td>{reasonNames[item.reason || ''] || '—'}</td>
-                          </>
-                        )}
-                        <td>
-                          <button
-                            aria-label={'依赖 Grid ' + item.key.task_instance_id}
-                            onClick={() => visitRow(item, true)}
-                          >
-                            <Table2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!data.items.length && (
-                  <p className="shiftEmpty">
-                    {data.total ? '列表已更新，请返回前一页。' : '所选范围没有符合条件的实例'}
-                  </p>
-                )}
-              </div>
-              <footer>
-                <small>
-                  {data.total
-                    ? Math.min(offset + 1, data.total) + '–' + Math.min(offset + 50, data.total) + ' / ' + data.total
-                    : '0 条'}
-                </small>
-                <button
-                  aria-label="上一页"
-                  disabled={!offset}
-                  onClick={() => applyFilter({ offset: String(Math.max(0, offset - 50)) })}
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <button
-                  aria-label="下一页"
-                  disabled={offset + 50 >= data.total}
-                  onClick={() => applyFilter({ offset: String(offset + 50) })}
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </footer>
+                            <td>{item.key.as_of_date}</td>
+                            <td>
+                              <StatusBadge state={item.state} />
+                            </td>
+                            {data.flow && (
+                              <>
+                                <td>{item.state_changed_at ? showTime(item.state_changed_at) : '—'}</td>
+                                <td>
+                                  {item.incident ? (
+                                    <span className="isLate">
+                                      {item.incident} × {item.occurrences}
+                                    </span>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                                <td>{item.first ? showTime(item.first) : '—'}</td>
+                                <td>{reasonNames[item.reason || ''] || '—'}</td>
+                              </>
+                            )}
+                            <td>
+                              <button
+                                aria-label={'依赖 Grid ' + item.key.task_instance_id}
+                                onClick={() => visitRow(item, true)}
+                              >
+                                <Table2 size={14} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {!data.items.length && (
+                      <p className="shiftEmpty">
+                        {data.total ? '列表已更新，请返回前一页。' : '所选范围没有符合条件的实例'}
+                      </p>
+                    )}
+                  </div>
+                  <footer>
+                    <small>
+                      {data.total
+                        ? Math.min(offset + 1, data.total) +
+                          '–' +
+                          Math.min(offset + 50, data.total) +
+                          ' / ' +
+                          data.total
+                        : '0 条'}
+                    </small>
+                    <button
+                      aria-label="上一页"
+                      disabled={!offset}
+                      onClick={() => applyFilter({ offset: String(Math.max(0, offset - 50)) })}
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <button
+                      aria-label="下一页"
+                      disabled={offset + 50 >= data.total}
+                      onClick={() => applyFilter({ offset: String(offset + 50) })}
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </footer>
+                </>
+              )}
             </div>
           </main>
           <OverviewHealth data={data} goToWorker={(name) => changeView({ page: 'workers', host: name })} />

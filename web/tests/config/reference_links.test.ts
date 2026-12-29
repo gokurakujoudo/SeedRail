@@ -3,7 +3,6 @@ import { expect, it, vi } from 'vitest'
 import type { ConfigDesk } from '../../src/config/use_config_desk'
 import { inspectReferences } from '../../src/config/reference_signatures'
 import {
-  bindNavigation,
   bridges,
   describeGroup,
   completeLinks,
@@ -11,6 +10,7 @@ import {
   readActive,
   resolveLink,
 } from '../../src/config/reference_links'
+import { bindNavigation } from '../../src/config/editor_navigation'
 
 const code = [
   'seeder.argv: seed_next(next_seeder_date)',
@@ -106,11 +106,12 @@ it('restricts completions to active groups and reads the correct permitted versi
   const listeners: Record<string, any> = {}
   const control = {
     onKeyDown: (cb: unknown) => (listeners.key = cb),
-    onMouseDown: (cb: unknown) => (listeners.mouse = cb),
+    createDecorationsCollection: () => ({ clear: vi.fn() }),
     getPosition: () => ({ lineNumber: 2, column: 8 }),
   }
   const jump = vi.fn()
-  bindNavigation(control as unknown as Monaco.editor.IStandaloneCodeEditor, model, () => ({ desk, jump }))
+  const reveal = vi.fn()
+  bindNavigation(control as unknown as Monaco.editor.IStandaloneCodeEditor, model, () => ({ desk, jump }), reveal)
   const keys = async (text: string) => {
     const entries = new Map()
     await completeLinks(model, text, entries)
@@ -126,11 +127,9 @@ it('restricts completions to active groups and reads the correct permitted versi
   listeners.key({ browserEvent: { key: 'Home' } })
   listeners.key({ browserEvent: { key: 'F12' }, shiftKey: true, preventDefault: vi.fn(), stopPropagation: vi.fn() })
   expect(jump).toHaveBeenCalledWith({ template: 'nav', task: 'nav' }, true)
-  listeners.mouse({ event: { metaKey: true }, target: { position: { lineNumber: 1, column: 3 } } })
-  expect(jump).toHaveBeenLastCalledWith({ template: 'nav', task: 'seeder' }, false)
-  listeners.mouse({ event: { ctrlKey: true }, target: { position: null } })
-  listeners.mouse({ event: {}, target: {} })
-  expect(jump).toHaveBeenCalledTimes(2)
+  listeners.key({ browserEvent: { key: 'F12' }, shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+  expect(reveal).toHaveBeenCalledWith(2, 1)
+  expect(jump).toHaveBeenCalledOnce()
 })
 
 it('keeps historical or inaccessible templates out of live signature help and navigation', async () => {
@@ -148,10 +147,15 @@ it('keeps historical or inaccessible templates out of live signature help and na
   expect(desk.readVersion).not.toHaveBeenCalled()
   vi.mocked(desk.readVersion).mockRejectedValueOnce(Error('access_denied'))
   expect(await describeGroup(local, 'groups.market(')).toBeUndefined()
+  expect(await describeGroup(local, 'groups.market(')).toBeDefined()
+  expect(desk.readVersion).toHaveBeenCalledTimes(2)
   const alias = 'feed: other(book)\ntasks.mark.depends: feed.close'
   expect(resolveLink(alias, 2, 23, 'nav')).toBeUndefined()
   expect(resolveLink('x: other(book).value', 1, 16, 'nav')).toBeUndefined()
   expect(resolveLink('x: groups[code](book).value', 1, 6, 'nav')).toBeUndefined()
+  const scoped = 'parameters.book.type: "str"\ndemo: (book) -> [book]'
+  expect(resolveLink(scoped, 2, 18, 'nav')).toBeUndefined()
+  expect(resolveLink(scoped.replace('->', '-> \\\n'), 3, 3, 'nav')).toBeUndefined()
   expect(resolveLink('', 3, 1, 'nav')).toBeUndefined()
 })
 
@@ -190,16 +194,17 @@ it('leaves dynamic identity arguments for preview and handles calls while they a
   expect(history[0].message).toContain('historical')
 })
 
-it('handles Ctrl-click on a dynamic dependency without jumping to an unrelated template', () => {
+it('handles F12 on a dynamic dependency without jumping to an unrelated template', () => {
   const desk = createDesk()
   const jump = vi.fn()
-  const mouse = vi.fn()
-  const control = { onMouseDown: mouse } as unknown as Monaco.editor.IStandaloneCodeEditor
+  const key = vi.fn()
+  const control = {
+    onKeyDown: key,
+    getPosition: () => ({ lineNumber: 6, column: 7 }),
+  } as unknown as Monaco.editor.IStandaloneCodeEditor
   const local = { getValue: () => code } as Monaco.editor.ITextModel
-  bindNavigation(control, local, () => ({ desk, jump, template: 'nested' }))
-  const handler = mouse.mock.calls[0][0]
-  handler({ event: { ctrlKey: true }, target: { position: { lineNumber: 6, column: 7 } } })
+  bindNavigation(control, local, () => ({ desk, jump, template: 'nested' }), vi.fn())
+  const handler = key.mock.calls[0][0]
+  handler({ browserEvent: { key: 'F12' }, shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() })
   expect(jump).toHaveBeenCalledWith({ template: '', task: '' }, false)
-  handler({ event: { ctrlKey: true }, target: { position: { lineNumber: 2, column: 9 } } })
-  expect(jump).toHaveBeenLastCalledWith({ template: 'nested', task: 'nav' }, false)
 })

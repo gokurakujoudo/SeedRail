@@ -1,6 +1,6 @@
 import React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionContext } from '../src/desk_client'
 import { CascadeLauncher } from '../src/recovery/cascade_workspace'
@@ -64,6 +64,23 @@ async function openReview(source = nav) {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+it('holds review while a pointer selection may become a double click', async () => {
+  await openReview()
+  await click('返回调整')
+  const visit = vi.fn()
+  vi.stubGlobal('open', () => ({ opener: null, location: { replace: visit } }))
+  const button = screen.getByRole('button', { name: /^publish.nav ·/ })
+  const confirm = () => screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement
+  fireEvent.click(button, { detail: 1 })
+  expect(confirm().disabled).toBe(true)
+  fireEvent.click(button, { detail: 2 })
+  fireEvent.doubleClick(button)
+  expect(visit).toHaveBeenCalledOnce()
+  expect(confirm().disabled).toBe(false)
+  fireEvent.click(button, { detail: 1 })
+  await waitFor(() => expect(screen.getByRole('button', { name: '核对 1 项' })).toBeTruthy())
 })
 
 it('shows the exact successful input the NAV used before the same quote attempt was abolished', async () => {
@@ -144,4 +161,25 @@ it('allows a deadline correction without losing selected consumers or looking up
   expect(requests[1].request_id).not.toBe(requests[0].request_id)
   expect(requests[1].minutes).toBe(90)
   expect(requests[1].items).toEqual(requests[0].items)
+})
+it('offers an hour from the local clock, validates priority and leaves zero as an explicit override', async () => {
+  const { data, handle } = await openReview()
+  await click('返回调整')
+  const priority = screen.getByLabelText('统一优先级')
+  fireEvent.change(priority, { target: { value: '10000' } })
+  expect(screen.getByRole('alert').textContent).toContain('9999')
+  fireEvent.change(priority, { target: { value: '0' } })
+  fireEvent.change(screen.getByLabelText('延期方式'), { target: { value: 'target' } })
+  const time = (screen.getByLabelText('目标时刻') as HTMLInputElement).value
+  expect(Math.abs(Date.parse(time.replace(' ', 'T')) - Date.now() - 3600000)).toBeLessThan(30000)
+  await click('核对 2 项')
+  data['cascades/run'] = { status: 'applied' }
+  await click('确认级联重跑')
+  await screen.findByText(/已生效/)
+  const [, opts] = handle.mock.calls.find(([p]) => p.endsWith('/run'))!
+  expect(JSON.parse(String(opts.body))).toMatchObject({
+    priority: 0,
+    target: new Date(time.replace(' ', 'T')).toISOString(),
+  })
+  await click('总览查看批次')
 })

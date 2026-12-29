@@ -99,7 +99,7 @@ class BrowserBindings(AccountRecords):
         self.check_origin(request)
         tab = digest_reference(request.headers.get(TAB_HEADER, ""))
         cookies = self.read_cookies(request)
-        row = self.db.execute(
+        row: sqlite3.Row | None = self.db.execute(
             """SELECT s.*,p.rights,a.reset,b.csrf,b.tab FROM session_tabs b
             JOIN sessions s ON b.digest=s.digest
             JOIN accounts a ON a.name=s.principal JOIN principals p ON p.name=a.name

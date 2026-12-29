@@ -98,6 +98,16 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
 | `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
 
+`GET /grid` 省略 `part` 或传 `part=all` 时返回完整结果。需要先显示已读数据时，用同一组筛选和分页参数并行查询三部分。
+
+| 参数 | 返回内容 |
+| --- | --- |
+| `part=current` | 中心日的全部实例，加上其他日期仍有活动执行的实例。无中心日时使用本页起点中最新的业务日 |
+| `part=history` | 其余已登记的实例，以及本页全部登记批次 `batches` 和完整性提示 `batches_incomplete` |
+| `part=plan` | `forecasts` 和 `forecasts_truncated`。若预计依赖会补充已登记实例或改变其连线，`items` 会一并返回相关实例 |
+
+只合并 `source` 和 `revision` 相同的响应。先按任务实例 ID 和业务日合并当前和历史的 `items`，再用计划返回的 `items` 补充或更新同一逻辑键。预计格单独显示。`total` 是本次响应的已登记格数，分批读取时不能累加。任务组分页以 `registered_total` 和 `next_page` 为准。未指定截止日且未指定中心实例时，或使用 `before` 翻页时，可省略计划请求。
+
 Management 将授权时的 Scheduler 运行库标识传入日志请求。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
 
 Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/operations` 发送 `cancel`，带上原 `expected_source`、`expected_version` 和 `guarded_binding` 中的 `worker`、`execution_id`、`dispatch_seq`。目标已结束、改派或正在停止时，旧按钮不会取消新的执行。任务详情的取消仍作用于当前版本的实例。授权按每条派发所属的原目录判定，临时任务单独检查。

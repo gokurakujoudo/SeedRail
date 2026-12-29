@@ -16,6 +16,7 @@ from seedrail_contracts.task_definitions import CLOSED_STATES, TaskState
 from seedrail_scheduler.runtime.cascade_recovery import RecoveryRecord
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
+from .overview_recoveries import identify_recovery
 from .recovery_graph import RecoveryGraph, inspect_paths, permits_recovery
 
 
@@ -65,7 +66,17 @@ def build_selection(
             deadline = None
         if deadline and deadline < at and not choice.paused:
             raise ProtocolError("deadline_passed")
-        rows.append(RecoveryItem(choice.id, row["state"], choice.paused, deadline))
+        rows.append(
+            RecoveryItem(
+                choice.id,
+                row["state"],
+                choice.paused,
+                deadline,
+                command.priority,
+                tuple(i for i in row["parents"] if i in keys),
+                tuple(i for i in row.get("actual", ()) if i in keys),
+            )
+        )
     return tuple(rows)
 
 
@@ -106,12 +117,14 @@ def read_record(
                 before=item.state,
                 deadline=item.deadline,
                 paused=item.paused,
+                priority=item.priority,
             )
         )
     return (
         dict(
             source=engine.source,
             request_id=record.command.request_id,
+            recovery=identify_recovery(engine.source, record.command),
             at=record.at,
             items=rows,
             status=record.status,
@@ -172,7 +185,8 @@ class RecoveryRoutes:
         if not rid:
             raise ProtocolError("missing_request_id", 422)
         identity = envelope.principal, rid
-        signature = sha256(query.model_dump_json().encode()).hexdigest()
+        payload = query.model_dump_json(exclude={"priority"} if query.priority is None else set())
+        signature = sha256(payload.encode()).hexdigest()
         if existing := engine.cascades.get(identity):
             if existing.command.fingerprint != signature:
                 raise ProtocolError("request_conflict")
