@@ -4,6 +4,8 @@
 
 ## 停派前准备
 
+Windows 上强制终止 Scheduler 后，首次读取运行库版本偶尔会出现 `SQLITE_IOERR_TRUNCATE`。仅当这一步返回该错误码时，Scheduler 关闭连接，依次等待 30、80、200、500 和 1000 毫秒，用新连接重试。仍读到相同错误就停止启动并报告路径和错误码。如果等待期间原文件被移走，重连失败，不会创建空库。其他读写错误直接抛出。这个处理不重做建表、写入或派发，也不删除 SQLite 辅助文件。
+
 按[本机服务配置](local-rpc.md)部署。在 Scheduler 的配置中增加 `maintenance_token`，使用单独生成的随机凭据，至少 16 个字符。不能与发布端、Management 或任一 Worker 共用。省略时 Scheduler 不注册维护接口。维护人员另存 `C:/SeedRail/maintenance.json`，只放 Scheduler 端口和该凭据。请用文件权限限定为本机运维账号可读，业务命令账号也应隔离。
 
 ```json
