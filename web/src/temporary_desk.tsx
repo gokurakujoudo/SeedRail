@@ -64,6 +64,7 @@ function CommandForm({ original }: { original?: RepairSource }) {
   const changed = JSON.stringify(pinned?.repair) !== JSON.stringify(original?.repair)
   const session = useContext(SessionContext)
   const folders = useSnapshot<Record<string, string>>('one-off-folders')
+  const hasFolder = !!folders.data && Object.keys(folders.data).length > 0
   const [args, setArgs] = useState(definition?.argv ?? ['']),
     [issue, setIssue] = useState(''),
     [busy, setBusy] = useState(false)
@@ -72,7 +73,7 @@ function CommandForm({ original }: { original?: RepairSource }) {
     setBusy(true)
     setIssue('')
     try {
-      if (!folders.data || folders.error) throw Error('请先确认运行目录')
+      if (!folders.data || folders.error || !hasFolder) throw Error('请先确认运行目录')
       const task = buildTask(new FormData(e.currentTarget), args)
       if (pinned) {
         if (changed || folder === undefined || !(folder in folders.data)) throw Error(showText('repair_changed'))
@@ -103,7 +104,7 @@ function CommandForm({ original }: { original?: RepairSource }) {
       )}
       <label>
         运行目录
-        <select name="folder_id" disabled={!!pinned} value={folder}>
+        <select name="folder_id" disabled={!!pinned || !hasFolder || !!folders.error} value={folder}>
           {Object.entries(folders.data ?? {}).map(([id, name]) => (
             <option key={id} value={id}>
               {name}
@@ -112,6 +113,9 @@ function CommandForm({ original }: { original?: RepairSource }) {
         </select>
       </label>
       {folders.error && <p role="alert">{folders.error.message}</p>}
+      {!folders.error && !hasFolder && (
+        <small role="status">{folders.data ? '没有可用的运行目录' : '正在核对运行目录…'}</small>
+      )}
       <div className="fields">
         <DateControl title="业务日期" name="as_of_date" value={pinned?.key.as_of_date} required />
         <label>
@@ -199,7 +203,7 @@ function CommandForm({ original }: { original?: RepairSource }) {
         </label>
       </details>
       {issue && <p role="alert">{issue}</p>}
-      <button className="primary" disabled={busy || changed}>
+      <button className="primary" disabled={busy || changed || !hasFolder || !!folders.error}>
         预览命令
         <ArrowRight size={16} />
       </button>
