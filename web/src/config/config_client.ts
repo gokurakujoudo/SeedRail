@@ -42,6 +42,7 @@ export type PreviewReport = Pick<ReviewSide, 'enabled' | 'error' | 'parameter' |
   parameters?: Record<string, { display_title: string; type: string; default: unknown; default_literal?: string }>
   parameter_json?: string
   access_notes?: AccessNote[]
+  rule_effects?: import('../release/rule_model').Side
   preview?: { group: string; date: string; tasks: Record<string, unknown>[] }
 }
 

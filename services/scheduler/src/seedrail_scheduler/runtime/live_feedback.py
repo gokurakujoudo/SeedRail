@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from seedrail_contracts.release_rules import normal_exit
 from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import (
     ExecutionStarted,
@@ -49,8 +50,8 @@ def apply_update(runtime: ExecutionLifecycle, event: WorkerUpdate) -> None:
         return
     outcome = TaskState.ERROR
     if fact.reason == "exit":
-        codes = task.spec.expected_exit_codes
-        outcome = TaskState.SUCCESS if not codes or fact.exit_code in codes else TaskState.FAILURE
+        assert fact.exit_code is not None
+        outcome = normal_exit(fact.exit_code, task.spec.expected_exit_codes)
     elif fact.reason == "interrupt":
         outcome = TaskState.INTERRUPTED
     elif fact.reason == "cancel":

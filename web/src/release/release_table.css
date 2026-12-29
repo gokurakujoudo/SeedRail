@@ -1,0 +1,253 @@
+.releaseTable {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.caseResult > .releaseTable,
+.caseResult > .ruleIssue {
+  margin: 8px 12px;
+}
+.ruleHeading,
+.ruleVerdict,
+.ruleIssue,
+.ruleDeltas,
+.ruleCodes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.ruleHeading > *,
+.ruleColumns > *,
+.ruleInput > * {
+  min-width: 0;
+}
+.ruleTop {
+  background: #f4f7f6;
+  padding: 8px;
+}
+.releaseTable button,
+.releaseTable select,
+.releaseTable input {
+  max-width: 100%;
+  min-height: 28px;
+  font-size: 13px;
+}
+.releaseTable button {
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.releaseTable :focus-visible {
+  outline: 2px solid #127558;
+  outline-offset: 1px;
+  scroll-margin-block: 44px;
+}
+.releaseTable button.ruleTaskName,
+.ruleTop button:first-child {
+  font-weight: 600;
+  border-color: transparent;
+  background: transparent;
+}
+.ruleTop button:disabled {
+  opacity: 1;
+  color: #51625b;
+  background: transparent;
+  border-color: transparent;
+}
+.ruleIssue,
+.ruleDeltas,
+.rulePolicy strong,
+.ruleTop button[data-changed='true'] {
+  color: #804508;
+}
+.ruleDeltas > span,
+.ruleTop button[data-changed='true'] {
+  background: #fff3de;
+  border-color: #e8cba9;
+}
+.ruleDeltas > span {
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.ruleDeltas b + b {
+  margin-left: 8px;
+}
+.ruleDeltas:empty,
+.ruleActions:empty {
+  display: none;
+}
+.releaseTable p {
+  color: #445650;
+  font-size: 12px;
+  margin: 8px 12px;
+  line-height: 1.6;
+}
+.ruleTask {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+  padding: 8px 12px;
+  gap: 8px;
+}
+.ruleTask[data-changed='true'] {
+  box-shadow: inset 3px 0 #ce831d;
+}
+.ruleTask > .ruleHeading > small:first-of-type {
+  margin-right: auto;
+}
+.ruleColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line);
+}
+.ruleColumns[data-single='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ruleColumns > section + section {
+  border-left: 1px solid var(--line);
+}
+.ruleColumns > section {
+  background: white;
+  padding: 8px;
+}
+.rulePolicy > .ruleHeading,
+.ruleVerdict {
+  background: #f4f7f6;
+  padding: 4px 8px;
+}
+.ruleCodes {
+  margin: 8px 0 4px;
+}
+.ruleStates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(114px, 100%), 1fr));
+  gap: 4px;
+  margin-block: 4px;
+}
+.ruleStates span {
+  background: #f3f6f8;
+  color: #284659;
+  padding: 4px;
+  font-size: 12px;
+}
+.ruleStates [data-state='Success'],
+.ruleStates [data-accepted='true'] {
+  background: #e6f3ee;
+  color: #11543f;
+}
+.ruleStates [data-state='Failure'] {
+  color: #8b372e;
+}
+.rulePolicy ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rulePolicy .ruleBranch,
+.ruleResults .ruleBranch {
+  border-top: 1px solid #e1e8e4;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.rulePolicy details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+.rulePolicy summary {
+  cursor: pointer;
+  color: #11543f;
+  min-height: 24px;
+}
+.ruleLab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  background: #f4f7f6;
+  padding: 8px;
+}
+.ruleLab p {
+  margin: 0;
+}
+.ruleLab > .ruleHeading > span {
+  margin-right: auto;
+  color: #445650;
+}
+.ruleResults .ruleBranch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 6px;
+}
+.ruleResults .ruleBranch time,
+.ruleResults .ruleBranch b {
+  white-space: nowrap;
+}
+.ruleResults .ruleOutcome,
+.ruleResults .ruleBranch small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: #445650;
+}
+.ruleVerdict small {
+  margin-inline-start: auto;
+}
+.ruleResults .ruleVerdict:has([data-verdict='IMPOSSIBLE']) {
+  background: #fff1ed;
+}
+.ruleResults .ruleVerdict:has([data-verdict='SATISFIED']) {
+  background: #e6f3ee;
+}
+.ruleLab p.errorText,
+.ruleResults [data-verdict='IMPOSSIBLE'] {
+  color: #93241c;
+}
+.ruleInput {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 188px) minmax(64px, 110px);
+  align-items: center;
+  gap: 8px;
+}
+.ruleInput small,
+.ruleOutcome {
+  display: block;
+}
+.ruleResults [data-verdict='SATISFIED'] {
+  color: #11543f;
+}
+.ruleResults [data-verdict='WAITING'] {
+  color: #804508;
+}
+.ruleResults small {
+  margin-left: 4px;
+}
+@media (max-width: 740px) {
+  .caseResult > .releaseTable,
+  .caseResult > .ruleIssue {
+    margin: 8px;
+  }
+  .ruleTask {
+    padding: 8px;
+  }
+  .ruleColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ruleColumns > section + section {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .ruleInput {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
+  }
+  .ruleInput > div {
+    grid-column: 1 / -1;
+  }
+  .ruleInput > select:last-child {
+    grid-column: 1 / -1;
+  }
+}

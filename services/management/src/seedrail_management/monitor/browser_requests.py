@@ -8,6 +8,7 @@ from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..identity.access_store import DeskIdentity
+from ..reviews.release_effects import temporary_effects
 from .action_inputs import ActionInput, PreviewConfirmation
 from .request_history import RequestHistory
 
@@ -44,6 +45,7 @@ class BrowserRequests(RequestHistory):
             repair=task.repair,
             preview_id=preview,
             reserved=False,
+            rule_effects=temporary_effects(spec),
             definition=replace(spec, env=tuple((key, "[hidden]") for key, _ in spec.env)),
         )
 

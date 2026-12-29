@@ -1,39 +1,11 @@
 import React, { useState } from 'react'
 import { ArrowLeft, GitCompareArrows } from 'lucide-react'
 import { showTime } from '../desk_client'
-import { DefinitionDiff } from '../version_comparison'
 import { StatusBadge } from '../desk_labels'
 import { DailyChecks, type DayPreview } from './seed_scope'
+import { HistoryDefinition, type ProposedTask, type Definition } from './history_definition'
 import './history_comparison.css'
 
-type Definition = Record<string, unknown> & {
-  task_id: string
-  deadline?: string
-  not_before?: string
-  skip_when: boolean
-  initial_state: string
-}
-type ProposedTask = {
-  day: string
-  task: string
-  key: string
-  version: number | null
-  state: string
-  updated: string
-  execution: number | null
-  worker: string | null
-  same: boolean
-  decision: 'choose' | 'replace' | 'keep' | 'add'
-  reason: string
-  execution_number?: number
-  outcome?: string
-  latest_execution_id?: number
-  deadline_override?: string | null
-  invalid_window?: boolean
-  before: Definition | null
-  after: Definition
-  downstream: string[]
-}
 export type HistoryPlan = { confirmation: string; items: ProposedTask[]; days?: DayPreview[] }
 
 export function HistoryComparison({
@@ -49,6 +21,11 @@ export function HistoryComparison({
 }) {
   const [selected, choose] = useState<string[]>([])
   const [focus, show] = useState<ProposedTask>()
+  const origin = React.useRef<HTMLButtonElement | null>(null)
+  function inspect(row: ProposedTask, button: HTMLButtonElement) {
+    origin.current = button
+    show(focus === row ? undefined : row)
+  }
   const [confirming, confirm] = useState(false)
   const [sent, setSent] = useState(false)
   const [decided, mark] = useState(new Set<string>())
@@ -61,7 +38,10 @@ export function HistoryComparison({
     choose(selection)
     mark(new Set(keys))
   }
-  const targets = plan.items.filter((r) => ['add', 'replace'].includes(r.decision) || selected.includes(r.key))
+  const targets = plan.items.filter(
+    (r): r is ProposedTask & { after: Definition } =>
+      !!r.after && (['add', 'replace'].includes(r.decision) || selected.includes(r.key)),
+  )
   const conflicts = targets.filter((r) => r.invalid_window)
   const stopping = targets.filter((r) => r.execution !== null)
   const overdue = targets.filter(
@@ -181,20 +161,30 @@ export function HistoryComparison({
                     </div>
                   )}
                   {row.invalid_window && (
-                    <small className="invalidWindow">截止早于最早启动 {showTime(row.after.not_before!)}</small>
+                    <small className="invalidWindow">截止早于最早启动 {showTime(row.after?.not_before!)}</small>
                   )}
                 </td>
                 <td>
                   {row.before && row.after ? (
-                    <button className="textButton" onClick={() => show(focus === row ? undefined : row)}>
+                    <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
                       <GitCompareArrows size={14} />
-                      {row.same ? '相同' : '比较版本'}
+                      {row.before?.restricted || row.after?.restricted ? '比较可见项' : row.same ? '相同' : '比较版本'}
                     </button>
                   ) : row.after ? (
-                    'v0'
+                    <>
+                      <span>v0</span>
+                      <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
+                        查看拟登记
+                      </button>
+                    </>
                   ) : (
                     <>
                       <span>旧键保留</span>
+                      {row.before && (
+                        <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
+                          查看原登记
+                        </button>
+                      )}
                       {row.downstream.length > 0 && <small>仍被引用 · {row.downstream.join('、')}</small>}
                     </>
                   )}
@@ -204,21 +194,15 @@ export function HistoryComparison({
           </tbody>
         </table>
       </div>
-      {focus?.before && (
-        <div className="historyDelta">
-          <header className="line">
-            <b>
-              {focus.day} · {focus.task}
-            </b>
-            <button onClick={() => show(undefined)}>关闭比较</button>
-          </header>
-          <DefinitionDiff
-            before={focus.before}
-            after={focus.after}
-            leftLabel={'当前 v' + focus.version}
-            rightLabel="拟登记版本"
-          />
-        </div>
+      {focus && (
+        <HistoryDefinition
+          focus={focus}
+          key={focus.key}
+          close={() => {
+            show(undefined)
+            origin.current?.focus()
+          }}
+        />
       )}
       {!!conflicts.length && (
         <p role="alert" className="invalidWindow">

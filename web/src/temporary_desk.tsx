@@ -16,31 +16,11 @@ import {
 } from './desk_client'
 import { RepairWarning, type RepairSource } from './repair_links'
 import { ReceiptDetail } from './request_records'
-
-const numbers = ['priority', 'retries']
-export function buildTask(data: FormData, argv: string[]) {
-  const result: Record<string, unknown> = { argv }
-  for (const [name, value] of data) {
-    const text = String(value).trim()
-    if (!text) continue
-    if (numbers.includes(name)) result[name] = Number(text)
-    else if (['deadline', 'not_before'].includes(name)) result[name] = new Date(text).toISOString()
-    else if (['timeout', 'retry_delay'].includes(name)) result[name] = 'PT' + text + 'S'
-    else if (name === 'tags')
-      result.tags = text
-        .split(',')
-        .map((v) => v.trim())
-        .filter(Boolean)
-    else if (['depends', 'env', 'expected_exit_codes'].includes(name)) {
-      try {
-        result[name] = JSON.parse(text)
-      } catch {
-        throw Error(name + ' 的 JSON 格式有误')
-      }
-    } else result[name] = text
-  }
-  return result
-}
+import { ReleaseTable } from './release/release_table'
+import type { Side } from './release/rule_model'
+import { definitionJSON } from './exit_code_json'
+import { buildTask } from './temporary_command'
+export { buildTask } from './temporary_command'
 
 export function TemporaryDesk({ route }: { route: RouteState }) {
   if (route.preview) return <PreviewPanel key={route.preview} id={route.preview} />
@@ -68,8 +48,20 @@ function CommandForm({ original }: { original?: RepairSource }) {
   const [args, setArgs] = useState(definition?.argv ?? ['']),
     [issue, setIssue] = useState(''),
     [busy, setBusy] = useState(false)
+  const request = React.useRef<AbortController | undefined>(undefined)
+  React.useLayoutEffect(() => () => request.current?.abort(), [])
+  function discard() {
+    if (!request.current) return
+    request.current.abort()
+    request.current = undefined
+    setBusy(false)
+  }
   async function createPreview(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    request.current?.abort()
+    const owner = new AbortController()
+    const route = location.hash
+    request.current = owner
     setBusy(true)
     setIssue('')
     try {
@@ -80,17 +72,28 @@ function CommandForm({ original }: { original?: RepairSource }) {
         task.folder_id = folder
         task.repair = pinned.repair
       }
-      const preview = await sendRequest<DeskReceipt>('temporary-tasks/preview', session, task)
+      const preview = await sendRequest<DeskReceipt>('temporary-tasks/preview', session, task, owner.signal)
+      if (owner.signal.aborted || route !== location.hash) return
       setArgs([''])
       changeView({ page: 'new', preview: preview.preview_id! })
     } catch (error) {
-      setIssue((error as Error).message)
+      if (!owner.signal.aborted && route === location.hash) setIssue((error as Error).message)
     } finally {
-      setBusy(false)
+      if (request.current === owner && !owner.signal.aborted) {
+        request.current = undefined
+        setBusy(false)
+      }
     }
   }
   return (
-    <form className="card taskForm" onSubmit={createPreview}>
+    <form
+      className="card taskForm"
+      onSubmit={createPreview}
+      onChange={discard}
+      onClickCapture={(e) => {
+        if ((e.target as Element).closest('button[type="button"]')) discard()
+      }}
+    >
       <h2>运行命令</h2>
       {pinned?.repair && (
         <>
@@ -157,7 +160,7 @@ function CommandForm({ original }: { original?: RepairSource }) {
           期待退出码
           <input
             name="expected_exit_codes"
-            defaultValue={JSON.stringify(definition?.expected_exit_codes ?? undefined)}
+            defaultValue={definitionJSON(definition?.expected_exit_codes ?? undefined)}
             placeholder="[0, 2] 或留空"
           />
         </label>
@@ -215,7 +218,7 @@ function PreviewPanel({ id }: { id: string }) {
   const path = 'temporary-tasks/previews/' + encodeURIComponent(id)
   const session = useContext(SessionContext),
     client = useQueryClient()
-  const view = useSnapshot<DeskReceipt>(path, undefined, 2000)
+  const view = useSnapshot<DeskReceipt & { rule_effects?: Side }>(path, undefined, 2000)
   const [sending, setSending] = useState(false),
     [blocked, setBlocked] = useState(false),
     [error, setError] = useState('')
@@ -267,7 +270,8 @@ function PreviewPanel({ id }: { id: string }) {
           <p>核对原命令后再确认。提交后无法从历史中取回完整命令。</p>
           {r.repair && <RepairWarning repair={r.repair} />}
           <p>派发优先级　{String(r.definition?.priority ?? 2000)}</p>
-          <pre>{JSON.stringify(r.definition, null, 2)}</pre>
+          {r.rule_effects && <ReleaseTable after={r.rule_effects} labels={['', '本次预览']} />}
+          <pre>{definitionJSON(r.definition, 2)}</pre>
           <button className="primary" disabled={sending || blocked || view.isFetching} onClick={confirmPreview}>
             确认提交
           </button>

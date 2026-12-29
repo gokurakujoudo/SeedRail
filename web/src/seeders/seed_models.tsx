@@ -1,3 +1,4 @@
+import { definitionJSON } from '../exit_code_json'
 import React from 'react'
 import type { CalendarSource } from './seed_scope'
 
@@ -76,7 +77,7 @@ export function ValueGrid({ values }: { values: Record<string, unknown> }) {
       {Object.entries(values).map(([key, value]) => (
         <div key={key}>
           <dt>{key}</dt>
-          <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
+          <dd>{typeof value === 'string' ? value : definitionJSON(value)}</dd>
         </div>
       ))}
     </dl>

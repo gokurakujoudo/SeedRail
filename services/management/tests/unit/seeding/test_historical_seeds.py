@@ -45,6 +45,15 @@ def test_backfill_weekend(tmp_path):
             friday, monday = review["items"]
             assert friday["version"] == 0 and friday["state"] == "Paused"
             assert friday["same"] and friday["updated"]
+            assert friday["rule_effects"]["before"] == friday["rule_effects"]["after"]
+            assert "rule_effects" not in friday["before"] and "rule_effects" not in friday["after"]
+            assert monday["rule_effects"]["before"]["reason"] == "missing_task"
+            assert monday["rule_effects"]["after"]["tasks"][0]["key"] == {
+                "task_instance_id": monday["task"],
+                "as_of_date": monday["day"],
+            }
+            repeated = await send_action(desk, path, args, desk.admin)
+            assert repeated["confirmation"] == review["confirmation"]
             assert monday["day"] == "2026-02-09" and monday["version"] is None
             assert len(engine.tasks) == 2
             commit = dict(args, confirmation=review["confirmation"], selected=[friday["key"]])

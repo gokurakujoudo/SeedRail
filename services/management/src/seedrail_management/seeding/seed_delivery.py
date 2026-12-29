@@ -114,9 +114,10 @@ class SeedDelivery:
             self.db.execute("UPDATE seed_runs SET status=? WHERE id=?", (status, submission))
         return status
 
-    async def read_runtime(self) -> dict[str, Any]:
+    async def read_runtime(self, readers: set[str] | None = None) -> dict[str, Any]:
         """Reconcile incomplete registrations and read current version ownership.
 
+        :param readers: Optional formal read grants for filtering the history list.
         :returns: Scheduler identity and Seeder instances.
         :raises ProtocolError: The Scheduler is unavailable.
         :raises sqlite3.Error: The journal could not be read.
@@ -125,18 +126,21 @@ class SeedDelivery:
             "SELECT id FROM seed_runs WHERE status IN ('pending','waiting')"
         ).fetchall():
             await self.send_batch(row["id"])
-        return await self.read_links()
+        return await self.read_links(readers)
 
-    async def read_links(self) -> dict[str, Any]:
+    async def read_links(self, readers: set[str] | None = None) -> dict[str, Any]:
         """Read continuation facts without reconciling any requests.
 
+        :param readers: Optional formal read grants for filtering the history list.
         :returns: Current links and reservations.
         :raises ProtocolError: The scheduler cannot be reached.
         """
+        path = "management/seeders"
+        if readers and "" not in readers:
+            access = json.dumps(dict(read_formal=sorted(readers), read_temporary=[]))
+            path += "?" + urlencode(dict(access=access))
         try:
-            data: dict[str, Any] = (
-                await send_message(self.client, self.peer, "management/seeders")
-            ).json()
+            data: dict[str, Any] = (await send_message(self.client, self.peer, path)).json()
             return data
         except httpx.HTTPError as exc:
             raise ProtocolError("scheduler_unavailable", 503) from exc

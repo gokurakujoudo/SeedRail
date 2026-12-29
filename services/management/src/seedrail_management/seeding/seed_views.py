@@ -19,6 +19,7 @@ from ..config.config_rules import check_disabled, check_source
 from ..config.config_service import ConfigService
 from ..config.preview_runner import read_schema, run_preview
 from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
+from .history_visibility import restrict_receipt
 from .registration_scope import bind_origin, check_series
 from .seed_delivery import SeedDelivery
 from .seed_inputs import MainSelection, SeedSelection
@@ -170,14 +171,11 @@ class SeedViews:
         :raises ProtocolError: Missing grants or Scheduler is offline.
         """
         user = self.config.sessions.check_request(request)
-        groups = []
-        source = ""
         user.require_access("read_formal")
-        runtime = await self.delivery.read_runtime()
+        readers = user.allowed_folders("read_formal")
+        runtime = await self.delivery.read_runtime(readers)
         source = runtime["source"]
-        groups = collect_series(
-            self.db, runtime["items"], user.allowed_folders("read_formal"), runtime_source=source
-        )
+        groups = collect_series(self.db, runtime["items"], readers, runtime_source=source)
         templates = [
             dict(
                 t,
@@ -193,6 +191,8 @@ class SeedViews:
         selectors = {t["template"]: t for t in templates}
         for group in groups:
             for run in group["history"]:
+                if "" not in readers:
+                    restrict_receipt(run, runtime)
                 restrict_calendars(self.db, user, run)
             selected = selectors.get(group["template"])
             if not selected or not selected["version"]:

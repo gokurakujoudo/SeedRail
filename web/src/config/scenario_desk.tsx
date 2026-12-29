@@ -14,6 +14,7 @@ import { SampleResult, ScenarioFields, showOutcome } from './review_samples'
 import { showTime } from '../desk_client'
 
 export function ScenarioDesk({
+  active,
   desk: d,
   review,
   round,
@@ -25,6 +26,7 @@ export function ScenarioDesk({
   select,
   link,
 }: {
+  active?: boolean
   desk: ConfigDesk
   review: ReviewDetail
   round: ReviewRound
@@ -45,12 +47,20 @@ export function ScenarioDesk({
   const names = [
     ...new Set([...Object.keys(fields?.before.parameters ?? {}), ...Object.keys(fields?.after.parameters ?? {})]),
   ]
+  const serial = React.useRef(0)
+  React.useEffect(
+    () => () => {
+      serial.current++
+    },
+    [selected, round.revision, active],
+  )
   function editScenario() {
     setDraft(copySample(current!.report.sample))
     setResult(undefined)
     select('private')
   }
   function runTrial() {
+    const id = ++serial.current
     setResult(undefined)
     return d.runAction(async () => {
       const { results } = await d.callConfig<{ results: PairedReport[] }>('simulate_review', {
@@ -59,9 +69,10 @@ export function ScenarioDesk({
         revision: round.revision,
         samples: parseSamples([{ ...draft, skip_reason: undefined }]),
       })
-      setResult(results[0])
+      if (id === serial.current) setResult(results[0])
     })
   }
+  const scenario_id = scratch ? report?.trial : current?.id
   const saved = result && scenarios.some((c) => c.id === result.trial)
   const latest = round.checks.at(-1)?.results ?? []
   const check = round.checks.find((c) => current?.id.startsWith('formal:' + c.attempt + ':'))
@@ -151,6 +162,7 @@ export function ScenarioDesk({
               names={names}
               row={draft}
               change={(next) => {
+                serial.current++
                 setDraft(next)
                 setResult(undefined)
               }}
@@ -161,7 +173,13 @@ export function ScenarioDesk({
               检查 #{check.attempt} · Seeder {check.checker} · {showTime(check.finished)}
             </small>
           )}
-          {report && <SampleResult key={report.trial} report={report} />}
+          {report && (
+            <SampleResult
+              key={scenario_id}
+              report={report}
+              location={active && scenario_id ? { pr: review.pr, revision: round.revision, scenario_id } : undefined}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -1,8 +1,12 @@
+import { definitionJSON } from '../exit_code_json'
 import { CalendarFeedback } from './calendar_feedback'
 import { DateControl } from '../date_control'
 import React from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { describeStatus, type PairedReport, type CaseInput, copySample, type ReviewSide } from './review_models'
+import { RuleRequest } from '../release/scenario_rules'
+import { ReleaseTable } from '../release/release_table'
+import type { RuleLocation } from '../release/rule_model'
 import { LineComparison } from './line_comparison'
 
 export function ScenarioFields({
@@ -120,9 +124,9 @@ export function showOutcome(side: ReviewSide) {
       : '已禁用，将跳过'
 }
 function showValue(value: unknown) {
-  return JSON.stringify(value) ?? '—'
+  return definitionJSON(value) ?? '—'
 }
-export function SampleResult({ report }: { report: PairedReport }) {
+export function SampleResult({ report, location }: { report: PairedReport; location?: RuleLocation }) {
   const { before, after, sample } = report
   const a = before.preview,
     b = after.preview
@@ -137,8 +141,24 @@ export function SampleResult({ report }: { report: PairedReport }) {
   const ids = [...new Set([...(a?.tasks ?? []), ...(b?.tasks ?? [])].map((t) => String(t.task_id)))]
   const [focus, setFocus] = React.useState('')
   const [compact, setCompact] = React.useState(true)
+  const picker = React.useRef<HTMLSelectElement>(null)
+  const [returnTo, remember] = React.useState<{ button: HTMLButtonElement; focus: string; compact: boolean }>()
+  function jump(task: string, button: HTMLButtonElement) {
+    remember({ button, focus, compact })
+    setFocus(task)
+    setCompact(false)
+    picker.current!.focus()
+  }
+  function goBack() {
+    setFocus(returnTo!.focus)
+    setCompact(returnTo!.compact)
+    const button = returnTo!.button
+    if (button.isConnected) button.focus()
+    else picker.current!.focus()
+    remember(undefined)
+  }
   function definitions(side: ReviewSide) {
-    return new Map(side.preview?.tasks.map((t) => [String(t.task_id), JSON.stringify(t, null, 2)]))
+    return new Map(side.preview?.tasks.map((t) => [String(t.task_id), definitionJSON(t, 2)]))
   }
   const leftTasks = definitions(before),
     rightTasks = definitions(after)
@@ -203,11 +223,30 @@ export function SampleResult({ report }: { report: PairedReport }) {
           </div>
         ))}
       </div>
+      {location && (
+        <RuleRequest query={location}>
+          {(result) => (
+            <ReleaseTable
+              before={result.before}
+              after={result.after}
+              interpreter={result.interpreter}
+              location={location}
+              jump={jump}
+              unchanged={new Set(ids.filter((id) => leftTasks.get(id) === rightTasks.get(id)))}
+            />
+          )}
+        </RuleRequest>
+      )}
       {!!ids.length && (
         <>
           <div className="prBar definitionBar">
             <strong>任务定义</strong>
-            <select aria-label="定位任务" value={focus} onChange={(e) => setFocus(e.target.value)}>
+            {returnTo && location && (
+              <button type="button" onClick={goBack}>
+                返回放行条件
+              </button>
+            )}
+            <select ref={picker} aria-label="定位任务" value={focus} onChange={(e) => setFocus(e.target.value)}>
               <option value="">全部任务</option>
               {ids.map((id) => (
                 <option key={id}>{id}</option>

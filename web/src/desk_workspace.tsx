@@ -19,14 +19,17 @@ import { WorkerList } from './worker_activity'
 import { AuditTrail } from './request_records'
 import { RequestList } from './request_table'
 import { canAccess, changeView, readRoute, SessionContext } from './desk_client'
-import { SeedWorkspace } from './seeders/seed_workspace'
-import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
 import { SystemOverview } from './overview/system_overview'
 import { AccessNotice } from './access_notice'
-import { AccountDesk } from './account_desk'
 import { AccountSwitcher } from './account_switcher'
 import { TemporaryDesk } from './temporary_desk'
+
+import { loadSection } from './lazy_section'
+
+const SeedWorkspace = loadSection('Seeder', async () => (await import('./seeders/seed_workspace')).SeedWorkspace)
+const ConfigWorkspace = loadSection('配置', async () => (await import('./config/config_workspace')).ConfigWorkspace)
+const AccountDesk = loadSection('账号授权', async () => (await import('./account_desk')).AccountDesk)
 
 export function DeskWorkspace({
   leaveDesk,

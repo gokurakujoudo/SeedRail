@@ -156,6 +156,7 @@ function RoundPanel({
       </div>
       <div className="reviewContent" hidden={tab !== '正式检查'}>
         <ScenarioDesk
+          active={tab === '正式检查'}
           desk={d}
           review={r}
           round={round}

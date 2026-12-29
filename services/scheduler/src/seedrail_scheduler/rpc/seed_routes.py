@@ -97,13 +97,42 @@ class SeedRoutes(GridQueries):
         ):
             raise ProtocolError("seeder_changed")
 
-    async def list_seeders(self) -> dict[str, object]:
+    def visible_references(self, access: str) -> dict[str, list[str]]:
+        """Identify registered dependency trees a scoped reader may inspect.
+
+        :param access: Current read grants for the Management history request.
+        :returns: Local task names grouped by their daily registration ID.
+        :raises sqlite3.Error: Temporary task ownership could not be read.
+        """
+        reader = RuntimeAccess(self, access)
+        reader.load_owners()
+        refs: dict[str, list[str]] = {}
+        for versions in self.engine.versions.values():
+            for task in versions:
+                submission = task.source.submission_id if task.source else None
+                if (
+                    submission
+                    and submission.startswith("desk.")
+                    and task.spec.depends
+                    and reader.permits_task(task, detail=True)
+                    and reader.permits_conditions(task, task.attempts[-1])
+                    and all(
+                        reader.permits_evidence(key) for key in iterate_targets(task.spec.depends)
+                    )
+                ):
+                    refs.setdefault(submission, []).append(task.spec.task_id)
+        return refs
+
+    async def list_seeders(self, access: str = "") -> dict[str, object]:
         """Return attempts by originating submission, never including credentials.
 
-        :returns: Historical phases and current continuation ownership.
+        :param access: Optional read scope for the Management history list.
+        :returns: Historical phases, current continuation ownership and visible references.
+        :raises sqlite3.Error: Temporary task ownership could not be read.
         """
         reserved = self.engine.list_reserved_seeders()
         return self.stamp_view(
+            references=self.visible_references(access) if access else {},
             reserved=[(key.task_instance_id, key.as_of_date) for key in sorted(reserved)],
             items=[
                 dict(

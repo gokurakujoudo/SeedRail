@@ -2,13 +2,13 @@
 
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from enum import StrEnum
 
 from seedrail_contracts.cascade_requests import CascadeBatch
 from seedrail_contracts.control_actions import ControlAction as ControlAction
 from seedrail_contracts.control_actions import validate_priority
 from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.management_messages import DispatchGuard
+from seedrail_contracts.release_rules import DependencyVerdict as DependencyVerdict
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import (
     CLOSED_STATES,
@@ -27,14 +27,6 @@ from .worker_events import ExecutionSuperseded as ExecutionSuperseded
 from .worker_events import MaintenanceControl as MaintenanceControl
 from .worker_events import WorkerSnapshot as WorkerSnapshot
 from .worker_events import WorkerUpdate as WorkerUpdate
-
-
-class DependencyVerdict(StrEnum):
-    """Describe whether the dependency tree can release a task."""
-
-    SATISFIED = "SATISFIED"
-    WAITING = "WAITING"
-    IMPOSSIBLE = "IMPOSSIBLE"
 
 
 @dataclass(frozen=True)

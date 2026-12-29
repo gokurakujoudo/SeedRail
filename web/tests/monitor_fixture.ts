@@ -78,6 +78,7 @@ export function makeNetwork() {
     'session/login': profile,
     'session/activity': profile,
     'session/logout': {},
+    'config/explain_release': Response.json({ code: 'unknown_review' }, { status: 404 }),
     'account/password': {},
     instances: { ...observed, total: 33, group_total: 33, items: [taskRow] },
     'instances/detail': taskRow,

@@ -1,3 +1,4 @@
+import { definitionJSON, readReply } from './exit_code_json'
 import { type ConnectionIssue, type DeskAccess, stopsReading } from './desk_access'
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
@@ -242,7 +243,7 @@ async function fetchDocument<T>(
   try {
     reply = await fetch('/v1/' + path, {
       method: body === undefined ? 'GET' : 'POST',
-      body: JSON.stringify(body),
+      body: path === 'temporary-tasks/preview' ? definitionJSON(body) : JSON.stringify(body),
       headers: {
         'Content-Type': 'application/json',
         ...(inherited ? { 'X-SeedRail-Tab': inherited } : {}),
@@ -255,7 +256,7 @@ async function fetchDocument<T>(
     owner?.throwIfAborted()
     throw Object.assign(Error('连接中断，请核对请求记录'), { status: 0 })
   }
-  const data = await reply.json().catch(() => {
+  const data = await readReply(path, reply).catch(() => {
     owner?.throwIfAborted()
     // A lost response body must not turn a denial into a retryable connection failure.
     if (!reply.ok) return {}

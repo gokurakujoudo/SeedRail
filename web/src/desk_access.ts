@@ -17,6 +17,7 @@ export function stopsReading(issue: unknown) {
 
 const readActions = new Set([
   'config/status',
+  'config/explain_release',
   'config/read',
   'config/review',
   'config/reviews',

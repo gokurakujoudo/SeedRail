@@ -1,15 +1,14 @@
 """Evaluate nested dependency rules against current task states."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 
+from seedrail_contracts.release_rules import ConditionChoice as ConditionChoice
+from seedrail_contracts.release_rules import judge_outcome as judge_outcome
+from seedrail_contracts.release_rules import select_conditions as select_conditions
 from seedrail_contracts.task_definitions import (
-    TERMINAL_STATES,
     DependencyGroup,
-    DependencyRule,
     InstanceKey,
     TaskDependency,
-    TaskState,
 )
 from seedrail_scheduler.domain.execution_records import (
     DependencyDecision,
@@ -81,70 +80,7 @@ def evaluate_dependencies(
     return DependencyDecision(
         choice.verdict,
         evidence,
-        settled,
+        choice.settled,
         f"Rule {expr.rule} requires {choice.required}. Matched {choice.matched} of {len(results)} conditions. "
         f"Pending conditions: {choice.waiting}.",
     )
-
-
-def judge_outcome(expr: TaskDependency, state: TaskState | None) -> DependencyVerdict:
-    """Compare the observed state with a resolved leaf requirement.
-
-    :param expr: One condition in the frozen definition.
-    :param state: Effective state or no registered upstream.
-    :returns: The same verdict for real-time evaluation and historical explanation.
-    """
-    if state not in TERMINAL_STATES:
-        return DependencyVerdict.WAITING
-    if state in expr.get_outcomes():
-        return DependencyVerdict.SATISFIED
-    return DependencyVerdict.IMPOSSIBLE
-
-
-@dataclass(frozen=True, slots=True)
-class ConditionChoice:
-    """Keep direct matches separate from positions contributing to the decision.
-
-    :param verdict: Group outcome.
-    :param required: Number of required direct matches.
-    :param matched: Actual number of direct matches.
-    :param waiting: Number of undecided direct children.
-    :param positions: Children contributing evidence in declaration order.
-    """
-
-    verdict: DependencyVerdict
-    required: int
-    matched: int
-    waiting: int
-    positions: list[int] | range
-
-
-def select_conditions(
-    expr: DependencyGroup, results: list[DependencyVerdict], settled: bool
-) -> ConditionChoice:
-    """Select evidence by condition position, including repeated targets.
-
-    :param expr: Resolved group operator and threshold.
-    :param results: Ordered direct child outcomes.
-    :param settled: Whether every nested leaf has settled.
-    :returns: Decision and positions, including negative inputs needed for exact counts.
-    """
-    hits = [i for i, value in enumerate(results) if value == DependencyVerdict.SATISFIED]
-    waiting = results.count(DependencyVerdict.WAITING)
-    required = {DependencyRule.ALL: len(results), DependencyRule.ANY: 1}.get(expr.rule, expr.n or 0)
-    exact = expr.rule == DependencyRule.EXACTLY_N
-    if exact and not settled:
-        verdict = DependencyVerdict.WAITING
-    elif len(hits) == required or (not exact and len(hits) > required):
-        verdict = DependencyVerdict.SATISFIED
-    elif exact or len(hits) + waiting < required:
-        verdict = DependencyVerdict.IMPOSSIBLE
-    else:
-        verdict = DependencyVerdict.WAITING
-    # Record only the required matches in declaration order for early release.
-    selected = (
-        hits[:required]
-        if verdict == DependencyVerdict.SATISFIED and not exact
-        else range(len(results))
-    )
-    return ConditionChoice(verdict, required, len(hits), waiting, selected)

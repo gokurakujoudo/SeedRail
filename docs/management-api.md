@@ -2,6 +2,8 @@
 
 新增只读接口 `GET /v1/executions/{eid}/dispatch`。详见[调用参数、首派证据与分页](dispatch-review.md#只读接口)。生产运行授权仍按任务登记的目录核对，配置查看权限不授予执行复盘权限。
 
+配置评审可用 `POST /v1/config/explain_release` [核对两版放行条件](release-rules.md#只读接口)。这个只读接口按当前用户能看到的评审结果解释退出码和依赖，不修改正式检查或审批票。
+
 操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。主线生效版本在配置页管理，任务详情和跨日查询见[运行监控](runtime-grid.md)。
 
 ## 启用并发放个人令牌

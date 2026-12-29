@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+from seedrail_contracts.release_rules import skips_continuation
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 
 from .execution_records import TaskExecution, TaskInstance
@@ -23,7 +24,7 @@ def resolve_completion(
     if task.spec.task_id == "seeder":
         if superseded:
             return TaskState.CANCELLED, "Cancelled to replace this Seeder."
-        if code == 3 and outcome in (TaskState.SUCCESS, TaskState.FAILURE):
+        if skips_continuation(code, outcome):
             return TaskState.SKIPPED, "The task group is inactive. No tasks were seeded."
     return outcome, reason
 

@@ -1,3 +1,4 @@
+import { definitionJSON } from './exit_code_json'
 import React, { useRef, useState } from 'react'
 import { ArrowLeftRight, GitCompare, X } from 'lucide-react'
 import { ExecutionFact, TaskKey, showTime } from './desk_client'
@@ -63,7 +64,7 @@ const fields: [string, Field[]][] = [
 function showValue(key: string, value: unknown) {
   if (value == null) return '—'
   if (key === 'not_before' || key === 'deadline') return showTime(String(value))
-  return typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)
+  return typeof value === 'object' ? definitionJSON(value, 2) : String(value)
 }
 
 export function DefinitionDiff({ before, after, leftLabel, rightLabel, added, registered }: DiffProps) {
@@ -82,7 +83,7 @@ export function DefinitionDiff({ before, after, leftLabel, rightLabel, added, re
       if (!Object.hasOwn(left, key) && !Object.hasOwn(right, key)) return []
       const a = Object.hasOwn(left, key) ? left[key] : undefined
       const b = Object.hasOwn(right, key) ? right[key] : undefined
-      const changed = !added && JSON.stringify(a) !== JSON.stringify(b)
+      const changed = !added && definitionJSON(a) !== definitionJSON(b)
       if (!changed && onlyChanged) return []
       const name = title === '运行参数' ? '' : key
       return [{ label, changed, a: showValue(name, a), b: showValue(name, b) }]

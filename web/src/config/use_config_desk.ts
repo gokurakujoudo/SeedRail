@@ -40,6 +40,11 @@ export function useConfigDesk() {
   const rows = graph ? [...graph.main, ...graph.branches] : []
   const selected = rows.find((r) => r.version === opened?.version)
   const stale = !!opened && selected?.stamp !== opened.stamp
+  useEffect(() => {
+    if (page === 'source' && reviewPage === undefined && !stale) return
+    previewRequest.current++
+    setReport(undefined)
+  }, [page, reviewPage, stale])
   const dirty = !!opened && (text !== opened.source || note !== opened.note)
   const permits = (key: string, grant: string) => !!catalog.capabilities?.[key]?.includes('task_group_config_' + grant)
   const target = page === 'files' ? current : (file?.folder_id ?? current)
@@ -218,13 +223,17 @@ export function useConfigDesk() {
     // A failed date evaluation omits the form schema. Keep only the current version's declarations.
     const form = day && report ? { enabled: report.enabled, parameters: report.parameters } : undefined
     setReport(form)
-    const result = await callConfig<PreviewReport>(day ? 'preview' : 'check', {
-      ...getReference(opened!),
-      day,
-      parameters,
-      expressions,
-    })
-    if (serial === previewRequest.current) setReport({ ...form, ...result })
+    try {
+      const result = await callConfig<PreviewReport>(day ? 'preview' : 'check', {
+        ...getReference(opened!),
+        day,
+        parameters,
+        expressions,
+      })
+      if (serial === previewRequest.current) setReport({ ...form, ...result })
+    } catch (error) {
+      if (serial === previewRequest.current) throw error
+    }
   }
   return {
     catalog,

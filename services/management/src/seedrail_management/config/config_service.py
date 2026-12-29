@@ -12,6 +12,8 @@ from ..identity.access_store import AccessStore, DeskIdentity
 from ..identity.folder_access import EDIT, VIEW, folder_path, template_path
 from ..identity.web_sessions import WebSessions
 from ..reviews.folder_policy import list_impact, resolve_policy
+from ..reviews.release_effects import ReleaseQuery, describe_report, explain_pair
+from ..reviews.release_lookup import check_release_access, read_scenario
 from ..reviews.review_actions import apply_review
 from ..reviews.review_checks import ReviewChecks
 from ..reviews.review_details import check_round, describe_review
@@ -49,6 +51,7 @@ class ConfigService:
         self.impact_cache = ImpactCache()
         for action in (
             *REVIEW_ACTIONS,
+            "explain_release",
             "status",
             "impact",
             "read",
@@ -80,6 +83,15 @@ class ConfigService:
             if len(body) > 2 * 1024 * 1024:
                 raise ProtocolError("configuration_too_large", 413)
             fields = json.loads(body, object_pairs_hook=collect_fields)
+            if action == "explain_release":
+                query = ReleaseQuery.model_validate(fields)
+                check_content(query.model_dump_json())
+                self.verify_user(request, user)
+                pair = read_scenario(self.library.db, user, query)
+                result = await asyncio.to_thread(explain_pair, query, pair)
+                self.verify_user(request, user)
+                check_release_access(self.library.db, user, query.pr)
+                return result
             if action in REVIEW_ACTIONS:
                 change = ReviewInput.model_validate(fields)
                 check_content(change.model_dump_json())
@@ -221,6 +233,7 @@ class ConfigService:
         restrict_calendars(library.db, user, result)
         preserve_defaults(result)
         if "preview" in result:
+            result["rule_effects"] = describe_report(result)
             result["access_notes"] = read_access_notes(
                 library.db, user, self.sessions.config.access_notes, row, result["preview"]["tasks"]
             )

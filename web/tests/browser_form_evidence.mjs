@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises'
 const tag = (value) => createHash('sha256').update(value).digest('hex').slice(0, 12)
 const monday = '2026-02-09'
 
-async function observe(page, path) {
+export async function observe(page, path) {
   const url = new URL('/v1/' + path, page.url()).href
   const reply = await page.waitForResponse((r) => r.url() === url && r.request().method() === 'POST')
   assert.equal(reply.status(), 200)
@@ -16,7 +16,7 @@ async function observe(page, path) {
   }
 }
 
-async function collect(page, name, selector, calls, fields) {
+export async function collect(page, name, selector, calls, fields) {
   // Never export headers, raw payloads, source text, opaque identifiers or commands.
   const requests = calls.map((call) => call.request)
   const report = { requests, viewport: page.viewportSize(), ...fields }

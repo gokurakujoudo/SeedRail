@@ -20,7 +20,9 @@ from ..config.calendar_visibility import restrict_calendars
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import EXECUTE, template_path
+from ..reviews.release_effects import history_effects
 from .history_selection import prepare_selection
+from .history_visibility import visible_days
 from .registration_scope import bind_origin, check_series, describe_scope, select_names
 from .seed_delivery import build_document
 from .seed_inputs import HistorySelection
@@ -117,22 +119,12 @@ class HistoricalSeeds(SeedViews):
                 raise ProtocolError("main_changed")
             verify_calendars(self.db, reports)
             if not item.confirmation:
-                review["days"] = [
-                    {
-                        k: r["info"][k]
-                        for k in (
-                            "day",
-                            "group",
-                            "target",
-                            "calendar_sources",
-                            "warnings",
-                            "omitted",
-                        )
-                    }
-                    for r in records.values()
-                ]
+                review["days"] = visible_days(records, review["items"])
                 for summary in review["days"]:
                     restrict_calendars(self.db, user, summary)
+                review["items"] = [
+                    dict(row, rule_effects=history_effects(row)) for row in review["items"]
+                ]
                 return review
             if review["confirmation"] != item.confirmation:
                 raise ProtocolError("history_changed")

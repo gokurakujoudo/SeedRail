@@ -20,6 +20,7 @@ from ..identity.access_store import (
 )
 from ..identity.folder_access import EXECUTE, TEMPORARY, folder_path
 from ..identity.web_sessions import WebSessions
+from ..reviews.release_effects import temporary_effects
 from .action_inputs import ActionInput, PreviewConfirmation
 
 
@@ -89,6 +90,7 @@ class DeskActions:
         return dict(
             preview_id=identity,
             as_of_date=task.as_of_date,
+            rule_effects=temporary_effects(spec),
             definition=replace(spec, env=tuple((key, "[hidden]") for key, _ in spec.env)),
             reserved=False,
         )

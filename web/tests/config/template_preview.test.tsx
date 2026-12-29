@@ -1,6 +1,6 @@
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PreviewPanel } from '../../src/config/preview_panel'
 import { useConfigDesk } from '../../src/config/use_config_desk'
 import { SessionContext } from '../../src/desk_client'
@@ -40,7 +40,11 @@ function TemplatePreview() {
     <>
       {desk.opened && <button onClick={() => simulateGroup()}>检查并预览</button>}
       {desk.error && <p role="alert">{desk.error}</p>}
-      {desk.report && <PreviewPanel report={desk.report} busy={desk.busy} simulateGroup={simulateGroup} />}
+      <button onClick={() => desk.changePage(desk.page === 'source' ? 'history' : 'source')}>切换版本页</button>
+      <button onClick={() => desk.openReview(desk.reviewPage ? undefined : 'list')}>切换评审页</button>
+      {desk.page === 'source' && !desk.reviewPage && desk.report && (
+        <PreviewPanel report={desk.report} busy={desk.busy} simulateGroup={simulateGroup} />
+      )}
     </>
   )
 }
@@ -68,6 +72,35 @@ async function openPreview(extra = {}) {
   return network
 }
 const simulate = () => fireEvent.click(screen.getByRole('button', { name: '运行模拟' }))
+
+it('does not pair a previous calendar and outcome with a remounted input form', async () => {
+  await openPreview()
+  simulate()
+  await screen.findByText(/模拟任务/)
+  fireEvent.change(screen.getByLabelText('组合 · str'), { target: { value: 'US' } })
+  expect(screen.getByText(/输入已更改/)).toBeTruthy()
+  fireEvent.click(screen.getByText('切换版本页'))
+  fireEvent.click(screen.getByText('切换版本页'))
+  expect(screen.queryByText(/模拟任务|上游日历/)).toBeNull()
+})
+
+it('discards a late preview after visiting the review page', async () => {
+  const { handle } = await openPreview()
+  let finish!: (r: Response) => void
+  handle.mockImplementationOnce(
+    () =>
+      new Promise<Response>((resolve) => {
+        finish = resolve
+      }),
+  )
+  simulate()
+  fireEvent.click(screen.getByText('切换评审页'))
+  fireEvent.click(screen.getByText('切换评审页'))
+  await act(async () => {
+    finish(Response.json(successful))
+  })
+  expect(screen.queryByText(/模拟任务|上游日历/)).toBeNull()
+})
 
 afterEach(() => {
   cleanup()

@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from seedrail_contracts.release_rules import normal_exit
 from seedrail_contracts.task_definitions import TaskState
 from seedrail_scheduler.domain.execution_records import (
     DispatchExpired,
@@ -113,7 +114,6 @@ def record_feedback(
             error=f"Execution {eid} exceeded its timeout of {task.spec.timeout}.",
         )
     else:
-        codes = task.spec.expected_exit_codes
-        accepted = codes is None or event.exit_code in codes
-        outcome = TaskState.SUCCESS if accepted else TaskState.FAILURE
+        assert event.exit_code is not None
+        outcome = normal_exit(event.exit_code, task.spec.expected_exit_codes)
         runtime.finish_execution(task, outcome, exit_code=event.exit_code)

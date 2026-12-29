@@ -45,7 +45,7 @@ export type ExecutionFact = {
   priority_summary?: Record<string, number>
   definition?: {
     depends?: FeedNode
-    expected_exit_codes?: number[] | null
+    expected_exit_codes?: (number | bigint)[] | null
     parameters: Record<string, unknown>
     task_id: string
     argv: string[] | null
