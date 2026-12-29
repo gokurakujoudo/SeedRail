@@ -116,6 +116,10 @@ async def exercise_maintenance(root):
                 lease = app.driver.accept_pulse(store.read_inventory("")[0], True)
                 app.driver.accept_pulse(store.read_inventory(lease.session)[0], False)
                 assert (await client.get(path)).json()["drained"]
+                checked = (await client.get(path + "/inspection")).raise_for_status().json()
+                assert checked["drained"] and checked["bookings"] == 0
+                assert checked["workers"]["market"]["scheduler_port"] == config.port
+                assert checked["frame"] == expected
                 assert not runtime.executions[2].worker
                 for invalid_frame in (str(expected), float(expected), True):
                     invalid = resume | {"frame": invalid_frame}
@@ -130,6 +134,8 @@ async def exercise_maintenance(root):
                 assert not runtime.executions[2].worker
                 app.driver.links["market"].seen -= config.silence
                 assert not (await client.get(path)).json()["drained"]
+                stale = (await client.get(path + "/inspection")).raise_for_status().json()
+                assert not stale["drained"] and stale["workers"]["market"]["scheduler_port"] is None
                 app.driver.accept_pulse(store.read_inventory(lease.session)[0], False)
                 runtime._db.execute(
                     "CREATE TEMP TRIGGER reject_control BEFORE INSERT ON runtime_log WHEN new.kind='frame' BEGIN SELECT raise(ABORT,'full'); END"

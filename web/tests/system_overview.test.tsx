@@ -167,7 +167,8 @@ it('retains a stale display during connection failure and removes it on revocati
   expect(await screen.findByText(/上次观测已过期/)).toBeTruthy()
   expect(screen.getByText('valuation.A').closest('fieldset')?.disabled).toBe(true)
   net.data.overview = Response.json({ code: 'grants_changed' }, { status: 403 })
-  await clickButton('刷新总览')
+  await clickButton('重新核对并刷新')
+  await screen.findByRole('button', { name: '重新核对权限' })
   await waitFor(() => expect(screen.queryByText('valuation.A')).toBeNull())
 })
 

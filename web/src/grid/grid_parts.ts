@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { stopsReading } from '../desk_access'
 import { meanings, SessionContext, useSnapshot, type ViewPage } from '../desk_client'
 import type { GridJournal } from './grid_batches'
 import type { GridForecast } from './grid_forecast'
@@ -50,12 +51,14 @@ export function useGridParts(query: URLSearchParams, source?: string) {
   const refreshPlan = plan.refetch
   const parts = predict ? [current, history, plan] : [current, history]
   const fetching = parts.some((part) => part.isFetching)
+  const interrupted = parts.some((part) => stopsReading(part.error))
   const busy = useRef(true)
   useLayoutEffect(() => {
     busy.current = fetching
   }, [fetching])
   // A slow forecast still needs the matching registered cells when it arrives.
   useEffect(() => {
+    if (interrupted) return
     const timer = window.setInterval(() => {
       if (document.hidden || busy.current) return
       const options = { cancelRefetch: false }
@@ -64,7 +67,7 @@ export function useGridParts(query: URLSearchParams, source?: string) {
       if (predict) void refreshPlan(options)
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [path, predict, refreshCurrent, refreshHistory, refreshPlan])
+  }, [path, predict, refreshCurrent, refreshHistory, refreshPlan, interrupted])
 
   const loading: string[] = []
   const issues: string[] = []

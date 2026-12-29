@@ -7,6 +7,7 @@ import {
   type ViewPage,
   type WorkerRecord,
   SessionContext,
+  changeView,
   readRoute,
   sendRequest,
   openTask,
@@ -63,12 +64,14 @@ function StopProgress({ receipt }: { receipt: DeskReceipt }) {
 
 export function WorkerList() {
   const session = useContext(SessionContext)
-  const [name, select] = useState(() => readRoute().host || ''),
+  const [origin] = useState(readRoute)
+  const back = new URLSearchParams(origin.overviewBack)
+  const [name, select] = useState(() => origin.host || ''),
     [offset, page] = useState(0)
   const [notice, report] = useState<string | DeskReceipt>(''),
     [busy, lock] = useState(false)
   const path = name ? 'workers?' + new URLSearchParams({ name, offset: String(offset) }) : 'workers'
-  const { data, error, refetch } = useSnapshot<Activity>(path)
+  const { data, error, refetch } = useSnapshot<Activity>(path, origin.source)
   const selected = data?.items.find((node) => node.name === name)
   function openNode(value: string) {
     select(value)
@@ -176,6 +179,11 @@ export function WorkerList() {
   return (
     <section className="card nodeActivity">
       <div className="cardTitle">
+        {back.get('page') === 'overview' && (
+          <button disabled={busy} onClick={() => changeView(Object.fromEntries(back))}>
+            返回总览
+          </button>
+        )}
         {name && (
           <button disabled={busy} onClick={() => openNode('')}>
             <ArrowLeft size={14} />

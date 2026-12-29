@@ -19,6 +19,54 @@ $address = 'C:/SeedRail/maintenance.json'
 seedrail-scheduler maintenance -o config $address -o action status
 ```
 
+## 只读诊断与离线重放
+
+0.0.15 增加 `seedrail-scheduler inspect`。四种模式各自只读取指定材料，`--dryrun` 只列将做的检查。网页没有这些维护入口。只读检查不会停派、恢复、向 Worker 下发命令或确认订阅。
+
+### 核对连接与运行状态
+
+以下命令在部署机器上运行。三个配置文件供比较。另一个独立的 `$address` 保存已核实的维护端口与凭据，不会把令牌发往被检查文件新填写的地址。
+
+```powershell
+seedrail-scheduler inspect -o mode settings -o scheduler scheduler.json -o worker worker.json -o management management.json -o peer $address
+seedrail-scheduler inspect -o mode status -o peer $address
+```
+
+- `settings` 逐字段列出配置文件绝对路径、来源 `origin`、保存值 `saved`、缺省值 `default` 和能独立核实的现场值 `observed`。省略 `peer` 只比较文件。无法连接时不能断定进程已停。
+- `status` 只调用本机 `GET /v1/maintenance/inspection`。核实版本、库标识、库格式、最后提交修订、帧数、实例数、执行数、待确认的订阅事件数、各节点观测和预约总数。一个事件如有两份订阅尚未确认，积压按两份计算。节点的 `pending` 来自上次心跳，`fresh=false` 时不能用它确认当前已经清空。查询成功与 `drained=true` 是两件事。
+
+- `paused=true`、没有预约、所有节点均确认清空才会得到 `drained=true`。这只回答派发是否清空。按下方维护流程处理停写和备份，不能把查询成功当作允许关机或恢复派发。
+
+阅读 `settings` 的结果时，先核对哪个文件供当前进程使用。文件比较不验证各服务配置的凭据是否匹配。
+
+| 要核对的内容 | 判读方法 |
+| --- | --- |
+| Scheduler 的监听端口 | 比较 Scheduler 的 `port`、Worker 的 `scheduler_port` 和 Management 的 `scheduler.port`。例如依次为 8400、8409、8400 即有冲突。提供维护地址后，还会比对 Scheduler 当前监听端口和未超时的心跳报告的目标端口 |
+| 节点名和反向端口 | Worker 的 `name` 必须是 Scheduler 的 `workers` 中的一个名字。把 `market` 改成未登记的 `market2` 时，即使三个目标端口全为 8400 也有冲突。按该名字核对 `workers[name].port` 和 Worker 的 `port`，两者应相同且与 Scheduler 端口不同。检查单个 Worker 时允许另有其他已登记节点 |
+| 心跳与失联 | 可读文件省略 Worker 的 `interval` 或 Scheduler 的 `silence` 时，来源标为 `default`，分别为 5 秒和 15 秒。手工写入相同值仍标为 `file`。文件缺失、字段显式填空或取值非法时标为 `unknown`。二者作用不同，不要求数值相等 |
+| 现场证据 | 当前心跳能核实 Worker 名称及其目标端口。维护清单还包括历史节点，只有旧记录不能证明该节点在线。没有加载依据的项目显示 `null`，包括心跳参数、Worker 的监听端口及 Management 的目标端口 |
+
+`conflict` 表示已有明确冲突，优先于材料缺失。缺必要字段、指定的维护查询失败或材料无效时返回 `unknown`。这两种情况退出码均非零。`consistent_files` 只说明所查字段齐全且未发现以上冲突，无法据此断定配置已生效或服务已连通。
+
+### 核对同版备份
+
+保留部署版本、原库 `source` 和停写点的 `history.revision`。修订包含输入和时钟记录，区别于维护 `frame`。先按照下方流程停写。若停机前又写入了记录，必须重新核实末次修订。库格式 6 本身无法区分 0.0.14 和 0.0.15，先用原安装清单核实版本。没有独立来源或无法证明停写时，不采用这份副本。
+
+在已停写的**原库**生成清单。下例中，`$source`、`$revision` 来自已核对的停机记录，`$original` 和 `$copy` 分别为原文件与同一停机点的独立备份。清单放在受保护位置，和待检副本分开保管，不能由副本给自己补开。
+
+```powershell
+$record = seedrail-scheduler inspect -o mode reference -o database $original -o source $source -o revision $revision
+if ($LASTEXITCODE -eq 0) { $record | Set-Content -LiteralPath $inventory -Encoding utf8 }
+```
+
+只在本次封存成功后核查副本。主文件及当时存在的 `-wal`、`-shm` 旁文件一起保存，逐个核对有无和内容摘要。不要先用 SQLite 打开备份来检查，打开可能改变旁文件。清单依赖独立保管，只用于本次一致性核验。
+
+```powershell
+seedrail-scheduler inspect -o mode snapshot -o database $copy -o reference $inventory
+```
+
+两种离线模式都先阻止并发写入，只对临时工作副本使用 SQLite。格式 5、应用标识不符、缺必要旁文件、库标识或修订不一致均中止。重放通过后列出最后决定帧、下一次唤醒、执行和预约数量、订阅确认位置。订阅按名称排序，仅返回位置。临时目录退出时清除。即使重放通过，也要另外检查 Management、Worker、业务日志和停机之后出现的外部结果。
+
 ## 用脚本启动本机三项服务
 
 同一 Python 环境安装全部服务后，可用[本机脚本](../tools/local_services.py)管理一套 Scheduler、Management 和一个 Worker。保留同目录下的[进程核验模块](../tools/host_ownership.py)。将 `scheduler.json`、`management.json`、`worker.json` 和 `maintenance.json` 放在同一个受限目录。三项服务各用一个端口。建议业务命令、运行库和日志采用绝对路径。这个脚本以配置目录作为工作目录。

@@ -14,6 +14,7 @@ from seedrail_contracts.rpc_messages import SchedulerSettings, ServiceAddress
 from seedrail_contracts.rpc_transport import send_message, serve_application
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
+from .inspection_command import inspect_local as inspect_local
 from .maintenance_routes import MaintenanceRequest
 from .scheduler_service import SchedulerService
 

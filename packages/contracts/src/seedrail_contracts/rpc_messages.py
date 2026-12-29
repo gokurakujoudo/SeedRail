@@ -87,6 +87,7 @@ class WorkerPulse(WireRecord):
 
     :param protocol: Wire version.
     :param release: Software release.
+    :param scheduler_port: Target loaded by the Worker. Absent on earlier observations.
     :param store_id: Durable journal identity.
     :param boot: Persisted startup counter.
     :param session: Scheduler lease, blank only on registration.
@@ -99,6 +100,7 @@ class WorkerPulse(WireRecord):
 
     protocol: Literal[1] = 1
     release: Literal["0.0.15"] = "0.0.15"
+    scheduler_port: int | None = Field(default=None, gt=0, le=65535, strict=True)
     store_id: str
     boot: int
     session: str = ""

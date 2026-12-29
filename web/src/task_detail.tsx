@@ -1,23 +1,18 @@
 import React from 'react'
 import { ArrowLeft, ArrowUpRight, History } from 'lucide-react'
+import type { ExecutionFact, FeedNode, InputFact, RouteState, TaskKey, TaskRecord, ViewPage } from './desk_client'
 import {
   changeView,
-  ExecutionFact,
-  FeedNode,
-  InputFact,
   openTask,
-  RouteState,
   showText,
   describeRequirement,
   describeObservation,
   showExecution,
   executionTitle,
   showTime,
-  TaskKey,
-  TaskRecord,
   useSnapshot,
-  ViewPage,
 } from './desk_client'
+import { isTransient } from './desk_access'
 import { usePinnedRun } from './task_definition'
 import { VersionComparison } from './version_comparison'
 import { ExecutionDetails } from './execution_details'
@@ -82,7 +77,7 @@ export function TaskDetail({
   const args = new URLSearchParams(task)
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
   const historyView = useSnapshot<ViewPage<ExecutionFact & { key: TaskKey }>>('executions?' + args, source)
-  const t = current.error ? undefined : current.data
+  const t = current.error && !isTransient(current.error) ? undefined : current.data
   const overview = !route.grid && route.overviewBack?.startsWith('page=overview&') ? route.overviewBack : ''
   React.useEffect(() => {
     if (overview && route.seenVersion && t && t.version != null && String(t.version) !== route.seenVersion) {
@@ -92,7 +87,7 @@ export function TaskDetail({
   // Replacing a task in another folder can leave only its earlier executions visible.
   const hidden = current.error && 'code' in current.error && current.error.code === 'unknown_instance'
   const archiveOnly = !!(route.run || route.runVersion) && (t?.limited || hidden)
-  const history = historyView.error ? undefined : historyView.data?.items
+  const history = historyView.error && !isTransient(historyView.error) ? undefined : historyView.data?.items
   const runs = archiveOnly
     ? history?.filter(
         ({ key }) => key?.task_instance_id === task.task_instance_id && key.as_of_date === task.as_of_date,
@@ -284,7 +279,14 @@ export function TaskDetail({
                     </button>
                   ))}
               </div>
-              {run && <ExecutionDetails run={run} source={source} follow={follow} stale={stale || !!error} />}
+              {run && (
+                <ExecutionDetails
+                  run={run}
+                  source={source}
+                  follow={follow}
+                  stale={stale || (!!error && !isTransient(error))}
+                />
+              )}
             </>
           )}
         </>

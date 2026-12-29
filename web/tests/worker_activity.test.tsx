@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }))
+const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 function openWorker(limited = false) {
   const net = makeNetwork()
   const row = { ...initialRun, key: taskKey, can_stop: true, can_open: true, dispatch_seq: 2, state: 'Running' }
@@ -135,7 +135,15 @@ it('never treats an outdated or uncertain stop as a cancellation', async () => {
   await screen.findByText(/结果待核实/)
   net.data.control = new Error()
   await click('停止执行')
-  await screen.findByText(/连接中断/)
+  await screen.findByText(/原请求的结果尚未核实/)
+  const writes = () =>
+    net.handle.mock.calls.filter(([path, options]) => path.endsWith('/operations') && options.method === 'POST')
+  const original = writes()
+  await click(/核对原请求/)
+  await screen.findByText(/尚未核实原运行库的回执/)
+  const sent = JSON.parse(String(original.at(-1)![1].body))
+  expect(new URLSearchParams(location.hash.slice(1)).get('request')).toBe(sent.request_id)
+  expect(writes()).toHaveLength(original.length)
 })
 it('limits a read-only snapshot to eligible Worker rows', async () => {
   const net = openWorker(true)

@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, ChevronLeft } from 'lucide-react'
 import {
   actions,
+  SessionContext,
   openTask,
   showExecution,
   showText,
@@ -125,7 +126,9 @@ function BatchDetails({ row }: { row: Report }) {
   )
 }
 export function RequestList({ route }: { route: RouteState }) {
-  return <RequestTable key={route.request} deepLink={route.request} kind={route.kind || 'operation'} />
+  return (
+    <RequestTable key={route.kind + '/' + route.request} deepLink={route.request} kind={route.kind || 'operation'} />
+  )
 }
 function RequestTable({ deepLink, kind }: { deepLink?: string; kind: string }) {
   const [filters, setFilters] = useState(new URLSearchParams(deepLink ? { request_id: deepLink } : {}))
@@ -137,9 +140,23 @@ function RequestTable({ deepLink, kind }: { deepLink?: string; kind: string }) {
   const args = new URLSearchParams(filters)
   for (const [key, v] of Object.entries({ sort, order, offset, limit: pageSize })) args.set(key, String(v))
   const records = useSnapshot<RequestPage>('operations?' + args)
-  const data = records.error ? undefined : records.data
+  const { access } = useContext(SessionContext)
+  const [pending] = useState(() => access?.snapshot().uncertain.find((r) => r.id === deepLink && r.kind === kind))
+  const checking = pending && !generation && filters.get('request_id') === deepLink
+  const page = records.error ? undefined : records.data
+  const verified =
+    checking && !page?.partial
+      ? page?.items.filter(
+          (r) => r.request_id === deepLink && r.kind === kind && !!pending.source && r.source === pending.source,
+        )
+      : undefined
+  const data = !checking ? page : verified?.length === 1 ? { items: verified, total: 1, partial: false } : undefined
+  const receipt = verified?.length === 1 ? verified[0] : undefined
+  useEffect(() => {
+    if (receipt) access?.finish(receipt.request_id, receipt)
+  }, [access, receipt])
   const total = data?.total ?? 0
-  const pinned = !generation && deepLink
+  const pinned = !generation && (!pending || checking) && deepLink
   function sortRows(column: SortColumn) {
     setOrder(sort === column && order === 'asc' ? 'desc' : 'asc')
     setSort(column)
@@ -205,6 +222,7 @@ function RequestTable({ deepLink, kind }: { deepLink?: string; kind: string }) {
         </button>
       </form>
       {records.error && <p role="alert">{records.error.message}</p>}
+      {checking && page && !data && <p role="alert">尚未核实原运行库的回执，请勿重投。保留原请求号并核对登记记录。</p>}
       {data?.partial && <p role="alert">部分请求暂时无法查询，请稍后刷新。</p>}
       {pinned && data && kind === 'operation' && !data.items.some((row) => row.request_id === pinned) && (
         <ReceiptDetail id={pinned} />

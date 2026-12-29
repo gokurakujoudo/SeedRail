@@ -143,7 +143,10 @@ it.each([
   await screen.findByText(error)
   expect(screen.queryByLabelText('依赖条件')).toBeNull()
   expect(document.querySelector('.dagNode')).toBeNull()
-  await press('关闭')
+  if (error === meanings.runtime_changed) {
+    expect(screen.queryByText('关闭')).toBeNull()
+    expect(screen.getByRole('button', { name: '重新读取列表' })).toBeTruthy()
+  } else await press('关闭')
 })
 
 it('hides restricted evidence and links to masked attempts', async () => {

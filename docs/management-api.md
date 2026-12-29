@@ -43,6 +43,23 @@ $cfg = 'C:/SeedRail/management.json'
 
 脚本使用个人令牌，浏览器使用服务器会话，两者共用同一身份和权限。服务凭据、运行库、预览原文、命令环境和原始日志应由操作系统限制访问。业务命令可以把敏感内容直接写到日志中。
 
+## 管理员核对授权
+
+浏览器先用 `GET /v1/accounts` 读取账号、全部目录和直接授权。内建管理员和全局审计可查看。每个账号的 `has_password`、`has_token` 只说明是否已配置，`revision` 随该账号的操作和目录树的变化而更新。已停用账号仍可显示保存的直接授权。
+
+1. 选中目录只改变核对位置。勾选直接权限后，由管理员点击核对，向 `POST /v1/accounts/preview` 发送 `user`、`revision`、`folder_id`。根目录为 `""`。`user` 包含目标 `principal`、根目录 `rights` 和按目录 ID 列出的完整 `folders`。即使清空也要传空对象。其他身份不能预演或保存。
+2. `before`、`after` 按能力列出该目录的全部授予来源。`changes` 给出所有现存目录实际增加或失去的能力，`total` 计入根目录。只在 `complete=true` 且账号、目录和草稿均未改变时继续。例如撤掉 UK 直接查看后，父级已有执行权仍能读正式日志。再撤掉父级执行权，UK 和 US 都可能受影响。已移除目录仅可保留或减少原直接授权。同名新目录不沿用旧 ID。历史任务仍按登记路径重新核权。
+3. 确认后，同一管理员标签页向 `POST /v1/accounts` 发送完全相同的提案，另带 `action="grant"` 和本次 `confirmation`。服务在写事务内重新读取账号和目录。缺少预演或不匹配时返回 `409 preview_required`，他人先保存等变化会返回 `409 account_changed`。重读后重新核对，禁止使用原确认覆盖新授权。0.0.15 以前直接发起的授权保存请求也需先预演。
+
+| 操作 | 对凭据和已有任务的影响 |
+| --- | --- |
+| 新建或重置密码 | 需首次改密。重置注销原网页会话，保留已发个人令牌和直接授权 |
+| 仅撤销令牌 | 原令牌不可再用，保留网页会话和直接授权。本机重新签发令牌会替换整组授权 |
+| 停用后再启用 | 停用注销网页会话并撤销令牌，保留直接授权。再次启用不恢复旧会话和令牌 |
+| 保存授权 | 凭据保留，后续读取与提交按新权限核对。已受理的业务不会因以上操作停止 |
+
+改密、撤令牌、启停各自确认，不会带入未提交的授权草稿。网页断线时标明最近观测并禁写。重新核对身份或授权后要重新读取，未提交的草稿可能丢失。明确拒绝时移除受限内容，先处理权限，再重新核对。
+
 ## 现场创建一次持仓核对
 
 在另一个 PowerShell 7 窗口执行。示例用本机 Python 打印核对编号，创建后保持暂停。每次有意新建或发起新动作时生成新请求 ID。网络中断时保留原来的请求体和 ID。
@@ -96,7 +113,7 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `/grid` | `group` 与 `anchor` 二选一，可指定 `start`、`end` 和 `limit`。未指定两端时，`center` 和 `center_id` 一起指定中心实例，前后各取五个业务日。`range_start` 和 `range_end` 返回实际筛选范围。截止日明确时，`forecasts` 单列尚未登记的预计方格，`projected` 区分推算和直接来源，`blocked_by` 标出中断源，`forecasts_truncated` 提示推算不完整。动态查询的 `expand` 是按点击顺序排列的 JSON 数组，每项包含 `key` 和 `direction`（`upstream` 或 `downstream`）。每格的 `parents` 合并当前候选 `candidate_parents` 和实际派发使用的 `evidence_parents`，均按权限过滤。`inputs` 最多列出最近 50 条可查的证据明细，不影响连线。`expandable` 列出可展开的方向，`masked` 标识无权进入详情的相邻任务，`restricted` 提示有受限关系，`truncated` 表示未返回全部格子 |
 | `/executions`、`/executions/{id}` | 前者传同一对逻辑键字段。后者以全局 `execution_id` 查询单次执行、派发历史、进程树结果和当前实例状态。`execution_number` 是该版本内从 1 开始的执行序号。曾经的成功不会掩盖新执行失败。仅可读旧版本时，旧执行仍保留原结果，当前 `instance_state` 返回空值 |
 | `/workers` | 指定 `name` 查看当前派发和历史，每页 50 条，`offset` 只计可见历史。局部授权只展示相关节点、心跳和可见任务。全局视图分开看连接、最近心跳、标签、总容量、实际占用、预约、可新派数量和停接原因。失联时保留本进程最后一次心跳，可新派为 0 |
-| `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`，后者无需轮询 |
+| `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`。Worker 已接单、程序尚未启动且尚无终报时，从 0 开始读未创建的日志也返回 409。已启动、已有终报或从非零位置续读时文件缺失，返回 `404 stream_unavailable`。遇到 404 停止轮询 |
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
 | `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
 
@@ -108,9 +125,9 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `part=history` | 其余已登记的实例，以及本页全部登记批次 `batches` 和完整性提示 `batches_incomplete` |
 | `part=plan` | `forecasts` 和 `forecasts_truncated`。若预计依赖会补充已登记实例或改变其连线，`items` 会一并返回相关实例 |
 
-只合并 `source` 和 `revision` 相同的响应。先按任务实例 ID 和业务日合并当前和历史的 `items`，再用计划返回的 `items` 补充或更新同一逻辑键。预计格单独显示。`total` 是本次响应的已登记格数，分批读取时不能累加。任务组分页以 `registered_total` 和 `next_page` 为准。未指定截止日且未指定中心实例时，或使用 `before` 翻页时，可省略计划请求。
+只合并 `source`、`revision` 和 `access_stamp` 都相同的响应。先按任务实例 ID 和业务日合并当前和历史的 `items`，再用计划返回的 `items` 补充或更新同一逻辑键。预计格单独显示。`total` 是本次响应的已登记格数，分批读取时不能累加。任务组分页以 `registered_total` 和 `next_page` 为准。未指定截止日且未指定中心实例时，或使用 `before` 翻页时，可省略计划请求。
 
-Management 将授权时的 Scheduler 运行库标识传入日志请求。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
+脚本续读 `GET /v1/executions/{id}/logs` 时，传入第一段响应的 `source` 和 `next_offset` 对应的 `offset`。省略 `source` 时仍查询当前运行库。Management 先核对当前读取权，再核对原运行库，并将授权时的 Scheduler 运行库标识传入日志请求。具体步骤见[值班交接](desk-recovery.md)。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
 
 Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/operations` 发送 `cancel`，带上原 `expected_source`、`expected_version` 和 `guarded_binding` 中的 `worker`、`execution_id`、`dispatch_seq`。目标已结束、改派或正在停止时，旧按钮不会取消新的执行。任务详情的取消仍作用于当前版本的实例。授权按每条派发所属的原目录判定，临时任务单独检查。
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { DeskAccess, isTransient } from './desk_access'
 import { type DeskSession, sendRequest, notifyTabs } from './desk_client'
 
 type ProfileList = { accounts: string[] }
@@ -42,7 +43,7 @@ export function useSessionBinding() {
     else history.replaceState({ scope: next?.channel }, '')
     setAccounts([])
     setLogoutWarning(false)
-    setSession(next && { ...next, lifetime: lifetime.current.signal })
+    setSession(next && { ...next, lifetime: lifetime.current.signal, access: new DeskAccess(serial.current) })
     coverDesk(false)
   }, [])
 
@@ -112,7 +113,7 @@ export function useSessionBinding() {
   useEffect(() => {
     if (!session) return
     const owner = session
-    async function verifySession(activity = false) {
+    async function verifySession(activity = false, retry = false) {
       if (switching.current || owner.lifetime?.aborted) return
       const number = ++serial.current
       try {
@@ -131,11 +132,23 @@ export function useSessionBinding() {
           JSON.stringify([owner.rights, owner.folders, owner.must_change])
         )
           installBinding(fresh)
-        else setSession({ ...fresh, lifetime: owner.lifetime })
+        else {
+          owner.access?.verified(retry)
+          setSession({ ...fresh, lifetime: owner.lifetime, access: owner.access })
+        }
         coverDesk(false)
-      } catch {
-        if (number === serial.current) installBinding(null)
+      } catch (error) {
+        if (number !== serial.current) return
+        const covered = document.documentElement.hasAttribute('data-checking-session')
+        if (isTransient(error) && !covered && owner.expires_at * 1000 > Date.now()) owner.access?.suspend()
+        else installBinding(null)
       }
+    }
+    function retryAccess() {
+      if (!document.hidden) void verifySession(false, true)
+    }
+    function rejectSession(event: Event) {
+      if ((event as CustomEvent).detail === owner.access && !owner.lifetime?.aborted) installBinding(null)
     }
     function verifyVisibleSession() {
       if (!document.hidden) void verifySession()
@@ -164,11 +177,14 @@ export function useSessionBinding() {
       else history.replaceState({ scope: owner.channel }, '')
     }
     function refreshActivity() {
-      if (!document.hidden && Date.now() - last.current > 10000) {
+      if (!document.hidden && !owner.access?.snapshot().offline && Date.now() - last.current > 10000) {
         last.current = Date.now()
         void verifySession(true)
       }
     }
+    window.addEventListener('session-rejected', rejectSession)
+    window.addEventListener('retry-access', retryAccess)
+    window.addEventListener('online', verifyVisibleSession)
     window.addEventListener('verify-session', verifyVisibleSession)
     window.addEventListener('pagehide', coverPage)
     window.addEventListener('pageshow', restorePage)
@@ -189,6 +205,9 @@ export function useSessionBinding() {
     return () => {
       clearTimeout(lock)
       clearInterval(timer)
+      window.removeEventListener('session-rejected', rejectSession)
+      window.removeEventListener('retry-access', retryAccess)
+      window.removeEventListener('online', verifyVisibleSession)
       window.removeEventListener('verify-session', verifyVisibleSession)
       window.removeEventListener('pagehide', coverPage)
       window.removeEventListener('pageshow', restorePage)

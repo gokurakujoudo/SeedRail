@@ -14,6 +14,12 @@ APPROVE = "task_group_config_approval"
 EXECUTE = "task_execute"
 TEMPORARY = "one_off_task_execute"
 ROOT = ("",)
+IMPLIED_BY: dict[str, set[str]] = {
+    VIEW: {EDIT, APPROVE, "audit"},
+    "task_view": {EXECUTE, "audit"},
+    "read_formal": {EXECUTE, "audit"},
+    "read_temporary": {TEMPORARY, "audit"},
+}
 
 
 def folder_path(db: sqlite3.Connection, folder: str) -> tuple[str, ...]:
@@ -71,24 +77,26 @@ class DeskIdentity(WireRecord):
             raise ValueError(f"Use a folder ID and grant audit globally for {self.principal}.")
         return self
 
+    def grant_sources(self, right: str) -> dict[str, set[str]]:
+        """Find the direct grants that confer a particular capability.
+
+        :param right: Operation to check, including formal and temporary reads.
+        :returns: Each granting folder and all matching direct rights on it.
+        """
+        grants = {right} | IMPLIED_BY.get(right, set())
+        return {
+            key: matches
+            for key, values in {**self.folders, "": self.rights}.items()
+            if (matches := grants.intersection(values if not key else values - {"admin", "audit"}))
+        }
+
     def allowed_folders(self, right: str) -> set[str]:
         """Find every root of a granted subtree.
 
         :param right: Requested operation.
         :returns: Matching folder IDs, including the empty root where applicable.
         """
-        inherited = {
-            VIEW: {EDIT, APPROVE, "audit"},
-            "task_view": {EXECUTE, "audit"},
-            "read_formal": {EXECUTE, "audit"},
-            "read_temporary": {TEMPORARY, "audit"},
-        }
-        grants = {right} | inherited.get(right, set())
-        return {
-            key
-            for key, values in {**self.folders, "": self.rights}.items()
-            if grants.intersection(values if not key else values - {"admin", "audit"})
-        }
+        return set(self.grant_sources(right))
 
     def allows_access(self, right: str, path: tuple[str, ...] | None = None) -> bool:
         """Match a concrete folder or test whether navigation is available.

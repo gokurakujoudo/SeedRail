@@ -1,3 +1,4 @@
+import { type ConnectionIssue, type DeskAccess, stopsReading } from './desk_access'
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 export type TaskKey = { task_instance_id: string; as_of_date: string }
@@ -7,6 +8,7 @@ export type DeskSession = {
   tab: string
   channel: string
   lifetime?: AbortSignal
+  access?: DeskAccess
   rights: string[]
   folders?: Record<string, string[]>
   expires_at: number
@@ -202,6 +204,38 @@ export async function sendRequest<T>(
   signal?: AbortSignal,
   inherited?: string,
 ): Promise<T> {
+  const access = path === 'session' || path.startsWith('session/') ? undefined : session?.access
+  session?.lifetime?.throwIfAborted()
+  signal?.throwIfAborted()
+  access?.checkRequest(path, body)
+  const requestId = access?.track(path, body)
+  const page = access?.page
+  try {
+    const result = await fetchDocument<T>(path, session, body, signal, inherited)
+    session?.lifetime?.throwIfAborted()
+    signal?.throwIfAborted()
+    access?.observe(path, body, result)
+    if (requestId) access?.finish(requestId)
+    return result
+  } catch (error) {
+    session?.lifetime?.throwIfAborted()
+    signal?.throwIfAborted()
+    const issue = error as ConnectionIssue
+    if (requestId && issue.status && issue.status < 500) access?.finish(requestId)
+    if (requestId && issue.status === 0) issue.message = '连接中断，提交结果未确认。请按原请求号核对回执。'
+    if (access) access.reject(path, body, issue, page, requestId)
+    else if (session && !path.startsWith('session') && stopsReading(issue))
+      window.dispatchEvent(new Event('verify-session'))
+    throw issue
+  }
+}
+async function fetchDocument<T>(
+  path: string,
+  session?: DeskSession,
+  body?: unknown,
+  signal?: AbortSignal,
+  inherited?: string,
+): Promise<T> {
   const owner = session?.lifetime
   owner?.throwIfAborted()
   let reply: Response
@@ -229,11 +263,15 @@ export async function sendRequest<T>(
   })
   owner?.throwIfAborted()
   if (!reply.ok) {
-    if (session && !path.startsWith('session') && [401, 403].includes(reply.status))
-      window.dispatchEvent(new Event('verify-session'))
-    const fields = data.fields?.map((x: string[]) => x.join('.')).join('、')
-    const message = (showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : '')
-    throw Object.assign(Error(message), { code: data.code, status: reply.status })
+    const code = typeof data?.code === 'string' ? data.code : ''
+    const fields = Array.isArray(data?.fields)
+      ? data.fields
+          .filter(Array.isArray)
+          .map((x: string[]) => x.join('.'))
+          .join('、')
+      : ''
+    const message = (showText(code) || '服务请求失败') + (fields ? ' · ' + fields : '')
+    throw Object.assign(Error(message), { code, status: reply.status })
   }
   return data
 }
@@ -244,11 +282,16 @@ export function useSnapshot<T>(path: string, source?: string, interval = 4000, e
     queryKey: [path, source, session.principal, session.rights, session.folders, session.tab],
     queryFn: async ({ signal }) => {
       const data = await sendRequest<T>(path, session, undefined, signal)
-      if (source && (data as ViewPage<unknown>).source !== source) throw Error(meanings.runtime_changed)
+      if (source && (data as ViewPage<unknown>).source !== source) {
+        session.access?.invalidate(meanings.runtime_changed, true)
+        throw Object.assign(Error(meanings.runtime_changed), { code: 'runtime_changed' })
+      }
       return data
     },
     retry: false,
-    refetchInterval: interval,
+    refetchInterval: (query) => (stopsReading(query.state.error) ? false : interval),
+    refetchOnWindowFocus: (query) => !stopsReading(query.state.error),
+    refetchOnReconnect: (query) => !stopsReading(query.state.error),
     gcTime: 0,
   })
 }

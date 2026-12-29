@@ -43,6 +43,20 @@ function ShiftTrend({ flow }: { flow: ShiftFlow }) {
   )
 }
 
+export function ConnectionImpact({ error }: { error: Error & { code?: string; status?: number } }) {
+  if (error.code === 'scheduler_unavailable' || error.code === 'scheduler_unreachable')
+    return <small>派发和容量暂时无法更新。请先核对调度服务，再查看原执行的回报。</small>
+  if (error.code === 'configuration_unavailable')
+    return <small>目录信息暂时无法核实。请恢复配置读取后再核对当前范围。</small>
+  if (error.status !== 0) return null
+  return (
+    <small>
+      连接失败，服务状态待核实。先在本机检查管理服务。 仅在本机确认 Management
+      停机后，才可判断经它提交的手工操作和新接续受阻。已受理命令请按原执行号核实。
+    </small>
+  )
+}
+
 export function OverviewHealth({ data, goToWorker }: { data: OverviewData; goToWorker: (name: string) => void }) {
   const s = data.scheduler
   const late = s?.cycle && Date.parse(data.observed_at) - Date.parse(s.cycle) > 30000
@@ -59,6 +73,8 @@ export function OverviewHealth({ data, goToWorker }: { data: OverviewData; goToW
           <span title={showTime(data.config_at)}>配置 {data.config_at ? showClock(data.config_at) : '不可用'}</span>
           <span title={showTime(data.observed_at)}>调度 {showClock(data.observed_at)}</span>
         </div>
+        {!data.config_at && <p>缺少配置观测。接续状态待核实，请稍后刷新。</p>}
+        {late && <p>调度循环的记录已超过 30 秒。先核实服务进程，再判断派发进度。</p>}
         {s && (
           <>
             <div className="shiftTicks">
@@ -133,6 +149,7 @@ export function OverviewHealth({ data, goToWorker }: { data: OverviewData; goToW
                 {w.available}
               </small>
             )}
+            {!w.connected && <small>该节点暂不接新派发。已有预约仍待核对，请打开节点查看原执行。</small>}
             {w.blocked_reason && <small className="isLate">{w.blocked_reason}</small>}
           </button>
         ))}

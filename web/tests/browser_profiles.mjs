@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import { verifyGrants } from './browser_grants.mjs'
 
 const url = process.argv[2]
 const browser = await chromium.launch({
@@ -113,6 +114,7 @@ async function verifyIsolation() {
 }
 try {
   await verifyIsolation()
+  await verifyGrants(browser, url, signIn)
 } finally {
   await browser.close()
 }

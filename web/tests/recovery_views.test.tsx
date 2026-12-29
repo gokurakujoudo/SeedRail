@@ -115,7 +115,7 @@ it('does not clear a storage fault while refreshing a Worker that subsequently d
     ...observed,
     items: [{ ...workerRow, reason: 'offline', tags: [], connected: false, capacity: null }],
   }
-  await refreshView()
+  fireEvent.click(await screen.findByRole('button', { name: '重新核对并刷新' }))
   await screen.findByText(/已断开.*无标签/)
   data.workers = { ...observed, items: [] }
   await refreshView()
@@ -138,6 +138,9 @@ it('distinguishes old pending receipts from an unavailable request list and empt
   data.operations = new Error()
   await refreshView()
   await screen.findByText(/连接中断/)
+  data.operations = { items: [] }
+  fireEvent.click(await screen.findByRole('button', { name: '重新核对并刷新' }))
+  await screen.findByText('尚未提交请求')
   data.audit = { items: [] }
   changeView({ page: 'audit' })
   await screen.findByText('未找到匹配记录')
@@ -181,7 +184,7 @@ it('keeps the original task until the new version invalidates an open dialog', a
   await refreshView()
   await screen.findByText(/快照已过时/)
   data.instances = { ...observed, items: [], total: 0 }
-  await refreshView()
+  fireEvent.click(await screen.findByRole('button', { name: '重新核对并刷新' }))
   await screen.findByText('没有匹配的任务实例')
 })
 it('recovers a submitted preview on reconnect without a broadcast channel or any automatic write', async () => {

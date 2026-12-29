@@ -184,6 +184,27 @@ class SQLiteScheduler(StepScheduler):
                 )
         return frames
 
+    def inspect_history(self) -> dict[str, int]:
+        """Measure stored history without advancing the clock or acknowledging a hook.
+
+        :returns: Revision, schema and counts from this single-writer connection.
+        :raises sqlite3.Error: SQLite could not read the journal.
+        """
+        frames = self._db.execute("SELECT count(*) FROM scheduler_frames").fetchone()[0]
+        pending = self._db.execute(
+            "SELECT count(*) FROM hook_offsets AS o JOIN hook_events AS h "
+            "ON h.event_id > coalesce(o.event_id, 0) "
+            "AND instr(',' || o.topics || ',', ',' || h.topic || ',') > 0"
+        ).fetchone()[0]
+        return dict(
+            schema=self._db.execute("PRAGMA user_version").fetchone()[0],
+            revision=self._revision,
+            tasks=len(self.tasks),
+            executions=len(self.executions),
+            frames=frames,
+            pending_events=pending,
+        )
+
     def list_pending_dispatches(self) -> list[TaskExecution]:
         """Find unacknowledged reservations for reconciliation by execution ID.
 

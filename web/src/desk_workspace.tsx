@@ -23,6 +23,7 @@ import { SeedWorkspace } from './seeders/seed_workspace'
 import { ConfigWorkspace } from './config/config_workspace'
 import { TaskBrowser } from './task_browser'
 import { SystemOverview } from './overview/system_overview'
+import { AccessNotice } from './access_notice'
 import { AccountDesk } from './account_desk'
 import { AccountSwitcher } from './account_switcher'
 import { TemporaryDesk } from './temporary_desk'
@@ -72,6 +73,8 @@ export function DeskWorkspace({
     { name: 'new', title: '新建临时任务', icon: Plus, allow: 'temporary' },
   ].filter((p) => !p.allow || canAccess(session, p.allow))
   const active = pages.find((x) => x.name === route.page) ?? pages[0]
+  const access = session.access?.snapshot()
+  const refused = access?.refused[active.name]
   return (
     <>
       <header className="mast">
@@ -107,66 +110,71 @@ export function DeskWorkspace({
           </div>
         )}
       </header>
-      <main className="workspace">
-        {active.name !== 'overview' && !(active.name === 'tasks' && route.grid && route.target) && (
-          <div className="pageTitle">
-            <h1>
-              {
-                {
-                  accounts: '账号授权',
-                  seeders: 'Seeder 任务',
-                  config: '配置管理',
-                  tasks: '任务监控',
-                  workers: 'Worker 状态',
-                  requests: '我的请求',
-                  audit: '操作审计',
-                  new: '新建临时任务',
-                }[active.name]
-              }
-            </h1>
-            <div className="buttons">
-              <button
-                aria-label="刷新视图"
-                onClick={() =>
-                  active.name === 'config'
-                    ? window.dispatchEvent(new Event('refresh-config'))
-                    : client.invalidateQueries()
-                }
-              >
-                <RefreshCw size={16} />
-              </button>
-              {active.name !== 'seeders' &&
-                active.name !== 'config' &&
-                active.name !== 'new' &&
-                canAccess(session, 'temporary') && (
-                  <button className="primary" onClick={() => changeView({ page: 'new' })}>
-                    <Plus size={17} />
-                    新建临时任务
+      <AccessNotice access={session.access} page={active.name} />
+      {(!refused || refused.resource) && (
+        <fieldset className="deskContents" disabled={!!access?.offline}>
+          <main className="workspace">
+            {active.name !== 'overview' && !(active.name === 'tasks' && route.grid && route.target) && (
+              <div className="pageTitle">
+                <h1>
+                  {
+                    {
+                      accounts: '账号授权',
+                      seeders: 'Seeder 任务',
+                      config: '配置管理',
+                      tasks: '任务监控',
+                      workers: 'Worker 状态',
+                      requests: '我的请求',
+                      audit: '操作审计',
+                      new: '新建临时任务',
+                    }[active.name]
+                  }
+                </h1>
+                <div className="buttons">
+                  <button
+                    aria-label="刷新视图"
+                    onClick={() =>
+                      active.name === 'config'
+                        ? window.dispatchEvent(new Event('refresh-config'))
+                        : client.invalidateQueries()
+                    }
+                  >
+                    <RefreshCw size={16} />
                   </button>
-                )}
-            </div>
-          </div>
-        )}
-        {active.name === 'accounts' ? (
-          <AccountDesk />
-        ) : active.name === 'seeders' ? (
-          <SeedWorkspace />
-        ) : active.name === 'config' ? (
-          <ConfigWorkspace />
-        ) : active.name === 'tasks' ? (
-          <TaskBrowser route={route} />
-        ) : active.name === 'overview' ? (
-          <SystemOverview route={route} />
-        ) : active.name === 'workers' ? (
-          <WorkerList />
-        ) : active.name === 'new' ? (
-          <TemporaryDesk route={route} />
-        ) : active.name === 'audit' ? (
-          <AuditTrail route={route} />
-        ) : (
-          <RequestList route={route} />
-        )}
-      </main>
+                  {active.name !== 'seeders' &&
+                    active.name !== 'config' &&
+                    active.name !== 'new' &&
+                    canAccess(session, 'temporary') && (
+                      <button className="primary" onClick={() => changeView({ page: 'new' })}>
+                        <Plus size={17} />
+                        新建临时任务
+                      </button>
+                    )}
+                </div>
+              </div>
+            )}
+            {active.name === 'accounts' ? (
+              <AccountDesk />
+            ) : active.name === 'seeders' ? (
+              <SeedWorkspace />
+            ) : active.name === 'config' ? (
+              <ConfigWorkspace />
+            ) : active.name === 'tasks' ? (
+              <TaskBrowser route={route} />
+            ) : active.name === 'overview' ? (
+              <SystemOverview route={route} />
+            ) : active.name === 'workers' ? (
+              <WorkerList />
+            ) : active.name === 'new' ? (
+              <TemporaryDesk route={route} />
+            ) : active.name === 'audit' ? (
+              <AuditTrail route={route} />
+            ) : (
+              <RequestList route={route} />
+            )}
+          </main>
+        </fieldset>
+      )}
     </>
   )
 }

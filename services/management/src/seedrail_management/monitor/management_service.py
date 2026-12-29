@@ -16,11 +16,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from starlette.responses import Response
 
 from ..config.config_service import ConfigService
-from ..identity.access_store import (
-    AccessStore,
-    DeskIdentity,
-    ManagementSettings,
-)
+from ..identity.access_store import AccessStore, DeskIdentity, ManagementSettings
 from ..identity.account_admin import mount_accounts
 from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
@@ -273,6 +269,8 @@ class ManagementService(BrowserRequests):
             )
             if self.sessions.check_request(request) != user:
                 raise ProtocolError("grants_changed", 403)
+            if "source" in params and params["source"] != authorized["source"]:
+                raise ProtocolError("runtime_changed")
             params["source"] = str(authorized["source"])
             with self.db:
                 self.store.write_event(

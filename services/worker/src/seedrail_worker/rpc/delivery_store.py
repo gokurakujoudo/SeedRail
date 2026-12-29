@@ -103,6 +103,7 @@ class DeliveryStore:
             )
         return WorkerPulse(
             store_id=self.identity,
+            scheduler_port=self.settings.scheduler_port,
             boot=self.boot,
             session=session,
             health=health,

@@ -45,7 +45,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
   channels.clear()
 })
-
 it('requires the initial password change, then discards all cached holdings on logout', async () => {
   net.data.session = failRequest('login_required', 401)
   net.data['session/login'] = failRequest('invalid_login')
@@ -181,9 +180,9 @@ it('sends the task version and source displayed before the retry, never the sele
   net.data.control = new Error()
   await click('跳过')
   await click('确认跳过')
-  await screen.findByText(/连接中断/)
-  await click('核对回执')
-  await screen.findByText('最近提交与待处理请求')
+  await click(/核对原请求/)
+  await screen.findByText(/尚未核实原运行库的回执/)
+  expect(net.handle.mock.calls.filter(([p, o]) => p === '/v1/operations' && o.method === 'POST')).toHaveLength(2)
 })
 it('separates an explicit reconfirmation from checking the original receipt', async () => {
   net.data['operations/retry'] = { ...receipt, status: 'confirmation_required', can_reconfirm: true }
@@ -274,8 +273,11 @@ it('decodes split Chinese bytes and rejects a changed stream or truncated offset
   net.data['executions/2/logs'] = { source: 'run-b' }
   await click('从头重读')
   await screen.findByText(/运行库已更换/)
+  expect(screen.queryByRole('button', { name: '从头重读' })).toBeNull()
+  expect(screen.queryByText('核')).toBeNull()
   net.data['executions/2/logs'] = Response.json({ code: 'worker_offline' }, { status: 503 })
-  await click('从头重读')
+  await click('重新读取列表')
+  await click('任务详情 valuation.A 2026-02-09')
   await screen.findByText(/原 Worker 已离线/)
 })
 it('does not fetch logs without grants or send another stop while waiting for Worker', async () => {

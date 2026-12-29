@@ -144,6 +144,10 @@ class WorkerService:
         assert fact
         path = logs / fact.ticket / stream
         if not path.exists():
+            # The ticket is durable before the Wrapper creates the two streams.
+            # A prior offset, a launch or a terminal report closes this window.
+            if offset == 0 and fact.started_at is None and fact.reason is None:
+                raise ProtocolError("awaiting_worker_record", 409)
             raise ProtocolError("stream_unavailable", 404)
         with path.open("rb") as reader:
             if offset > reader.seek(0, 2):

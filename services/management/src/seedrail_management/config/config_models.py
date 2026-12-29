@@ -7,6 +7,8 @@ from pydantic import Field
 from seedrail_contracts.management_messages import RequestKey
 from seedrail_contracts.rpc_messages import ServiceAddress, WireRecord
 
+from .access_notes import AccessNote
+
 
 class ManagementSettings(WireRecord):
     """Describe the local monitor and its private connection.
@@ -16,6 +18,7 @@ class ManagementSettings(WireRecord):
     :param lifetime_seconds: Maximum time after login.
     :param database: Private Management database.
     :param scheduler: Local Scheduler and dedicated service credential.
+    :param access_notes: Approved, read-only input labels for specific task deployments.
     """
 
     port: int = Field(gt=0, le=65535)
@@ -23,6 +26,7 @@ class ManagementSettings(WireRecord):
     lifetime_seconds: int = Field(default=43200, gt=0)
     database: Path
     scheduler: ServiceAddress
+    access_notes: tuple[AccessNote, ...] = Field(default=(), repr=False)
 
 
 class ConfigRequest(WireRecord):

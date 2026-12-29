@@ -16,6 +16,7 @@ from ..reviews.review_actions import apply_review
 from ..reviews.review_checks import ReviewChecks
 from ..reviews.review_details import check_round, describe_review
 from ..reviews.review_inputs import REVIEW_ACTIONS, ReviewInput
+from .access_notes import read_access_notes
 from .calendar_sources import read_calendars
 from .calendar_visibility import restrict_calendars
 from .config_models import ConfigRequest, PreviewRequest
@@ -220,6 +221,9 @@ class ConfigService:
         restrict_calendars(library.db, user, result)
         preserve_defaults(result)
         if "preview" in result:
+            result["access_notes"] = read_access_notes(
+                library.db, user, self.sessions.config.access_notes, row, result["preview"]["tasks"]
+            )
             result["parameter_json"] = json.dumps(
                 result["preview"]["parameters"], ensure_ascii=False
             )

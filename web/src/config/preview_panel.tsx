@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 import { CalendarFeedback } from './calendar_feedback'
 import { describeStatus } from './review_models'
 import type { PreviewReport } from './config_client'
+import { AccessNotes } from './access_notes'
 
 export function PreviewPanel({
   report,
@@ -91,6 +92,7 @@ export function PreviewPanel({
               <pre>{report.parameter_json}</pre>
             </>
           )}
+          <AccessNotes tasks={report.preview.tasks} notes={report.access_notes} />
           <pre>{JSON.stringify(report.parameter_json ? report.preview.tasks : report.preview, null, 2)}</pre>
         </details>
       )}

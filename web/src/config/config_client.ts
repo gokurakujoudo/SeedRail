@@ -28,9 +28,20 @@ export type ConfigCatalog = {
   folders: FolderItem[]
   files: TemplateFile[]
 }
+export type AccessNote = {
+  task: string
+  tags: string[]
+  alias: string
+  team: string
+  manual: string
+  revision: number
+  verify: 'feed' | 'mapping' | 'release'
+  official: number
+}
 export type PreviewReport = Pick<ReviewSide, 'enabled' | 'error' | 'parameter' | 'calendar_sources' | 'unavailable'> & {
   parameters?: Record<string, { display_title: string; type: string; default: unknown; default_literal?: string }>
   parameter_json?: string
+  access_notes?: AccessNote[]
   preview?: { group: string; date: string; tasks: Record<string, unknown>[] }
 }
 

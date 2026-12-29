@@ -54,6 +54,7 @@ class MaintenanceRoutes:
         self.config = config
         if config.maintenance_token:
             app.get("/v1/maintenance")(self.read_status)
+            app.get("/v1/maintenance/inspection")(self.read_inspection)
             app.post("/v1/maintenance")(self.control_dispatch)
 
     def inspect_workers(self) -> dict[str, dict[str, object]]:
@@ -100,6 +101,43 @@ class MaintenanceRoutes:
                 ),
             )
         return workers
+
+    async def read_inspection(self, request: Request) -> dict[str, object]:
+        """Read aggregate maintenance evidence without booking, dispatching or polling.
+
+        :param request: Local operator request carrying the maintenance credential.
+        :returns: One observation without task identifiers, credentials or commands.
+        :raises ProtocolError: Maintenance access was denied.
+        :raises sqlite3.Error: The journal could not be read.
+        """
+        assert self.config.maintenance_token
+        verify_peer(request, self.config.maintenance_token)
+        engine = self.driver.engine
+        counts = self.inspect_workers()
+        workers: dict[str, dict[str, object]] = {}
+        for name, entry in counts.items():
+            link = self.driver.links.get(name)
+            fresh = bool(entry.get("fresh"))
+            workers[name] = dict(
+                connected=entry["connected"],
+                fresh=fresh,
+                clear=entry["clear"],
+                pending=entry.get("pending"),
+                scheduler_port=link.pulse.scheduler_port if link and fresh else None,
+            )
+        bookings = sum(len(engine.list_bindings(name)) for name in counts)
+        paused = engine.maintenance.paused
+        return dict(
+            release="0.0.15",
+            loaded_port=self.config.port,
+            history=engine.inspect_history(),
+            source=engine.source,
+            frame=engine.maintenance.frame,
+            paused=paused,
+            workers=workers,
+            bookings=bookings,
+            drained=paused and not bookings and all(w["clear"] for w in counts.values()),
+        )
 
     async def read_status(self, request: Request) -> dict[str, object]:
         """Show bookings and unresolved reports without disclosing command arguments.

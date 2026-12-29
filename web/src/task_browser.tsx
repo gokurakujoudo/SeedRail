@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { ChevronLeft, ChevronRight, FilterX, Search } from 'lucide-react'
-import { changeView, RouteState, showTime, useSnapshot, ViewPage } from './desk_client'
+import { isTransient } from './desk_access'
+import { changeView, RouteState, SessionContext, showTime, useSnapshot, ViewPage } from './desk_client'
 import { DateRange } from './date_range'
 import { TaskTree, type InstanceRow } from './task_tree'
 import { TaskGrid } from './grid/task_grid'
@@ -37,9 +38,10 @@ function TaskList({ route }: { route: RouteState }) {
   if (filters.group) args.set('group', filters.group)
   if (filters.state) args.set('state', filters.state)
   const list = useSnapshot<ViewPage<InstanceRow> & { group_total: number }>('instances?' + args)
-  const data = list.data
+  const data = list.error && !isTransient(list.error) ? undefined : list.data
   const back = { ...filters, page: 'tasks', offset: String(page) }
-  const first = data?.items[0]
+  const access = React.useContext(SessionContext).access
+  const first = access?.snapshot().refused.tasks || access?.requireSelection ? undefined : data?.items[0]
   const selected = route.id ? { task_instance_id: route.id, as_of_date: route.date } : first?.key
   const source = route.source || data?.source
   return (
@@ -126,7 +128,7 @@ function TaskList({ route }: { route: RouteState }) {
           source={source}
           route={route}
           back={back}
-          stale={!!list.error || data?.source !== source}
+          stale={(!!list.error && !isTransient(list.error)) || data?.source !== source}
         />
       ) : (
         <section className="card empty">选择任务查看等待原因和执行记录</section>

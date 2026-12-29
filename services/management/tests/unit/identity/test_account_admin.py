@@ -3,6 +3,7 @@
 import asyncio
 
 from config_examples import make_change, send_action
+from grant_examples import read_account, review_grants, save_grants
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from session_examples import PASSWORD, open_browser, sign_in
@@ -44,7 +45,8 @@ def test_administer_desk(tmp_path):
             user.update(folders={"deleted": ["task_execute"]})
             assert (await browser.post("accounts", json=body)).status_code == 404
             user.update(rights=["task_execute"], folders={})
-            for action in ["grant", "revoke", "disable", "enable"]:
+            await save_grants(browser, user)
+            for action in ["revoke", "disable", "enable"]:
                 assert (await browser.post("accounts", json=dict(body, action=action))).is_success
             assert (await desk.post("accounts", json=body)).status_code == 403
             assert (await desk.get("one-off-folders")).json() == {"": "Task Group Root"}
@@ -120,20 +122,31 @@ def test_retain_history_grants(tmp_path):
             key = folder["folder_id"]
             old = ["one_off_task_execute", "task_view"]
             user = dict(principal="bob", rights=[], folders={key: old})
-            body = dict(action="grant", user=user)
-            assert (await browser.post("accounts", json=body)).is_success
+            await save_grants(browser, user)
             await send_action(desk, "config/delete_folder", make_change("", **folder), desk.admin)
+            replacement = await send_action(
+                desk,
+                "config/create_folder",
+                make_change("", name="Year end", parent_id=""),
+                desk.admin,
+            )
+            assert replacement["folder_id"] != key
+            result, _ = await review_grants(browser, user, replacement["folder_id"])
+            assert result["total"] == 2 and result["changes"] == []
+            assert not result["before"]["read_temporary"] and not result["after"]["task_view"]
             user.update(rights=["task_group_config_view"])
-            assert (await browser.post("accounts", json=body)).is_success
+            await save_grants(browser, user)
             user.update(folders={key: ["one_off_task_execute"]})
-            assert (await browser.post("accounts", json=body)).is_success
+            await save_grants(browser, user)
             user.update(folders={key: old})
-            assert (await browser.post("accounts", json=body)).status_code == 404
+            revision = (await read_account(browser, "bob"))["revision"]
+            denied = await browser.post("accounts/preview", json=dict(user=user, revision=revision))
+            assert denied.status_code == 404 and denied.json()["code"] == "unknown_folder"
             roster = (await browser.get("accounts")).json()["accounts"]
             bob = next(r for r in roster if r["principal"] == "bob")
             assert bob["folders"] == {key: ["one_off_task_execute"]}
             assert bob["rights"] == ["task_group_config_view"]
             user.update(folders={})
-            assert (await browser.post("accounts", json=body)).is_success
+            await save_grants(browser, user)
 
     asyncio.run(run_scenario(tmp_path, retire_desk))

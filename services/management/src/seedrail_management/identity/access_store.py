@@ -56,6 +56,8 @@ class AccessStore:
         CREATE TABLE IF NOT EXISTS audit_events(
           seq INTEGER PRIMARY KEY,at TEXT,principal TEXT,operation TEXT,result TEXT,
           request_id TEXT,task_instance_id TEXT,as_of_date TEXT,execution_id INTEGER,context TEXT);
+        CREATE INDEX IF NOT EXISTS account_changes ON audit_events(principal,seq)
+          WHERE operation IN ('grants','local_access','password','account');
         """)
 
     def __enter__(self) -> Self:

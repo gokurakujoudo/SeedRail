@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ArrowRight, LockKeyhole } from 'lucide-react'
 import { DeskSession, notifyTabs, SessionContext, sendRequest } from './desk_client'
@@ -163,17 +163,25 @@ function SignIn({
   )
 }
 
-function SignedDesk({
-  session,
-  leaveDesk,
-  changePassword,
-  authenticateAccount,
-}: {
+type SignedProps = {
   session: DeskSession
   leaveDesk: () => void
   changePassword: () => void
   authenticateAccount: (values: object) => Promise<void>
-}) {
+}
+
+function SignedDesk(props: SignedProps) {
+  const { session } = props
+  const access = session.access!
+  const { revision } = useSyncExternalStore(access.subscribe, access.snapshot)
+  const lifetime = useMemo(
+    () => AbortSignal.any([session.lifetime!, access.signal]),
+    [session.lifetime, access, revision],
+  )
+  return <BoundDesk key={revision} {...props} session={{ ...session, lifetime }} />
+}
+
+function BoundDesk({ session, leaveDesk, changePassword, authenticateAccount }: SignedProps) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }))
   useEffect(() => () => client.clear(), [client])
   return (
@@ -213,7 +221,7 @@ export function SessionGate() {
     )
   return (
     <SignedDesk
-      key={session.tab + JSON.stringify([session.rights, session.folders])}
+      key={session.access!.binding}
       session={session}
       leaveDesk={leaveSession}
       authenticateAccount={authenticateAccount}

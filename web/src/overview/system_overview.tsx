@@ -5,7 +5,7 @@ import { localDate } from '../calendar_values'
 import { StatusBadge } from '../desk_labels'
 import { changeView, openTask, RouteState, SessionContext, showTime, useSnapshot } from '../desk_client'
 import { getItemId, OverviewData, OverviewRow, reasonNames, resolveDates, showClock } from './overview_data'
-import { OverviewHealth } from './overview_health'
+import { ConnectionImpact, OverviewHealth } from './overview_health'
 import { RecoveryList } from './recovery_list'
 import './overview_styles.css'
 
@@ -31,7 +31,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
     if (route.recovery) args.set('recovery', route.recovery)
     if (route.recovery_offset) args.set('recovery_offset', route.recovery_offset)
   }
-  const result = useSnapshot<OverviewData>('overview?' + args)
+  const result = useSnapshot<OverviewData>('overview?' + args, route.source)
   const error = result.error as (Error & { code?: string }) | null
   const data =
     error?.code && !['scheduler_unavailable', 'scheduler_unreachable', 'configuration_unavailable'].includes(error.code)
@@ -53,6 +53,11 @@ export function SystemOverview({ route }: { route: RouteState }) {
       ...update,
     })
     switchPanel('queue')
+  }
+  function visitWorker(host: string) {
+    if (!data || error) return
+    const origin = { ...route, page: 'overview', ...range, source: data.source }
+    changeView({ page: 'workers', host, source: data.source, overviewBack: new URLSearchParams(origin).toString() })
   }
   function visitRow(row: OverviewRow, grid = false) {
     if (!data || error) return
@@ -108,6 +113,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
         <p role="alert">
           {data ? '上次观测已过期，已暂停跳转。' : ''}
           {error.message}
+          <ConnectionImpact error={error} />
         </p>
       )}
       {route.notice && <p role="status">所选任务已换版，已按原筛选重新读取总览。</p>}
@@ -278,7 +284,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
               )}
             </div>
           </main>
-          <OverviewHealth data={data} goToWorker={(name) => changeView({ page: 'workers', host: name })} />
+          <OverviewHealth data={data} goToWorker={visitWorker} />
         </fieldset>
       )}
     </div>

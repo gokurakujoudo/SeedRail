@@ -158,7 +158,7 @@ it(
     await click('核对 1 项')
     net.data['cascades/run'] = new Error('reply lost')
     await click('确认级联重跑')
-    await screen.findByText(/避免重复操作/)
+    await screen.findByText(/原请求的结果尚未核实/)
     expect(runs()).toHaveLength(1)
     expect(JSON.parse(String(runs()[0][1].body))).toMatchObject({
       start: '2026-02-06',
@@ -166,7 +166,10 @@ it(
       until: '2026-02-10',
       target: new Date('2040-02-10T12:00:05').toISOString(),
     })
-    await click('关闭级联重跑')
+    expect(screen.queryByText('确认级联重跑')).toBeNull()
+    await click(/核对原请求/)
+    expect(location.hash).toContain('kind=cascade')
+    expect(runs()).toHaveLength(1)
   },
 )
 it(
