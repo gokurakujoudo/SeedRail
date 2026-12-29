@@ -51,6 +51,7 @@ export function SeedHistory({ group, groups, source, canRead, initialBatch, init
   const canView = canAccess(useContext(SessionContext), 'view')
   if (!run) return <p>正在核对批次 {batch} 的回执…</p>
   const owner = batch && groups.find((g) => g.history.includes(run))
+  const sameSource = !!source && run.runtime_source === source
   return (
     <>
       {!!batches.length && (
@@ -82,11 +83,12 @@ export function SeedHistory({ group, groups, source, canRead, initialBatch, init
       )}
       <header className="line">
         <h3>
-          Seeder 参数 · {run.day} · main v{run.official}
+          Seeder 参数 · {run.day} · {run.official == null ? '主线未记录' : 'main v' + run.official}
         </h3>
-        {rerun && <button onClick={() => rerun(owner || group, run)}>指定日期重跑</button>}
-        {canRead && <TemplateSource key={run.version} template={group.template} version={run.version} />}
-        {run.instance?.current && canView && (
+        {rerun && sameSource && <button onClick={() => rerun(owner || group, run)}>指定日期重跑</button>}
+        {!sameSource && <small>原运行库已更换或未记录，不能沿用这条登记。</small>}
+        {canRead && run.version && <TemplateSource key={run.version} template={group.template} version={run.version} />}
+        {sameSource && run.instance?.current && canView && (
           <button onClick={() => openTask({ task_instance_id: run.group + '.seeder', as_of_date: run.day }, source)}>
             查看任务实例
           </button>
@@ -99,14 +101,17 @@ export function SeedHistory({ group, groups, source, canRead, initialBatch, init
           values={{
             next_seeder_date: run.target,
             ...Object.fromEntries(
-              Object.entries(run.seeder).filter(([k, v]) => !['key', 'task_id', 'env', 'cwd'].includes(k) && v != null),
+              Object.entries(run.seeder).filter(
+                ([k, v]) => !['key', 'task_id', 'env', 'cwd', 'argv', 'restricted'].includes(k) && v != null,
+              ),
             ),
           }}
         />
       ) : (
         <p>{labels[run.reason] ?? '本次只生成普通任务'}</p>
       )}
-      {run.batch && <BatchReceipt run={run} />}
+      {run.include && run.seeder.restricted === true && <small>接续任务依赖受限</small>}
+      {run.batch && <BatchReceipt run={run} source={sameSource && canView ? source : undefined} />}
       <h3>Seed 历史 · {records.length}</h3>
       <table>
         <thead>
@@ -147,7 +152,10 @@ export function SeedHistory({ group, groups, source, canRead, initialBatch, init
   )
 }
 
-function BatchReceipt({ run }: { run: SeedRun }) {
+function BatchReceipt({ run, source }: { run: SeedRun; source?: string }) {
+  const changed = run.actions?.filter((a) => a.choice === 'replaced') ?? []
+  const stops = changed.filter((a) => a.requires_worker_stop).length
+  const incomplete = changed.some((a) => typeof a.requires_worker_stop !== 'boolean')
   return (
     <section className="batchReceipt">
       <header className="line">
@@ -156,10 +164,16 @@ function BatchReceipt({ run }: { run: SeedRun }) {
         </h3>
         <b>{labels[run.status]}</b>
         <span>
-          {run.actor} · main v{run.official}
+          {run.actor} · {run.official == null ? '主线未记录' : 'main v' + run.official}
         </span>
         {run.deadline && <span>最晚启动 {showTime(run.deadline)}</span>}
       </header>
+      {run.status === 'waiting' && <p>整批尚未切换，可能仍在排队或等待旧执行结束。</p>}
+      {incomplete ? (
+        <p>原回执未记录完整的待停信息。</p>
+      ) : (
+        stops > 0 && <p>确认时预计有 {stops} 条执行需要 Worker 停止确认。此项不代表当前进度。</p>
+      )}
       {run.rejection && <p role="alert">{showText(run.rejection)}</p>}
       <div className="historyLog">
         <table>
@@ -175,14 +189,42 @@ function BatchReceipt({ run }: { run: SeedRun }) {
           <tbody>
             {run.actions?.map((a) => (
               <tr key={a.task}>
-                <td>{a.task}</td>
+                <td>
+                  {source && run.status === 'registered' && a.choice !== 'kept' ? (
+                    <button
+                      className="textButton"
+                      aria-label={'查看登记实例 ' + a.task}
+                      onClick={() =>
+                        openTask({ task_instance_id: a.task, as_of_date: run.day }, source, {}, undefined, a.target)
+                      }
+                    >
+                      {a.task}
+                    </button>
+                  ) : (
+                    a.task
+                  )}
+                </td>
                 <td>{a.choice === 'kept' ? '保留' : a.choice === 'added' ? '新增' : '换版重跑'}</td>
                 <td>{a.version === null ? '—' : 'v' + a.version}</td>
                 <td>v{a.target}</td>
                 <td>
-                  {a.choice === 'replaced' && a.execution
-                    ? '执行 ID ' + a.execution + (a.worker ? ' · ' + a.worker : ' · 未派发')
-                    : '—'}
+                  {a.choice === 'replaced' && a.execution ? (
+                    <>
+                      <span>
+                        执行 ID {a.execution}
+                        {a.worker ? ' · ' + a.worker : ''} ·{' '}
+                        {a.latest_ever_dispatched == null
+                          ? '派发记录未知'
+                          : a.latest_ever_dispatched
+                            ? '曾派发'
+                            : '从未派发'}
+                        {a.latest_ever_dispatched && a.sequence != null ? ' · 派发序号 ' + a.sequence : ''}
+                      </span>
+                      {a.current_priority != null && <small>执行优先级 {a.current_priority}</small>}
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </td>
               </tr>
             ))}

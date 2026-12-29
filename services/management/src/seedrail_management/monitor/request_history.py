@@ -10,6 +10,7 @@ from seedrail_contracts.management_messages import OperatorCommand
 from seedrail_contracts.rpc_transport import ProtocolError
 
 from ..identity.access_store import DeskIdentity
+from ..seeding.seed_delivery import status_rank
 from .desk_actions import DeskActions
 from .recovery_actions import route_recovery
 
@@ -145,19 +146,19 @@ class RequestHistory(DeskActions):
                 info.get("batch", row["id"]),
                 dict(
                     kind="seed",
+                    batch=info.get("batch", row["id"]),
                     action="seed",
                     request_id=info.get("request_id", row["id"]),
                     at=info["created"],
                     key=dict(task_instance_id=info["group"], as_of_date=day),
                     source=info.get("runtime_source", ""),
-                    version=info["official"],
+                    version=info.get("official"),
                     status=row["status"],
                     days=[],
                     items=[],
                 ),
             )
-            if batch["status"] == "unchanged":
-                batch["status"] = row["status"]
+            batch["status"] = max(batch["status"], row["status"], key=status_rank)
             batch["days"].append(day)
             if day != batch["key"]["as_of_date"]:
                 batch["end_day"] = day
@@ -172,6 +173,10 @@ class RequestHistory(DeskActions):
                         state=item.get("state"),
                         version=item.get("version"),
                         target=item.get("target"),
+                        execution_id=item.get("execution"),
+                        execution_number=item.get("execution_number"),
+                        latest_ever_dispatched=item.get("latest_ever_dispatched"),
+                        requires_worker_stop=item.get("requires_worker_stop"),
                     )
                 )
         return list(batches.values())

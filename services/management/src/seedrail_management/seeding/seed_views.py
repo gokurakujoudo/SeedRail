@@ -20,7 +20,7 @@ from ..config.config_service import ConfigService
 from ..config.preview_runner import read_schema, run_preview
 from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
 from .history_visibility import restrict_receipt
-from .registration_scope import bind_origin, check_series
+from .registration_scope import bind_origin, check_series, verify_origin
 from .seed_delivery import SeedDelivery
 from .seed_inputs import MainSelection, SeedSelection
 from .seed_preview import inspect_successor
@@ -110,7 +110,9 @@ class SeedViews:
         ):
             raise ProtocolError("main_changed")
         verify_calendars(self.db, [report])
-        return dict(reply.json(), incomplete=report["incomplete"])
+        graph = dict(reply.json(), incomplete=report["incomplete"])
+        verify_origin(self.db, item, scope, graph["source"])
+        return graph
 
     async def preview_successor(
         self, request: Request, execution_id: int, source: str

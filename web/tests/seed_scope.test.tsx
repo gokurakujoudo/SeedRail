@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react'
+import { historyPlan } from './history_fixture'
 import { expect, it } from 'vitest'
 import { click, fill, openDesk, friday, market } from './seeding_fixture'
 
@@ -26,9 +27,7 @@ const publish = {
   downstream: [],
   after: { task_id: 'publish' },
 }
-const preview = {
-  confirmation: 'first-request',
-  items: [publish],
+const preview = historyPlan('first-request', [publish], {
   days: [
     {
       day: mon,
@@ -39,7 +38,7 @@ const preview = {
       warnings: [{ task: publish.task, target: 'prices("UK").closing', day: friday.day }],
     },
   ],
-}
+})
 it('does not round a ledger ID or erase the sign of a floating point input before Seed', async () => {
   const net = openDesk()
   net.data['seeders/history'] = preview
@@ -141,10 +140,12 @@ it('locks the historical parameters chosen by the operator, not the later live c
   expect(screen.getByText(/未选.*publish/)).toBeTruthy()
   await click('指定日期重跑')
   await fill('运行日期', mon)
+  await screen.findByText(/参数取自 2026-01-02 登记 · 主线 v1/)
+  expect(await screen.findByText('9007199254740993')).toBeTruthy()
   expect(screen.queryByLabelText('参数名 1')).toBeNull()
   await click('预览补登记')
   await click(/核对影响/)
-  net.data['seeders/history'] = { status: 'waiting', series: 'uk' }
+  net.data['seeders/history'] = { status: 'waiting', series: 'uk', batch: 'confirmed' }
   await click('确认整批登记')
   const [first, confirmed] = submitted(net)
   expect(first).toMatchObject({

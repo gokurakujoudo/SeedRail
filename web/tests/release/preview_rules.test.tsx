@@ -6,7 +6,8 @@ import { PreviewPanel } from '../../src/config/preview_panel'
 import { SessionContext } from '../../src/desk_client'
 import { TemporaryDesk } from '../../src/temporary_desk'
 import { ReleaseTable } from '../../src/release/release_table'
-import { HistoryComparison, type HistoryPlan } from '../../src/seeders/history_comparison'
+import { historyPlan } from '../history_fixture'
+import { HistoryComparison } from '../../src/seeders/history_comparison'
 import { makeNetwork, profile, receipt } from '../monitor_fixture'
 import { changed, check, friday, group, leaf, localKey, outer, publish, raw, report, side } from './rule_fixture'
 
@@ -113,22 +114,19 @@ it('keeps history choices independent of additions, old keys and version compari
     state: 'Paused',
     rule_effects: { before: side(check), after: side(changed) },
   }
-  const plan = {
-    confirmation: 'ticket',
-    items: [
-      row,
-      { ...row, key: 'new', version: null, decision: 'add', before: null },
-      { ...row, key: 'old', decision: 'keep', after: null },
-      { ...row, key: 'hidden', decision: 'keep', before: { ...definition, restricted: true } },
-    ],
-  } as unknown as HistoryPlan
+  const plan = historyPlan('ticket', [
+    row,
+    { ...row, key: 'new', version: null, decision: 'add', before: null },
+    { ...row, key: 'old', decision: 'keep', after: null },
+    { ...row, key: 'hidden', decision: 'keep', before: { ...definition, restricted: true } },
+  ])
   const submit = vi.fn()
   render(<HistoryComparison plan={plan} busy={false} back={vi.fn()} submit={submit} />)
   expect(screen.getByRole('button', { name: '比较可见项' })).toBeTruthy()
-  click('全选')
+  click('全部重叠项换版')
   click('比较版本')
   expect(screen.getByText(/退出码策略变化 1 项/)).toBeTruthy()
-  click('查看拟登记')
+  click('查看拟登记 v0')
   expect(screen.queryByText('仅 0')).toBeNull()
   click('查看原登记')
   expect(screen.queryByText('未限制')).toBeNull()

@@ -158,3 +158,22 @@
     padding: var(--space-3);
   }
 }
+.seedLookup {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: var(--space-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.seedDesk .seedValues dd,
+.seedDesk .seedChoice small {
+  overflow-wrap: anywhere;
+}
+.seedDesk header.line {
+  overflow-wrap: anywhere;
+}
+.seedDesk article > label.line {
+  flex-wrap: wrap;
+}

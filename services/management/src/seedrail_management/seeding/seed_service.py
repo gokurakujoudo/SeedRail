@@ -20,7 +20,14 @@ from ..config.preview_runner import run_preview
 from ..identity.access_store import DeskIdentity
 from ..identity.folder_access import EXECUTE, template_path
 from .historical_seeds import HistoricalSeeds
-from .registration_scope import bind_origin, check_series, describe_scope, select_names
+from .history_changes import HistoryComparisons
+from .registration_scope import (
+    bind_origin,
+    check_series,
+    describe_scope,
+    select_names,
+    verify_origin,
+)
 from .seed_delivery import build_document
 from .seed_inputs import ContinuationRequest, SeedSelection
 from .seed_registry import read_publication, verify_parent
@@ -47,6 +54,7 @@ class SeedService(HistoricalSeeds):
         """
         super().__init__(app, config, settings, client)
         self.port = settings.port
+        self.comparisons = HistoryComparisons()
         app.post("/v1/seeders/history")(self.run_history)
         app.post("/v1/seeders/run")(self.run_manual)
         app.post("/v1/seeders/advance")(self.advance_series)
@@ -163,6 +171,7 @@ class SeedService(HistoricalSeeds):
         runtime = await self.delivery.read_runtime()
         if user:
             self.config.verify_user(request, user)
+            verify_origin(self.db, item, path, runtime["source"])
         else:
             verify_parent(runtime, source, parent, int(item.request_id))
         if version != read_publication(self.db, item.template) or path != template_path(

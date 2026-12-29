@@ -1,5 +1,17 @@
 import type { TaskKey } from './desk_client'
 
+export function validSeedReceipt(reply: unknown) {
+  const result = reply as { status?: string; series?: unknown; batch?: unknown } | null
+  return (
+    !!result &&
+    ['unchanged', 'waiting', 'registered', 'rejected', 'pending'].includes(result.status ?? '') &&
+    typeof result.batch === 'string' &&
+    !!result.batch.trim() &&
+    typeof result.series === 'string' &&
+    !!result.series.trim()
+  )
+}
+
 export function recoveryIds(original: number, applied: number | undefined, status: string) {
   const result = applied ? '生效执行 ID ' + applied : status === 'waiting' ? '等待原执行停止' : '尚未生成新执行'
   return '原执行 ID ' + original + ' · ' + result

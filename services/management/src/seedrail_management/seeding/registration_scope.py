@@ -22,15 +22,56 @@ def bind_origin[T: SeedSelection](db: sqlite3.Connection, item: T, scope: tuple[
     """
     if not item.series and not item.origin:
         return item
+    if item.parameters or item.expressions:
+        raise ProtocolError("series_changed")
+    history = read_origin(db, item, scope)
+    return item.model_copy(update={"parameters": history["parameters"]})
+
+
+def read_origin(
+    db: sqlite3.Connection, item: SeedSelection, scope: tuple[str, ...]
+) -> dict[str, Any]:
+    """Read the original record under its exact registered ancestry.
+
+    :param db: Management registration journal.
+    :param item: Requested series and origin.
+    :param scope: Authorized ancestry of today's template.
+    :returns: Internal record including the original typed bindings.
+    :raises ProtocolError: The operator selected an unavailable or incompatible source.
+    :raises sqlite3.Error: The journal could not be read.
+    """
     record = db.execute(
         "SELECT info FROM seed_runs WHERE series=? AND id=?", (item.series, item.origin)
     ).fetchone()
-    if not record or item.parameters or item.expressions:
+    if not record:
         raise ProtocolError("series_changed")
     history = json.loads(record["info"])
     if tuple(history["scope"]) != scope or item.template != history["template"]:
         raise ProtocolError("series_changed")
-    return item.model_copy(update={"parameters": history["parameters"]})
+    return history
+
+
+def verify_origin(
+    db: sqlite3.Connection, item: SeedSelection, scope: tuple[str, ...], source: str
+) -> dict[str, Any]:
+    """Recheck the locked origin after Scheduler has identified the serving database.
+
+    :param db: Management registration journal.
+    :param item: Request with values resolved by the server.
+    :param scope: Revalidated template ancestry.
+    :param source: Runtime ID from the current observation.
+    :returns: Original publication context or empty metadata for manual inputs.
+    :raises ProtocolError: The record disappeared, changed or belongs to another runtime.
+    :raises sqlite3.Error: The journal could not be read.
+    """
+    if not item.origin:
+        return {}
+    history = read_origin(db, item, scope)
+    if history.get("runtime_source") != source or json.dumps(
+        item.parameters, sort_keys=True
+    ) != json.dumps(history["parameters"], sort_keys=True):
+        raise ProtocolError("series_changed")
+    return history
 
 
 def check_series(item: SeedSelection, preview: dict[str, Any]) -> str:

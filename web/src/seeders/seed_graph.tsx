@@ -14,12 +14,15 @@ type GraphResult = {
 type GraphProps = {
   query?: string
   hint: string
+  source?: string
   picked: Set<string>
   toggle: (name: string) => void
+  reject?: (error: unknown) => void
 }
 
-export function SeedGraph({ query, hint, picked, toggle }: GraphProps) {
+export function SeedGraph({ query, hint, picked, toggle, source, reject }: GraphProps) {
   const session = useContext(SessionContext)
+  const invalidate = React.useEffectEvent((error: unknown) => reject?.(error))
   const [result, setResult] = useState<{ query: string; graph?: GraphResult; error?: string }>()
   const [refresh, reload] = useState(0)
   // The binding survives idle-time updates, but is replaced on logout or a grant change.
@@ -33,16 +36,25 @@ export function SeedGraph({ query, hint, picked, toggle }: GraphProps) {
       try {
         const body = { ...JSON.parse(query), request_id: crypto.randomUUID() }
         const graph = await sendRequest<GraphResult>('seeders/graph', session, body, signal)
-        if (!signal.aborted) setResult({ query, graph })
+        if (signal.aborted) return
+        if (source && graph.source !== source) {
+          const message = '运行库已更换，请返回列表重新选择'
+          session.access?.invalidate(message, true)
+          throw Error(message)
+        }
+        setResult({ query, graph })
       } catch (error) {
-        if (!signal.aborted) setResult({ query, error: (error as Error).message })
+        if (signal.aborted) return
+        const { code, message } = error as Error & { code?: string }
+        if (code === 'series_changed' || code === 'folder_conflict') invalidate(error)
+        else setResult({ query, error: message })
       }
     }, 400)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [query, session.tab, session.lifetime, refresh])
+  }, [query, source, session.tab, session.lifetime, refresh])
 
   const current = query === result?.query ? result : undefined
   const graph = current?.graph

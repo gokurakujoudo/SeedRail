@@ -14,6 +14,7 @@ from seedrail_contracts.task_definitions import TaskSpec
 from seedrail_contracts.worker_dispatch import DispatchRequest
 from seedrail_scheduler.domain.execution_records import TaskInstance
 from seedrail_scheduler.runtime.seed_decisions import decide_revision
+from seedrail_scheduler.runtime.version_switch import requires_worker_stop
 
 from .runtime_access import RuntimeAccess
 from .runtime_views import RuntimeViews
@@ -122,6 +123,13 @@ def build_comparison(
         manual_revision=old.manual_revision if old else None,
         correction_count=old.correction_count if old else None,
         deadline_override=latest.deadline_override if latest else None,
+        current_priority=(
+            engine.priority_overrides.get(latest.execution_id, old.spec.priority)
+            if latest and old
+            else None
+        ),
+        requires_worker_stop=requires_worker_stop(active),
+        latest_ever_dispatched=latest.dispatch_seq > 0 if latest else None,
         latest_execution_id=latest.execution_id if latest else None,
         execution_number=latest.attempt if latest else None,
         outcome=latest.outcome if latest else None,
@@ -129,7 +137,7 @@ def build_comparison(
         updated=engine.state_changed_at.get((key, old.task_instance_version)) if old else None,
         execution=active.execution_id if active else None,
         worker=active.worker if active else None,
-        sequence=active.dispatch_seq if active else None,
+        sequence=latest.dispatch_seq if latest else None,
         accepted=active.accepted_at if active else None,
         stopping=active.stop_reason if active else None,
         # Compare the effective version shown to the operator. Automatic Seed
@@ -228,7 +236,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
         ).encode()
     ).hexdigest()
     if not command.confirmation:
-        return dict(items=rows, confirmation=token, source=engine.source)
+        return dict(items=rows, confirmation=token, source=engine.source, observed_at=at)
     if token != command.confirmation:
         raise ProtocolError("history_changed")
     if invalid:

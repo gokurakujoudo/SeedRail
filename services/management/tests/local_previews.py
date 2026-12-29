@@ -20,6 +20,7 @@ BUSINESS_CASES = {
     "test_grid_creation.py",
     "test_monitor_boundaries.py",
     "test_monthly_backfill.py",
+    "test_release_recovery.py",
     "test_review_market.py",
     "test_review_races.py",
 }

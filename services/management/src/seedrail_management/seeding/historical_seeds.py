@@ -16,15 +16,20 @@ from seedrail_contracts.rpc_transport import ProtocolError, send_message
 from seedrail_contracts.seed_batches import SeedBatch, collect_fields
 
 from ..config.calendar_sources import read_calendars, verify_calendars
-from ..config.calendar_visibility import restrict_calendars
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import EXECUTE, template_path
-from ..reviews.release_effects import history_effects
+from .history_changes import REFERENCE_HEADER, HistoryComparisons, comparison_owner
+from .history_report import check_stop_support, describe_review
 from .history_selection import prepare_selection
-from .history_visibility import visible_days
-from .registration_scope import bind_origin, check_series, describe_scope, select_names
-from .seed_delivery import build_document
+from .registration_scope import (
+    bind_origin,
+    check_series,
+    describe_scope,
+    select_names,
+    verify_origin,
+)
+from .seed_delivery import build_document, status_rank
 from .seed_inputs import HistorySelection
 from .seed_registry import read_publication
 from .seed_views import SeedViews
@@ -34,6 +39,7 @@ class HistoricalSeeds(SeedViews):
     """Keep a frozen submission per date and one auditable decision per window."""
 
     port: int
+    comparisons: HistoryComparisons
 
     async def run_history(self, request: Request) -> dict[str, Any]:
         """Check all dates and take an explicit selection under the same publication gate.
@@ -45,8 +51,11 @@ class HistoricalSeeds(SeedViews):
         :raises sqlite3.Error: The business journal could not record an intent.
         """
         user = self.config.sessions.check_request(request)
+        previous = self.comparisons.consume_reference(request)
         body = check_source((await request.body()).decode())
         item = HistorySelection.model_validate(json.loads(body, object_pairs_hook=collect_fields))
+        if item.confirmation and REFERENCE_HEADER in request.headers:
+            raise ProtocolError("invalid_selection", 422)
         if item.end and (item.end < item.day or item.include):
             raise ProtocolError("invalid_range", 422)
         if item.deadline and item.deadline.tzinfo is None:
@@ -65,7 +74,7 @@ class HistoricalSeeds(SeedViews):
                     raise ProtocolError("request_changed")
                 for row in prior:
                     user.require_access(EXECUTE, tuple(json.loads(row["info"])["scope"]))
-                saved = next((r for r in prior if r["status"] != "unchanged"), prior[0])
+                saved = max(prior, key=lambda r: status_rank(r["status"]))
                 return dict(status=saved["status"], series=saved["series"], batch=batch)
             item = bind_origin(self.db, item, scope)
             version = read_publication(self.db, item.template)
@@ -115,23 +124,28 @@ class HistoricalSeeds(SeedViews):
             )
             review = await self.send_history(envelope.model_copy(update={"confirmation": ""}))
             self.config.verify_user(request, user)
-            if version != read_publication(self.db, item.template):
+            if version != read_publication(self.db, item.template) or scope != template_path(
+                self.db, item.template
+            ):
                 raise ProtocolError("main_changed")
             verify_calendars(self.db, reports)
+            history = verify_origin(self.db, item, scope, review["source"])
+            check_stop_support(review)
             if not item.confirmation:
-                review["days"] = visible_days(records, review["items"])
-                for summary in review["days"]:
-                    restrict_calendars(self.db, user, summary)
-                review["items"] = [
-                    dict(row, rule_effects=history_effects(row)) for row in review["items"]
-                ]
+                describe_review(self.db, user, review, records, version, history)
+                owner = comparison_owner(request, user, item, review["source"], scope)
+                self.comparisons.add_reference(review, owner, previous)
                 return review
             if review["confirmation"] != item.confirmation:
                 raise ProtocolError("history_changed")
             for record in records.values():
                 record["info"]["runtime_source"] = review["source"]
             prepare_selection(records, review["items"], item.selected)
-            return await self.commit_history(envelope, records, batch, fingerprint, user.principal)
+            receipt = await self.commit_history(
+                envelope, records, batch, fingerprint, user.principal
+            )
+            self.config.verify_user(request, user)
+            return receipt
 
     def build_day(
         self,

@@ -215,6 +215,8 @@ class ManagementService(BrowserRequests):
         if path == "cascades":
             return await route_recovery(self, request, user)
         if path == "operations":
+            if request_id := request.query_params.get("request_id"):
+                await self.seed_service.delivery.reconcile_request(user, request_id)
             return await self.list_requests(user, request)
         if "preview" in request.path_params:
             return self.read_snapshot(user, request.path_params["preview"])

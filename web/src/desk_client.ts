@@ -1,3 +1,4 @@
+import { proofHeaders, type RequestProof } from './seeders/seed_reference'
 import { definitionJSON, readReply } from './exit_code_json'
 import { type ConnectionIssue, type DeskAccess, definitelyRefused, stopsReading } from './desk_access'
 import { useQuery } from '@tanstack/react-query'
@@ -203,7 +204,7 @@ export async function sendRequest<T>(
   session?: DeskSession,
   body?: unknown,
   signal?: AbortSignal,
-  inherited?: string,
+  proof?: RequestProof,
 ): Promise<T> {
   const access = path === 'session' || path.startsWith('session/') ? undefined : session?.access
   session?.lifetime?.throwIfAborted()
@@ -212,7 +213,7 @@ export async function sendRequest<T>(
   const requestId = access?.track(path, body)
   const page = access?.page
   try {
-    const result = await fetchDocument<T>(path, session, body, signal, inherited)
+    const result = await fetchDocument<T>(path, session, body, signal, proof)
     session?.lifetime?.throwIfAborted()
     signal?.throwIfAborted()
     access?.observe(path, body, result)
@@ -235,7 +236,7 @@ async function fetchDocument<T>(
   session?: DeskSession,
   body?: unknown,
   signal?: AbortSignal,
-  inherited?: string,
+  proof?: RequestProof,
 ): Promise<T> {
   const owner = session?.lifetime
   owner?.throwIfAborted()
@@ -246,7 +247,7 @@ async function fetchDocument<T>(
       body: path === 'temporary-tasks/preview' ? definitionJSON(body) : JSON.stringify(body),
       headers: {
         'Content-Type': 'application/json',
-        ...(inherited ? { 'X-SeedRail-Tab': inherited } : {}),
+        ...proofHeaders(path, body, proof),
         ...(session ? { 'X-SeedRail-Tab': session.tab, 'X-SeedRail-CSRF': session.csrf } : {}),
       },
       cache: 'no-store',

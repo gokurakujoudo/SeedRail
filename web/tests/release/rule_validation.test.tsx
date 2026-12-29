@@ -136,6 +136,9 @@ it('keeps registration versions and the close action when a frozen policy has an
     updated: friday,
     execution: null,
     worker: null,
+    requires_worker_stop: false,
+    current_priority: 3000,
+    latest_ever_dispatched: false,
     same: false,
     decision: 'choose' as const,
     reason: '',
@@ -146,8 +149,8 @@ it('keeps registration versions and the close action when a frozen policy has an
   }
   render(<HistoryDefinition focus={focus} close={close} />)
   expect(screen.getByText(unavailable)).toBeTruthy()
-  expect(screen.getByText(/before\.exe/)).toBeTruthy()
-  expect(screen.getByText(/after\.exe/)).toBeTruthy()
+  expect(screen.getByRole('cell', { name: /before\.exe/ })).toBeTruthy()
+  expect(screen.getByRole('cell', { name: /after\.exe/ })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '关闭比较' }))
   expect(close).toHaveBeenCalledOnce()
 })

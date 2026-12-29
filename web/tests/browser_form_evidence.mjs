@@ -147,7 +147,7 @@ export async function verifyRange(page, click) {
     days,
     pending: result.items.length,
   })
-  await click('全部保留')
+  await click('全部重叠项保留')
   await page.getByLabel('换版 2026-02-06 pricing("UK").prices').check()
   await click('核对影响 · 1 项')
   const [commit] = await Promise.all([observe(page, path), click('确认整批登记')])

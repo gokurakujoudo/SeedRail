@@ -7,7 +7,7 @@ from pathlib import Path
 from seedrail_contracts.seed_batches import ImportReceipt, ImportStatus, SeedBatch, read_batch
 from seedrail_contracts.task_definitions import InstanceKey, TaskSpec, TaskState
 from seedrail_scheduler.dependencies.instance_graph import collect_edges
-from seedrail_scheduler.domain.execution_records import ExecutionSuperseded
+from seedrail_scheduler.domain.execution_records import ExecutionSuperseded, TaskExecution
 from seedrail_scheduler.domain.frame_events import StateChange
 from seedrail_scheduler.domain.status_events import record_instance
 
@@ -15,6 +15,15 @@ from .cascade_recovery import RecoveryScheduler
 from .seed_decisions import decide_revision
 from .version_request import VersionRequest as VersionRequest
 from .worker_feedback import record_feedback
+
+
+def requires_worker_stop(active: TaskExecution | None) -> bool:
+    """Distinguish a live dispatch from a withdrawn or closed attempt.
+
+    :param active: Current active attempt, or None if the task has no open execution.
+    :returns: Whether replacement needs a Worker response before it can take effect.
+    """
+    return active is not None and active.dispatched_at is not None
 
 
 class VersionScheduler(RecoveryScheduler):
@@ -208,10 +217,10 @@ class VersionScheduler(RecoveryScheduler):
             task = self.tasks.get(key)
             if task and task.active_id is not None:
                 eid = task.active_id
-                if self.executions[eid].dispatched_at is None:
-                    record_feedback(self, ExecutionSuperseded(eid))
-                else:
+                if requires_worker_stop(self.executions[eid]):
                     self.current_frame.stop_requests.append(eid)
+                else:
+                    record_feedback(self, ExecutionSuperseded(eid))
         if self._needs_confirmation(request):
             # Unchanged keys already have final receipts and no longer reserve anything.
             self._pending.append(replace(request, specs=tuple(request.changes.values())))

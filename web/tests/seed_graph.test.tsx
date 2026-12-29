@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 import { click, fill, friday, openDesk } from './seeding_fixture'
+import { historyPlan } from './history_fixture'
 import { makeNetwork, profile } from './monitor_fixture'
 import { SessionContext } from '../src/desk_client'
 import { SeedForm } from '../src/seeders/seed_form'
@@ -14,7 +15,7 @@ const publish = key('pricing("UK").publish')
 const seeder = key('pricing("UK").seeder')
 const nav = key('fund("UK").nav')
 const chart = {
-  source: 'ledger',
+  source: 'run-a',
   items: [
     { key: prices, name: 'prices', parents: [fx] },
     { key: publish, name: 'publish', parents: [prices] },
@@ -35,7 +36,7 @@ const graphs = (net: ReturnType<typeof openDesk>) =>
 it('keeps all local checkboxes in sync with the DAG and never includes external neighbours', async () => {
   const net = openDesk()
   net.data['seeders/graph'] = chart
-  net.data['seeders/history'] = { items: [], confirmation: 'empty' }
+  net.data['seeders/history'] = historyPlan('empty', [])
   await click('指定日期重跑')
   const publication = await node(publish)
   expect(net.handle.mock.calls.some(([url]) => url.includes('names_only=true'))).toBe(true)
@@ -51,7 +52,7 @@ it('keeps all local checkboxes in sync with the DAG and never includes external 
   fireEvent.click(
     screen.getByRole('button', { name: '在新标签页打开任务详情 ' + nav.task_instance_id + ' · ' + friday.day }),
   )
-  expect(visit.mock.calls[0][0]).toContain('source=ledger&runVersion=0')
+  expect(visit.mock.calls[0][0]).toContain('source=run-a&runVersion=0')
   expect((await node(fx)).closest('.dagCard')!.querySelector('.dagOpen')).toBeNull()
   expect(visit).toHaveBeenCalledTimes(1)
   fireEvent.click(publication)
@@ -132,6 +133,17 @@ it('keeps a selection and the graph across routine session renewals', async () =
   await waitFor(() => expect(box('publish').checked).toBe(false))
   expect(controls.some((control) => control.hasAttribute('disabled'))).toBe(false)
   expect(graphs(net)).toHaveLength(1)
+})
+
+it('does not mix a different runtime graph with the original registration', async () => {
+  const net = openDesk()
+  net.data['seeders/graph'] = { ...chart, source: 'other' }
+  await click('指定日期重跑')
+  await screen.findByText(/已清除原运行库的选择和确认/)
+  expect(screen.queryByLabelText('选择任务 prices')).toBeNull()
+  expect(screen.queryByLabelText('选择登记任务')).toBeNull()
+  expect(screen.queryByText('预览补登记')).toBeNull()
+  expect(net.handle.mock.calls.some(([url]) => url === '/v1/seeders/history')).toBe(false)
 })
 
 it('does not restore unchecked tasks or opt into new ones when a publication changes', async () => {

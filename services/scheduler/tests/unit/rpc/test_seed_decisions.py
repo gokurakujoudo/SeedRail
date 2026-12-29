@@ -86,6 +86,9 @@ def test_review_market_revision(tmp_path):
         }
         assert rows["rates"]["outcome"] == "Skipped"
         assert rows["obsolete"]["after"] is None
+        assert rows["obsolete"]["requires_worker_stop"] is False
+        assert rows["gold"]["latest_ever_dispatched"] is None
+        assert rows["gold"]["current_priority"] is None
         early = window.model_copy(update=dict(deadline=now + timedelta(minutes=15)))
         blocked = register_window(view, early)
         bond = next(r for r in blocked["items"] if r["task"] == "bond")
@@ -181,7 +184,13 @@ def test_keep_settled_and_pending_feeds(tmp_path):
         by_name = {row["task"]: row for row in report["items"]}
         assert by_name["fx"]["latest_execution_id"] == engine.tasks[fx.key].attempts[0]
         assert by_name["fx"]["outcome"] == "Success" and by_name["fx"]["execution"] is None
+        assert by_name["fx"]["latest_ever_dispatched"] is True
+        assert by_name["fx"]["requires_worker_stop"] is False
         assert by_name["index"]["execution_number"] == 2
+        assert by_name["index"]["latest_ever_dispatched"] is False
+        assert by_name["index"]["requires_worker_stop"] is False
+        assert by_name["rate"]["latest_ever_dispatched"] is True
+        assert by_name["rate"]["requires_worker_stop"] is False
         assert by_name["rate"]["decision"] == "choose"
         assert by_name["etf"]["decision"] == "keep"
         confirm = preview.model_copy(

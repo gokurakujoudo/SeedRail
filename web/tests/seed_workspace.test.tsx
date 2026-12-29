@@ -1,5 +1,6 @@
 import { screen, fireEvent } from '@testing-library/react'
 import { expect, it } from 'vitest'
+import { historyPlan } from './history_fixture'
 import { profile } from './monitor_fixture'
 import { openDesk, click, fill, market, friday } from './seeding_fixture'
 
@@ -108,12 +109,12 @@ it('binds a manual date to parameters, then confirms exactly one collision', asy
     after: { task_id: 'seeder' },
     downstream: [],
   }
-  net.data['seeders/history'] = { confirmation: 'v0', items: [row] }
+  net.data['seeders/history'] = historyPlan('v0', [row])
   await click('预览补登记')
   await screen.findByText('Seeder already present.')
-  await click('全选')
+  await click('全部重叠项换版')
   await click(/核对影响/)
-  net.data['seeders/history'] = { status: 'registered', series: 'uk' }
+  net.data['seeders/history'] = { status: 'registered', series: 'uk', batch: 'confirmed' }
   await click('确认整批登记')
   await screen.findByRole('status')
   const calls = net.handle.mock.calls
@@ -131,32 +132,29 @@ it('keeps saved parameters fixed on a backfill and permits an explicit continuat
   net.data['config/read'] = new Error('offline')
   await click('查看组模板')
   await screen.findByText(/连接中断/)
-  net.data['seeders/history'] = {
-    confirmation: 'frozen',
-    items: [
-      {
-        day: '2026-01-30',
-        task: 'quotes',
-        key: 'quotes',
-        decision: 'add',
-        version: null,
-        updated: '',
-        after: {},
-        execution: null,
-        downstream: [],
-      },
-    ],
-  }
+  net.data['seeders/history'] = historyPlan('frozen', [
+    {
+      day: '2026-01-30',
+      task: 'quotes',
+      key: 'quotes',
+      decision: 'add',
+      version: null,
+      updated: '',
+      after: {},
+      execution: null,
+      downstream: [],
+    },
+  ])
   await click('指定日期重跑')
   await fill('运行日期', '2026-01-30')
   expect(screen.queryByRole('button', { name: '添加参数' })).toBeNull()
-  const box = screen.getByRole('checkbox', { name: '选择任务 seeder' }) as HTMLInputElement
+  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: '选择任务 seeder' })
   expect(box.checked).toBe(true)
   fireEvent.click(box)
   fireEvent.click(box)
   await click('预览补登记')
   await click(/核对影响/)
-  net.data['seeders/history'] = { status: 'registered', series: 'uk' }
+  net.data['seeders/history'] = { status: 'registered', series: 'uk', batch: 'confirmed' }
   await click('确认整批登记')
   await screen.findByRole('status')
   const call = net.handle.mock.calls.filter(([path]) => path === '/v1/seeders/history').at(-1)!
@@ -183,7 +181,7 @@ it('looks up the original registration after losing the acknowledgement instead 
     after: { task_id: 'close' },
   }
   const removed = { ...row, key: 'legacy', task: 'LSE.old', decision: 'keep', after: null, downstream: ['NAV.close'] }
-  net.data['seeders/history'] = { confirmation: 'new-feed', items: [row, removed] }
+  net.data['seeders/history'] = historyPlan('new-feed', [row, removed])
   await click('指定日期重跑')
   await fill('运行日期', friday.day)
   await click('预览补登记')

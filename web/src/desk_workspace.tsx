@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { BrandMark } from './desk_labels'
-import { WorkerList } from './worker_activity'
 import { AuditTrail } from './request_records'
 import { RequestList } from './request_table'
 import { canAccess, changeView, readRoute, SessionContext } from './desk_client'
@@ -30,6 +29,7 @@ const SeedWorkspace = loadSection('Seeder', async () => (await import('./seeders
 const ConfigWorkspace = loadSection('配置', async () => (await import('./config/config_workspace')).ConfigWorkspace)
 const AccountDesk = loadSection('账号授权', async () => (await import('./account_desk')).AccountDesk)
 const TemporaryDesk = loadSection('临时任务', async () => (await import('./temporary_desk')).TemporaryDesk)
+const WorkerList = loadSection('Worker', async () => (await import('./worker_activity')).WorkerList)
 
 export function DeskWorkspace({
   leaveDesk,

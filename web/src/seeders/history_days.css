@@ -1,0 +1,167 @@
+.historyContext {
+  flex: none;
+  color: #36524a;
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 14vh;
+  overflow: auto;
+}
+.historyContext .line {
+  gap: 2px 20px;
+}
+.historyContext .line b {
+  color: var(--pine);
+}
+.historyChanges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.historyChanges strong,
+.historyCheck .historyRisk {
+  color: #92450c;
+  font-weight: 650;
+}
+.historyDays {
+  --day-columns: minmax(114px, 1.65fr) repeat(8, minmax(68px, 1fr)) minmax(125px, 1.7fr);
+  min-height: 64px;
+  max-height: 20vh;
+  overflow: auto;
+  flex: 0 1 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  scroll-padding-top: 31px;
+}
+.historyDayHead,
+.historyDay {
+  display: grid;
+  min-width: 800px;
+  grid-template-columns: var(--day-columns);
+  align-items: center;
+  text-align: center;
+  padding: 2px 4px;
+  gap: 0 2px;
+}
+.historyDayHead {
+  position: sticky;
+  top: 0;
+  min-height: 28px;
+  color: #36564c;
+  background: #f2f7f4;
+  z-index: 1;
+}
+.historyDay {
+  min-height: 32px;
+  border-top: 1px solid #e3ede8;
+}
+.historyDay[data-selected='true'] {
+  box-shadow: inset 3px 0 0 var(--pine);
+  background: #f0f8f4;
+}
+.historyDay button {
+  min-height: 26px;
+  padding: 2px 5px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+  color: #045844;
+  font-weight: 650;
+}
+.historyDay button.dayMetric {
+  justify-self: center;
+  width: 78%;
+  background: #edf7f1;
+}
+.historyDay button.dayMetric[data-risk='true'] {
+  color: #984713;
+  background: #fff3df;
+}
+.historyDay button:not(:disabled):hover {
+  border-color: #517a6d;
+}
+.historyDay button[aria-pressed='true'],
+.historyDay button.dayMetric[aria-pressed='true'] {
+  color: white;
+  background: var(--pine);
+}
+.historyDay .dayEmpty {
+  color: #687b74;
+}
+.historyDay .dayToggle,
+.dayMetric span,
+.dayEmpty span {
+  display: none;
+}
+.historyDay .dayInputs {
+  grid-column: 1/-1;
+  padding: 6px;
+  text-align: left;
+}
+.historyDay .dayInputs code {
+  white-space: pre-wrap;
+  color: #284e41;
+}
+.historyDay .dailyChecks {
+  margin-top: 4px;
+  border: 0;
+  max-height: none;
+}
+.historyDay .dailyChecks > div {
+  gap: 4px 12px;
+}
+@media (max-width: 860px) {
+  .historyDays {
+    scroll-padding-top: 0;
+  }
+  .historyDayHead {
+    display: none;
+  }
+  .historyDay {
+    min-width: 0;
+    gap: 2px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .historyDay button:first-child {
+    grid-column: span 1;
+    white-space: nowrap;
+    padding-inline: 0;
+    letter-spacing: -0.15px;
+  }
+  .historyDay .dayToggle {
+    grid-column: span 3;
+    display: flex;
+    justify-content: end;
+    padding-inline: 2px;
+  }
+  .historyDay[data-open='false'] > :not(:first-child, .dayToggle) {
+    display: none;
+  }
+  .historyDay .dayEmpty,
+  .historyDay button.dayMetric {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding: 2px;
+    width: 100%;
+  }
+  .historyDay .dayDetail {
+    grid-column: 1/-1;
+  }
+  .dayMetric span,
+  .dayEmpty span {
+    display: inline;
+  }
+}
+@media (max-width: 355px) {
+  .historyDay button:first-child,
+  .historyDay .dayToggle {
+    grid-column: span 2;
+    white-space: normal;
+  }
+}

@@ -75,9 +75,11 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
     :raises Exception: The active main no longer contains valid LCL.
     """
     templates: list[dict[str, Any]] = []
-    for row in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published,v.source
+    for row in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published,
+      v.source,COALESCE(r.sequence,0) AS sequence
       FROM template_groups g JOIN template_versions h ON g.head=h.version
       LEFT JOIN seed_publications p ON g.template=p.template
+      LEFT JOIN publication_revision r ON r.template=g.template
       LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template"""):
         template = dict(row)
         template["disabled"] = check_disabled(template.pop("source") or "")
@@ -144,7 +146,8 @@ def collect_series(
                 status="none",
             ),
         )
-        live = info["runtime_source"] == runtime_source
+        # A legacy record with no database ID can be read but never used as a live link.
+        live = info.setdefault("runtime_source", None) == runtime_source
         instance = instances.get("desk." + row["id"]) if live else None
         info["seeder"] = {
             k: v for k, v in info["seeder"].items() if k not in ("argv", "env", "cwd")

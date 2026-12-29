@@ -1,256 +1,259 @@
-import React, { useState } from 'react'
-import { ArrowLeft, GitCompareArrows } from 'lucide-react'
-import { showTime } from '../desk_client'
-import { StatusBadge } from '../desk_labels'
-import { DailyChecks, type DayPreview } from './seed_scope'
-import { HistoryDefinition, type ProposedTask, type Definition } from './history_definition'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { HistoryDefinition, type ProposedTask } from './history_definition'
+import { HistoryDays, HistoryContext } from './history_days'
+import { HistoryRows } from './history_rows'
+import { HistoryDecision } from './history_decision'
+import {
+  captions,
+  changes,
+  classify,
+  comparable,
+  describeCounts,
+  impactAt,
+  matches,
+  rowLabel,
+  type Filter,
+  type HistoryPlan,
+} from './history_impact'
 import './history_comparison.css'
 
-export type HistoryPlan = { confirmation: string; items: ProposedTask[]; days?: DayPreview[] }
-
-export function HistoryComparison({
-  plan,
-  busy,
-  submit,
-  back,
-}: {
+export type { HistoryPlan } from './history_impact'
+type Props = {
   plan: HistoryPlan
+  deadline?: string
+  range?: boolean
+  rechecked?: boolean
   busy: boolean
   submit: (keys: string[]) => void
   back: () => void
-}) {
-  const [selected, choose] = useState<string[]>([])
+}
+
+export function HistoryComparison(props: Props) {
+  const { plan, busy, back } = props
+  if (!comparable(plan))
+    return (
+      <section className="historyCheck">
+        <p role="alert">预览缺少有效的比较或待停依据。请确认已更新服务后重新预览。</p>
+        <button disabled={busy} onClick={back}>
+          调整范围
+        </button>
+      </section>
+    )
+  const identity = [plan.source, plan.confirmation, plan.reference, plan.observed_at]
+  return <PlanReview key={JSON.stringify(identity)} {...props} />
+}
+
+function PlanReview({ plan, busy, submit, back, deadline, range, rechecked }: Props) {
+  const [choices, choose] = useState(new Map<string, boolean>())
   const [focus, show] = useState<ProposedTask>()
-  const origin = React.useRef<HTMLButtonElement | null>(null)
-  function inspect(row: ProposedTask, button: HTMLButtonElement) {
-    origin.current = button
-    show(focus === row ? undefined : row)
-  }
+  const [filter, setFilter] = useState<Filter>()
   const [confirming, confirm] = useState(false)
   const [sent, setSent] = useState(false)
-  const [decided, mark] = useState(new Set<string>())
-  const overlaps = plan.items.filter((r) => r.decision === 'choose')
-  const keys = overlaps.map((r) => r.key)
-  const pending = keys.length - decided.size
-  const auto = plan.items.filter((r) => r.decision === 'replace').length
-  const added = plan.items.filter((r) => r.decision === 'add').length
-  function chooseAll(selection: string[]) {
-    choose(selection)
-    mark(new Set(keys))
+  const [advice, announce] = useState('')
+  const [start] = useState(() => performance.now())
+  const [now, setTime] = useState(() => Date.parse(plan.observed_at))
+  const root = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const compareButton = useRef<HTMLButtonElement | null>(null)
+  const clearButton = useRef<HTMLButtonElement>(null)
+  const reviewButton = useRef<HTMLButtonElement>(null)
+  const destination = useRef<'first' | 'review' | 'filter' | 'heading' | null>('heading')
+  const review = impactAt(plan, choices, now)
+  const { rows, total } = review
+  const visible = rows.filter((item) => matches(item, filter))
+  const overlaps = rows.filter((item) => item.row.decision === 'choose')
+  const elsewhere = overlaps.length - visible.filter((item) => item.row.decision === 'choose').length
+  const conflicts = rows.filter((entry) => entry.conflict)
+  const hiddenPending = total.pending - visible.filter((item) => item.action === 'pending').length
+  const hiddenConflicts = total.conflict - visible.filter((item) => item.conflict).length
+  const disabled = busy || sent || confirming
+
+  const observed = Date.parse(plan.observed_at)
+  const estimate = React.useCallback(() => {
+    setTime(observed + Math.floor(performance.now() - start))
+  }, [observed, start])
+
+  // An exact deadline is still valid. Refresh once on entry and one millisecond
+  // after the deadline instead of polling or trusting the user's system clock.
+  React.useEffect(() => {
+    let nearest = Infinity
+    for (const { after } of plan.items) {
+      if (!after || after.skip_when || after.initial_state === 'Paused') continue
+      const startAt = Date.parse(after.not_before ?? '')
+      const endAt = Date.parse(after.deadline ?? '') + 1
+      if (startAt > now) nearest = Math.min(nearest, startAt)
+      if (endAt > now) nearest = Math.min(nearest, endAt)
+    }
+    if (!Number.isFinite(nearest)) return
+    const delay = nearest - observed - Math.floor(performance.now() - start)
+    const timer = window.setTimeout(estimate, Math.min(2147483647, Math.max(1, delay)))
+    return () => window.clearTimeout(timer)
+  }, [plan, observed, now, start, estimate])
+
+  useLayoutEffect(() => {
+    const dest = destination.current
+    destination.current = null
+    if (dest === 'heading') heading.current!.focus()
+    if (dest === 'review') reviewButton.current!.focus()
+    if (dest === 'filter') clearButton.current!.focus()
+    if (dest === 'first') {
+      const row = root.current!.querySelector('tbody tr')
+      const target = row?.querySelector<HTMLElement>('input,button') ?? (row as HTMLElement)
+      target.focus()
+    }
+  })
+
+  function inspect(row: ProposedTask, button: HTMLButtonElement) {
+    compareButton.current = button
+    show(focus === row ? undefined : row)
   }
-  const targets = plan.items.filter(
-    (r): r is ProposedTask & { after: Definition } =>
-      !!r.after && (['add', 'replace'].includes(r.decision) || selected.includes(r.key)),
-  )
-  const conflicts = targets.filter((r) => r.invalid_window)
-  const stopping = targets.filter((r) => r.execution !== null)
-  const overdue = targets.filter(
-    (r) =>
-      r.after.deadline &&
-      Date.parse(r.after.deadline) < Date.now() &&
-      !r.after.skip_when &&
-      r.after.initial_state !== 'Paused',
-  )
-  const eligible = targets.filter(
-    ({ after: t }) =>
-      !t.skip_when &&
-      t.initial_state !== 'Paused' &&
-      (!t.not_before || Date.parse(t.not_before) <= Date.now()) &&
-      (!t.deadline || Date.parse(t.deadline) >= Date.now()),
-  )
-  const affected = new Set(targets.flatMap((r) => r.downstream))
-  const disabled = busy || confirming
-  const summary =
-    '新增 ' +
-    added +
-    ' · 自动换版 ' +
-    auto +
-    ' · 手选换版 ' +
-    selected.length +
-    ' · 保留 ' +
-    (plan.items.length - targets.length - pending) +
-    ' · 待决定 ' +
-    pending
+  function select(next?: Filter) {
+    const reset = filter && next?.day === filter.day && next.metric === filter.metric
+    show(undefined)
+    setFilter(reset ? undefined : next)
+    announce('')
+    if (!next) destination.current = 'heading'
+    const table = root.current!.querySelector('.historyTable')!
+    table.scrollTop = 0
+    table.scrollLeft = 0
+  }
+  function locate(metric: 'pending' | 'conflict') {
+    const blocking = rows.filter((item) => (metric === 'pending' ? item.action === 'pending' : item.conflict))
+    const first = blocking.find((item) => !matches(item, filter)) ?? blocking[0]
+    setFilter({ metric, day: first.row.day })
+    destination.current = 'first'
+    show(undefined)
+    announce('')
+  }
+  function pick(row: ProposedTask, yes: boolean) {
+    const next = new Map(choices).set(row.key, yes)
+    choose(next)
+    if (filter?.metric && !matches(classify(row, next, now), filter)) {
+      announce(rowLabel(row) + ' 已移出当前筛选。')
+      destination.current = 'filter'
+      if (row === focus) show(undefined)
+    }
+  }
+  function all(mode: 'keep' | 'change' | 'invert') {
+    choose(
+      new Map(overlaps.map(({ row }) => [row.key, mode === 'change' || (mode === 'invert' && !choices.get(row.key))])),
+    )
+    announce('已调整全批 ' + overlaps.length + ' 项重叠任务。')
+    show(undefined)
+  }
+  function finish() {
+    if (busy || sent || total.pending || total.conflict) return
+    estimate()
+    setSent(true)
+    submit(overlaps.filter((item) => item.action === 'manual').map((item) => item.row.key))
+  }
   return (
-    <section className="historyCheck">
+    <section className="historyCheck" ref={root} data-panel={confirming ? 'confirm' : focus ? 'compare' : 'choose'}>
       <header className="line">
-        <button disabled={busy} onClick={back}>
+        <button disabled={disabled} onClick={back}>
           <ArrowLeft size={14} />
           调整范围
         </button>
-        <h2>核对补登记</h2>
-        <span>{plan.days?.length ?? new Set(plan.items.map((t) => t.day)).size} 个业务日</span>
-        <b>{summary}</b>
+        <h2 tabIndex={-1} ref={heading}>
+          核对补登记
+        </h2>
+        <span>{review.days.length} 个业务日</span>
+        <b>{describeCounts(total)}</b>
       </header>
-      {!!plan.days?.length && <DailyChecks days={plan.days} />}
-      <div className="line">
-        <b>须确认 {overlaps.length} 项</b>
-        <button disabled={disabled || !overlaps.length} onClick={() => chooseAll([])}>
-          全部保留
-        </button>
-        <button disabled={disabled || !overlaps.length} onClick={() => chooseAll(keys)}>
-          全选
-        </button>
-        <button
-          disabled={disabled || !overlaps.length}
-          onClick={() => chooseAll(overlaps.filter((r) => !selected.includes(r.key)).map((r) => r.key))}
-        >
-          反选
-        </button>
-        <small>勾选换版会终止旧执行。单独废弃成功结果请前往任务详情。</small>
+      <HistoryContext {...{ plan, deadline, range, rechecked }} />
+      <HistoryDays {...{ review, filter, select, disabled }} />
+      <div className="historyTools">
+        <div className="line" aria-live="polite">
+          <b>
+            须确认 {overlaps.length} 项 · 待决定 {total.pending} 项
+          </b>
+          <span>
+            当前显示 {visible.length} / {rows.length}
+          </span>
+          {filter && (
+            <>
+              <strong>
+                {filter.day} · {filter.metric ? captions[filter.metric] : '全部'}
+              </strong>
+              <button ref={clearButton} disabled={disabled} onClick={() => select()}>
+                显示全部
+              </button>
+              {!!elsewhere && <small>筛选外有 {elsewhere} 项重叠任务，也会一起调整。</small>}
+            </>
+          )}
+          {advice && <small>{advice}</small>}
+        </div>
+        {!!overlaps.length && (
+          <div className="line">
+            <button disabled={disabled} onClick={() => all('keep')}>
+              全部重叠项保留
+            </button>
+            <button disabled={disabled} onClick={() => all('change')}>
+              全部重叠项换版
+            </button>
+            <button disabled={disabled} onClick={() => all('invert')}>
+              反选全部重叠项
+            </button>
+          </div>
+        )}
       </div>
-      <div className="historyTable">
-        <table>
-          <thead>
-            <tr>
-              <th>本次处理</th>
-              <th>业务日</th>
-              <th>任务实例</th>
-              <th>处理原因</th>
-              <th>当前状态</th>
-              <th>最新执行 · 原始结果</th>
-              <th>版本</th>
-              <th>状态更新时间</th>
-              <th>拟登记最晚启动</th>
-              <th>定义</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plan.items.map((row) => (
-              <tr key={row.key} aria-selected={focus === row}>
-                <td>
-                  {row.decision !== 'choose' ? (
-                    <b>{{ add: '新增', replace: '自动换版', keep: '保留' }[row.decision]}</b>
-                  ) : (
-                    <div className="line">
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label={'换版 ' + row.day + ' ' + row.task}
-                          checked={selected.includes(row.key)}
-                          disabled={disabled}
-                          onChange={(e) => {
-                            mark(new Set([...decided, row.key]))
-                            choose(e.target.checked ? [...selected, row.key] : selected.filter((k) => k !== row.key))
-                          }}
-                        />
-                        {selected.includes(row.key) ? '换版重跑' : decided.has(row.key) ? '保留' : '待决定'}
-                      </label>
-                      {!decided.has(row.key) && (
-                        <button disabled={disabled} onClick={() => mark(new Set([...decided, row.key]))}>
-                          保留
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </td>
-                <td>{row.day}</td>
-                <td>{row.task}</td>
-                <td>{row.reason}</td>
-                <td>{row.state ? <StatusBadge state={row.state} /> : '未登记'}</td>
-                <td title={'执行 ID ' + row.latest_execution_id}>
-                  {row.execution_number ? '#' + row.execution_number : '—'} · {row.outcome || '—'}
-                </td>
-                <td>{row.version === null ? '—' : 'v' + row.version}</td>
-                <td>{showTime(row.updated)}</td>
-                <td>
-                  {showTime(row.after?.deadline ?? '')}
-                  {row.deadline_override && (
-                    <div>
-                      <small>当前执行截止 {showTime(row.deadline_override)}</small>
-                    </div>
-                  )}
-                  {row.invalid_window && (
-                    <small className="invalidWindow">截止早于最早启动 {showTime(row.after?.not_before!)}</small>
-                  )}
-                </td>
-                <td>
-                  {row.before && row.after ? (
-                    <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
-                      <GitCompareArrows size={14} />
-                      {row.before?.restricted || row.after?.restricted ? '比较可见项' : row.same ? '相同' : '比较版本'}
-                    </button>
-                  ) : row.after ? (
-                    <>
-                      <span>v0</span>
-                      <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
-                        查看拟登记
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <span>旧键保留</span>
-                      {row.before && (
-                        <button className="textButton" onClick={(e) => inspect(row, e.currentTarget)}>
-                          查看原登记
-                        </button>
-                      )}
-                      {row.downstream.length > 0 && <small>仍被引用 · {row.downstream.join('、')}</small>}
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <HistoryRows entries={visible} {...{ focus, disabled, pick, inspect }} />
       {focus && (
         <HistoryDefinition
-          focus={focus}
           key={focus.key}
+          focus={focus}
+          official={plan.context.official}
           close={() => {
             show(undefined)
-            origin.current?.focus()
+            compareButton.current?.focus()
           }}
         />
       )}
-      {!!conflicts.length && (
-        <p role="alert" className="invalidWindow">
-          请调整最晚启动时间或取消勾选冲突项。受影响任务　{conflicts.map((r) => r.day + ' ' + r.task).join('、')}
-        </p>
-      )}
       {confirming ? (
-        <div className="historyDecision">
-          <b>{summary}</b>
-          <p>
-            已到启动窗口 {eligible.length} 项（仍需检查依赖） · 预计过期 {overdue.length} 项 · 可见直接下游{' '}
-            {affected.size} 个任务 ID · 已派发下游保留原证据。
-          </p>
-          {!!stopping.length && (
-            <p>
-              将结束原执行，全部停止后整批激活。
-              {stopping.map((r) => r.day + ' ' + r.task + (r.worker ? ' @ ' + r.worker : '')).join('、')}
-            </p>
-          )}
-          {!!affected.size && <p>涉及下游　{Array.from(affected).join('、')}</p>}
-          <p>新实例可能立即运行并写入外部系统。不会替你重新执行已经派发的下游。</p>
-          <div className="line">
-            <button disabled={busy || sent} onClick={() => confirm(false)}>
-              返回选择
-            </button>
-            <button
-              disabled={busy || sent}
-              className="primary"
-              onClick={() => {
-                setSent(true)
-                submit(selected)
-              }}
-            >
-              确认整批登记
-            </button>
-          </div>
-        </div>
+        <HistoryDecision
+          review={review}
+          busy={busy || sent}
+          finish={finish}
+          back={() => {
+            destination.current = 'review'
+            confirm(false)
+            estimate()
+          }}
+        />
       ) : (
         <footer className="line">
+          {(hiddenPending > 0 || hiddenConflicts > 0) && (
+            <small>
+              筛选外仍有 {hiddenPending} 项待决定、{hiddenConflicts} 项时间冲突
+            </small>
+          )}
+          {!!total.conflict && (
+            <p className="invalidWindow" role="alert">
+              请调整最晚启动或保留冲突项。{conflicts.map((item) => rowLabel(item.row)).join('、')}
+            </p>
+          )}
+          {!!total.pending && (
+            <button disabled={disabled} onClick={() => locate('pending')}>
+              定位待决定 {total.pending} 项
+            </button>
+          )}
+          {!!total.conflict && (
+            <button disabled={disabled} onClick={() => locate('conflict')}>
+              定位时间冲突 {total.conflict} 项
+            </button>
+          )}
           <button
             className="primary"
-            disabled={busy || !!pending || !!conflicts.length}
+            ref={reviewButton}
+            disabled={disabled || !!total.pending || !!total.conflict}
             onClick={() => {
+              estimate()
               show(undefined)
               confirm(true)
             }}
           >
-            核对影响 · {targets.length} 项
+            核对影响 · {changes(total)} 项
           </button>
         </footer>
       )}

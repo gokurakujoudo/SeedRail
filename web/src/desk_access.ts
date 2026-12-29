@@ -1,5 +1,5 @@
 import type { TaskKey } from './desk_client'
-import { expectReceipt, matchesReceipt, type Expectation } from './operation_receipts'
+import { expectReceipt, matchesReceipt, validSeedReceipt, type Expectation } from './operation_receipts'
 
 export type ConnectionIssue = Error & { status?: number; code?: string }
 
@@ -72,6 +72,7 @@ export class DeskAccess {
   private source?: string
   private controller = new AbortController()
   page = ''
+  refreshSeeds?: () => Promise<boolean>
   requireSelection = false
   get signal() {
     return this.controller.signal
@@ -119,6 +120,21 @@ export class DeskAccess {
     }
     if (retry && refused[this.page]) delete refused[this.page]
     else if (!this.current.offline) return
+    if (
+      this.page === 'seeders' &&
+      this.refreshSeeds &&
+      this.current.offline &&
+      !this.current.refused.seeders &&
+      !this.needsRecheck()
+    ) {
+      const paused = this.current
+      // Keep unsent inputs only while the same session can still read its original runtime.
+      void this.refreshSeeds().then((available) => {
+        if (available && paused === this.current && this.page === 'seeders')
+          this.update({ ...paused, offline: undefined })
+      })
+      return
+    }
     this.reset(refused)
   }
   invalidate(message: string, changed: boolean, page = this.page, path = '') {
@@ -173,7 +189,12 @@ export class DeskAccess {
   }
   received(id: string, reply: unknown) {
     const item = this.pending.get(id)
-    if (!item || item.kind === 'seed') return this.finish(id)
+    if (!item) return
+    if (item.kind === 'seed') {
+      if (validSeedReceipt(reply)) return this.finish(id)
+      this.update({ ...this.current, uncertain: [...this.current.uncertain, item] })
+      throw Object.assign(Error('登记结果待核实，请按原请求号查询。'), { code: 'invalid_seed_receipt' })
+    }
     const mismatch = !matchesReceipt(item, this.operations.get(id), reply)
     if (mismatch || (reply as { status?: string }).status === 'pending_lookup') {
       if (!this.current.uncertain.some((entry) => entry.id === id))
@@ -209,6 +230,7 @@ export class DeskAccess {
       return
     }
     const read = body === undefined || readActions.has(path)
+    const retrying = this.current.offline && path === 'seeders' && isTransient(issue)
     const uncertain = requestId && (issue.status === 0 || (issue.status ?? 0) >= 500)
     if (issue.code === 'runtime_changed' || issue.code === 'source_changed') this.invalidate(issue.message, true)
     else if (requestId && issue.status === 403 && issue.code === 'grants_changed') {
@@ -221,7 +243,7 @@ export class DeskAccess {
       if (path === 'config/status') this.catalogUnavailable = true
       this.suspend()
     }
-    if (issue.status === 403 || uncertain || (!read && isTransient(issue)))
+    if (issue.status === 403 || uncertain || (!retrying && !read && isTransient(issue)))
       window.dispatchEvent(new Event('verify-session'))
   }
 }

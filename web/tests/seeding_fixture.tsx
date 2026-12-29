@@ -4,7 +4,7 @@ import { afterEach, vi } from 'vitest'
 import { makeNetwork, profile, logTime } from './monitor_fixture'
 import { SessionGate } from '../src/session_gate'
 
-const template = { template: 'pricing', head: 'v2', version: 'v1', published: 1, official: 2 }
+const template = { template: 'pricing', head: 'v2', version: 'v1', published: 1, official: 2, sequence: 1 }
 export const friday = {
   origin: 'friday',
   runtime_source: 'run-a',

@@ -12,6 +12,7 @@ export type CalendarSource = {
   targets: { task: string; target: string; day: string }[]
 }
 export type DayPreview = {
+  parameter_text?: string
   day: string
   group: string
   target: string
@@ -24,7 +25,7 @@ type ScopeProps = {
   names: string[]
   selected: string[]
   choose: React.Dispatch<React.SetStateAction<string[]>>
-  graph?: { query?: string; hint: string }
+  graph?: { query?: string; hint: string; source?: string; reject?: (error: unknown) => void }
 }
 
 export function SeedScope({ names, selected, choose, graph }: ScopeProps) {
