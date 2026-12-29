@@ -12,10 +12,13 @@ type GraphOptions = {
   toggle: (id: number) => void
   expand: (id: number) => void
   origin: TaskKey
+  readOnly?: boolean
 }
 
-export function CascadeGraph({ plan, selected, expanded, toggle, expand, origin }: GraphOptions) {
-  const { shown, eligible, expandable } = calculateScope(plan, selected, expanded)
+export function CascadeGraph({ plan, selected, expanded, toggle, expand, origin, readOnly }: GraphOptions) {
+  const { shown, eligible, expandable } = readOnly
+    ? { shown: plan.items, eligible: new Set(plan.items.map((row) => row.id)), expandable: new Set<number>() }
+    : calculateScope(plan, selected, expanded)
   const keys = new Map(shown.map((r) => [r.id, r.key]))
   const resolve = (ids: number[]) => ids.filter((id) => keys.has(id)).map((id) => keys.get(id)!)
   const nodes: DiagramItem[] = shown.map((row) => {
@@ -29,7 +32,7 @@ export function CascadeGraph({ plan, selected, expanded, toggle, expand, origin 
       state: row.state,
       selected: selected.has(row.id),
       current: getId(row.key) === getId(origin),
-      onSelect: eligible.has(row.id) && canSelect(row) ? () => toggle(row.id) : undefined,
+      onSelect: !readOnly && eligible.has(row.id) && canSelect(row) ? () => toggle(row.id) : undefined,
       onExpand: expandable.has(row.id) ? () => expand(row.id) : undefined,
       onOpen: () =>
         openDocument({
@@ -48,7 +51,7 @@ export function CascadeGraph({ plan, selected, expanded, toggle, expand, origin 
     <InteractiveDag
       nodes={nodes}
       anchor={nodes.find((n) => n.current)?.key}
-      label="选择重跑路径"
+      label={readOnly ? '查看影响路径' : '选择重跑路径'}
       className="cascadeGraph"
     />
   )

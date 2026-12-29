@@ -23,13 +23,13 @@ import { TaskBrowser } from './task_browser'
 import { SystemOverview } from './overview/system_overview'
 import { AccessNotice } from './access_notice'
 import { AccountSwitcher } from './account_switcher'
-import { TemporaryDesk } from './temporary_desk'
 
 import { loadSection } from './lazy_section'
 
 const SeedWorkspace = loadSection('Seeder', async () => (await import('./seeders/seed_workspace')).SeedWorkspace)
 const ConfigWorkspace = loadSection('配置', async () => (await import('./config/config_workspace')).ConfigWorkspace)
 const AccountDesk = loadSection('账号授权', async () => (await import('./account_desk')).AccountDesk)
+const TemporaryDesk = loadSection('临时任务', async () => (await import('./temporary_desk')).TemporaryDesk)
 
 export function DeskWorkspace({
   leaveDesk,

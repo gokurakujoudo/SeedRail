@@ -32,7 +32,7 @@ export function useSessionBinding() {
   const switching = useRef(false)
   const last = useRef(0)
 
-  const installBinding = useCallback((next: DeskSession | null, restore = false) => {
+  const installBinding = useCallback((next: DeskSession | null, restore = false, recheck = false) => {
     serial.current++
     switching.current = false
     last.current = 0
@@ -43,7 +43,7 @@ export function useSessionBinding() {
     else history.replaceState({ scope: next?.channel }, '')
     setAccounts([])
     setLogoutWarning(false)
-    setSession(next && { ...next, lifetime: lifetime.current.signal, access: new DeskAccess(serial.current) })
+    setSession(next && { ...next, lifetime: lifetime.current.signal, access: new DeskAccess(serial.current, recheck) })
     coverDesk(false)
   }, [])
 
@@ -123,7 +123,7 @@ export function useSessionBinding() {
           activity ? {} : undefined,
         )
         if (number !== serial.current) return
-        if (!matchesBinding(fresh, owner)) {
+        if (!matchesBinding(fresh, owner) || sessionStorage.getItem(key) !== owner.tab) {
           installBinding(null)
           return
         }
@@ -131,7 +131,7 @@ export function useSessionBinding() {
           JSON.stringify([fresh.rights, fresh.folders, fresh.must_change]) !==
           JSON.stringify([owner.rights, owner.folders, owner.must_change])
         )
-          installBinding(fresh)
+          installBinding(fresh, false, owner.access?.needsRecheck())
         else {
           owner.access?.verified(retry)
           setSession({ ...fresh, lifetime: owner.lifetime, access: owner.access })

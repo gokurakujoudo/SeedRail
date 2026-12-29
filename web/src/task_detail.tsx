@@ -18,7 +18,7 @@ import { VersionComparison } from './version_comparison'
 import { ExecutionDetails } from './execution_details'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel } from './execution_panel'
-import { CascadeLauncher } from './recovery/cascade_workspace'
+import { currentAttempt, ExecutionTarget, sameTask, useRunSelection } from './execution_target'
 import './execution_history.css'
 
 function DependencyList({
@@ -77,30 +77,31 @@ export function TaskDetail({
   const args = new URLSearchParams(task)
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
   const historyView = useSnapshot<ViewPage<ExecutionFact & { key: TaskKey }>>('executions?' + args, source)
-  const t = current.error && !isTransient(current.error) ? undefined : current.data
+  const detail = current.error && !isTransient(current.error) ? undefined : current.data
+  const t = sameTask(detail?.key, task) ? detail : undefined
   const overview = !route.grid && route.overviewBack?.startsWith('page=overview&') ? route.overviewBack : ''
   React.useEffect(() => {
     if (overview && route.seenVersion && t && t.version != null && String(t.version) !== route.seenVersion) {
       changeView({ ...Object.fromEntries(new URLSearchParams(overview)), notice: 'changed' })
     }
   }, [t, route.seenVersion, overview])
-  // Replacing a task in another folder can leave only its earlier executions visible.
   const hidden = current.error && 'code' in current.error && current.error.code === 'unknown_instance'
   const archiveOnly = !!(route.run || route.runVersion) && (t?.limited || hidden)
   const history = historyView.error && !isTransient(historyView.error) ? undefined : historyView.data?.items
-  const runs = archiveOnly
-    ? history?.filter(
-        ({ key }) => key?.task_instance_id === task.task_instance_id && key.as_of_date === task.as_of_date,
-      )
-    : history
+  const runs = history?.filter((entry) => sameTask(entry.key, task))
   const run = usePinnedRun(runs, route)
-  const displayRun = (id: number) => {
-    const match = runs?.find((item) => item.execution_id === id)
-    const version = match && match.version !== t?.version ? 'v' + match.version + ' · ' : ''
-    return version + showExecution(match?.execution_number)
-  }
   const error = historyView.error || (!archiveOnly && current.error)
-  const controlsDisabled = !!error || stale || !run
+  const target = currentAttempt(t, runs)
+  const selection = useRunSelection(task, source, route, back, run, t?.latest_id, async () => {
+    const [next, records] = await Promise.all([current.refetch(), historyView.refetch()])
+    if (next.error || records.error || !sameTask(next.data?.key, task)) return
+    return currentAttempt(
+      next.data,
+      records.data?.items.filter((item) => sameTask(item.key, task)),
+    )
+  })
+  const inactive = !target || !run || target.execution_id !== run.execution_id
+  const unavailable = stale || !!error || selection.busy
   const missing = t?.decision?.evidence.filter((fact) => !fact.state) || []
   const follow = (key: TaskKey, evidence?: InputFact) =>
     openTask(
@@ -130,6 +131,7 @@ export function TaskDetail({
         </button>
       )}
       {error && <p role="alert">数据未更新 · {error.message}</p>}
+      {detail && !t && <p role="alert">数据更新中，实例或业务日不一致。</p>}
       {archiveOnly &&
         runs &&
         !stale &&
@@ -152,6 +154,7 @@ export function TaskDetail({
         <>
           <div className="line">
             <h2>{task.task_instance_id}</h2>
+            <small>实例当前</small>
             <StatusBadge state={t.state} />
           </div>
           <p className="muted">
@@ -202,13 +205,22 @@ export function TaskDetail({
           {t.restricted && <p>存在受限依赖</p>}
           {!t.limited && (
             <>
+              <ExecutionTarget
+                detail={t}
+                target={target}
+                viewing={run}
+                selection={selection}
+                stale={unavailable}
+                ready={!!runs}
+              />
               <p className="executionSummary" title={executionTitle(t.latest_id)}>
-                当前执行 {displayRun(t.latest_id)}
+                当前执行 {showExecution(target?.execution_number)}
                 {t.state_changed_at && <span>{showTime(t.state_changed_at)}</span>}
                 {runs && <span>执行次数 {runs.length}</span>}
                 {t.priority != null && <span>派发优先级 {t.priority}</span>}
               </p>
               <div className="notice">
+                <strong>当前调度　</strong>
                 <b>
                   {t.state === 'WaitDependency' && missing.length ? '等待上游登记' : showText(t.reason)}
                   {t.state === 'WaitDependency' && t.decision && ' · ' + t.decision.verdict}
@@ -223,7 +235,7 @@ export function TaskDetail({
                     最早 {showTime(t.not_before)}　重试 {showTime(t.retry_at)}　截止 {showTime(t.deadline)}
                   </p>
                 )}
-                {t.dependencies && (
+                {!t.restricted && t.dependencies && (
                   <>
                     <h3>候选上游</h3>
                     <DependencyList node={t.dependencies} evidence={t.decision?.evidence || []} follow={follow} />
@@ -235,30 +247,19 @@ export function TaskDetail({
                   {route.run ? '找不到指定执行' : '找不到指定版本 v' + route.runVersion}，请从历史中选择。
                 </p>
               )}
-              {run && run.version !== t.version && (
-                <p className="notice">
-                  正在查看历史版本 v{run.version}，人工操作作用于当前版本 v{t.version}。
-                </p>
-              )}
               <ControlPanel
-                key={'control/' + source + String(args)}
                 task={t}
-                disabled={controlsDisabled}
+                target={target}
+                hidden={inactive}
+                disabled={unavailable}
+                select={selection.select}
                 stopping={!!runs?.some((e) => e.stop_pending)}
               />
-              {t.can_recover && (
-                <CascadeLauncher key={source + String(args)} task={task} source={source} disabled={controlsDisabled} />
-              )}
               <div className="line">
                 <h3>
                   <History size={16} /> 执行历史
                 </h3>
                 {runs && !stale && <VersionComparison key={source + String(args)} runs={runs} task={task} />}
-                {run && run.execution_id !== t.latest_id && (
-                  <small title={executionTitle(t.latest_id)}>
-                    已有新执行 {displayRun(t.latest_id)}，当前视图保持不变
-                  </small>
-                )}
               </div>
               <div className="buttons runs">
                 {runs
@@ -269,11 +270,13 @@ export function TaskDetail({
                       key={e.execution_id}
                       title={executionTitle(e.execution_id)}
                       aria-pressed={run === e}
-                      onClick={() => openTask(task, source, back, e.execution_id)}
+                      disabled={selection.busy}
+                      onClick={() => selection.select(e.execution_id)}
                     >
                       <span>
                         {showExecution(e.execution_number)} · v{e.version}　{e.state}
                       </span>
+                      <strong>ID {e.execution_id}</strong>
                       {e.execution_id === t.active_id && <small>活动执行</small>}
                       {e.execution_id === t.latest_id && <small>最近执行</small>}
                     </button>

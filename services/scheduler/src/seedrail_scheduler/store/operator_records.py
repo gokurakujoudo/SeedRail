@@ -9,6 +9,7 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.domain.execution_records import TaskExecution, TaskInstance
 from seedrail_scheduler.domain.frame_events import SchedulerFrame
+from seedrail_scheduler.runtime.manual_runs import remaining_retries
 
 
 class OperatorRecords:
@@ -128,9 +129,7 @@ class OperatorRecords:
             result.update(
                 previous_priority=previous_priority,
                 priority=overrides.get(eid, task.spec.priority),
-                remaining_retries=0
-                if executions[eid].forced_rerun
-                else task.spec.retries - task.retries_used,
+                remaining_retries=remaining_retries(task, executions[eid]),
             )
         self.db.execute(
             "INSERT INTO operator_receipts VALUES(?,?,?,?)",

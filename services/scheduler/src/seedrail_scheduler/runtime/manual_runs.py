@@ -3,11 +3,24 @@
 from dataclasses import replace
 
 from seedrail_contracts.task_definitions import CLOSED_STATES, TaskState
-from seedrail_scheduler.domain.execution_records import ControlAction, TaskInstance
+from seedrail_scheduler.domain.execution_records import ControlAction, TaskExecution, TaskInstance
 from seedrail_scheduler.domain.frame_events import StateChange
 from seedrail_scheduler.domain.status_events import record_instance
 
 from .execution_lifecycle import ExecutionLifecycle
+
+
+def remaining_retries(task: TaskInstance, attempt: TaskExecution) -> int:
+    """Count automatic retries still available if the current execution fails.
+
+    A new recovery round resets the allowance while retaining the version's
+    execution numbers. A forced execution keeps its policy through a later pause.
+
+    :param task: Instance with the current round's retry counter.
+    :param attempt: Execution whose failure the operator is considering.
+    :returns: The same allowance for the confirmation and the committed receipt.
+    """
+    return 0 if attempt.forced_rerun else task.spec.retries - task.retries_used
 
 
 def get_priority(runtime: ExecutionLifecycle, task: TaskInstance) -> int:

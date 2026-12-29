@@ -1,0 +1,176 @@
+.detail {
+  container-type: inline-size;
+  scroll-padding-top: min(210px, 30dvh);
+}
+.detail h2 {
+  overflow-wrap: anywhere;
+}
+.executionTarget {
+  position: sticky;
+  z-index: 2;
+  top: calc(-1 * var(--space-3));
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  overflow-wrap: anywhere;
+  background: #f1f8f4;
+  border: 1px solid #b5d5c6;
+  border-inline-start: 3px solid var(--pine);
+  border-radius: 5px;
+  color: var(--pine);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.matrixSplit .executionTarget {
+  top: calc(-1 * var(--space-4));
+}
+.targetKey {
+  display: block;
+  max-height: 2.9em;
+  overflow: auto;
+  color: var(--sub);
+  font-size: 12px;
+}
+.detail .executionTarget h3 {
+  display: block;
+  font-size: 14px;
+  margin: var(--space-1) 0;
+}
+.executionTarget h3 span {
+  margin-inline-start: var(--space-2);
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+}
+.executionTarget [aria-live]:not(:empty) {
+  color: var(--ink);
+}
+.executionTarget button {
+  margin-top: var(--space-1);
+}
+.executionTarget [data-execution]:first-of-type:not(:last-of-type) {
+  color: var(--ink);
+}
+.detail .runActionList {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+.runActionList > div {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.runActionList small {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.detail .executionControls:not(:has(button, p)) {
+  display: none;
+}
+.controlReceipt {
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.receiptFacts {
+  background: #f1f8f4;
+  color: var(--ink);
+  border-left: 3px solid var(--pine);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.receiptFacts > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.receiptFacts > div:first-child {
+  border-bottom: 1px solid #cddfd7;
+  color: var(--pine);
+  padding-bottom: var(--space-1);
+  margin-bottom: var(--space-1);
+}
+dialog.controlDialog {
+  width: min(560px, 95vw);
+  max-width: unset;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.controlDialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: 94dvh;
+  gap: 0;
+}
+.controlDialog header,
+.controlDialog footer {
+  padding: var(--space-3) var(--space-4);
+}
+.controlDialog header {
+  border-bottom: 1px solid var(--line);
+}
+.controlDialog header p {
+  margin: 0;
+}
+.controlDialog header h2 {
+  margin: 0 0 var(--space-2);
+}
+.controlDialog form > [role='alert'] {
+  margin: 0;
+}
+.controlFields {
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  min-height: 0;
+}
+.controlFields label,
+.controlFields .bypass {
+  margin: var(--space-3) 0;
+}
+.bypass ul {
+  padding-inline-start: var(--space-4);
+  margin-block: var(--space-1);
+  list-style: disc;
+}
+.controlDialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.controlDialog footer label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: #843813;
+}
+.controlDialog footer .buttons {
+  margin-inline-start: auto;
+}
+@container (max-width:460px) {
+  .detail .executionTarget h3 {
+    font-size: 13px;
+  }
+  .executionTarget button {
+    display: flex;
+  }
+  .detail .runActionList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .runActionList > div {
+    display: grid;
+    grid-template-columns: minmax(96px, auto) 1fr;
+    gap: var(--space-3);
+    align-items: center;
+  }
+  .runActionList button {
+    justify-content: center;
+  }
+}

@@ -1,15 +1,17 @@
-import React, { useContext, useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { GitFork, X } from 'lucide-react'
-import { DateControl } from '../date_control'
-import { DateRange } from '../date_range'
-import { changeView, sendRequest, SessionContext, type TaskKey } from '../desk_client'
+import { GitFork, RotateCcw, X } from 'lucide-react'
+import { CascadeRange, CascadeReceipt } from './cascade_panels'
+import { type ConnectionIssue, definitelyRefused } from '../desk_access'
+import { sendRequest, SessionContext, type TaskKey } from '../desk_client'
 import { CascadeReview, type RecoveryOptions } from './cascade_review'
-import type { CascadePlan } from './cascade_paths'
+import { matchesSingle, targetSignature, type CascadePlan, type RecoveryTarget } from './cascade_paths'
 import './cascade_workspace.css'
 
-type Origin = { task: TaskKey; source: string; disabled: boolean }
+type Origin = RecoveryTarget & { disabled: boolean; hidden?: boolean }
+type Selection = Origin & { single: boolean; button: HTMLButtonElement }
+type Batch = { status: string; recovery?: string; source?: string; request_id?: string }
 type Search = { key: TaskKey; start: string; end: string; until?: string }
 type Review = { query: Search; plan: CascadePlan; id: string }
 const issues: Record<string, string> = {
@@ -25,20 +27,57 @@ const issues: Record<string, string> = {
   unavailable_selection: '所选执行已变化，请重新预览。',
   unselected_parent: '所选任务与起点之间缺少已选路径。',
 }
+
+function actionName({ detail }: Origin) {
+  return detail?.active_id != null && detail.state !== 'Running' ? '核对本项等待' : '按条件重跑本项'
+}
+
 export function CascadeLauncher(props: Origin) {
-  const [open, show] = useState(false)
+  const [origin, show] = useState<Selection>()
+  const { detail, run, hidden, disabled } = props
+  const visible = !hidden && (!detail || detail.can_recover)
+  const frozen = disabled || !!run?.stop_pending
+  const stale = !visible || frozen || (!!origin && targetSignature(props) !== targetSignature(origin))
   return (
     <>
-      <button disabled={props.disabled} onClick={() => show(true)}>
-        <GitFork size={14} />
-        级联重跑
-      </button>
-      {open && createPortal(<CascadeWorkspace {...props} close={() => show(false)} />, document.body)}
+      {visible && (
+        <div className="runActionList cascadeLaunchers">
+          {detail && run && (
+            <div>
+              <button disabled={frozen} onClick={(e) => show({ ...props, single: true, button: e.currentTarget })}>
+                <RotateCcw size={14} />
+                {actionName(props)}
+              </button>
+              <small>
+                {detail.state === 'Running'
+                  ? '先中断原执行，停妥后重查条件。'
+                  : detail.active_id == null
+                    ? '新开一轮，重新检查时间和依赖。'
+                    : run.assignments?.length
+                      ? '已有派发记录，请先核对原派发。'
+                      : '可沿用时保留执行号和已用重试。'}
+              </small>
+            </div>
+          )}
+          <div>
+            <button disabled={frozen} onClick={(e) => show({ ...props, single: false, button: e.currentTarget })}>
+              <GitFork size={14} />
+              级联重跑
+            </button>
+            <small>按业务日预览影响，再选择起点和下游。</small>
+          </div>
+        </div>
+      )}
+      {origin &&
+        createPortal(<CascadeWorkspace origin={origin} stale={stale} close={() => show(undefined)} />, document.body)}
     </>
   )
 }
+type WorkspaceProps = { origin: Selection; stale: boolean; close: () => void }
 
-function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: () => void }) {
+function CascadeWorkspace({ origin, stale, close }: WorkspaceProps) {
+  const { task, source, detail, run } = origin
+  const [single, setSingle] = useState(origin.single)
   const dialog = useRef<HTMLDialogElement>(null)
   const session = useContext(SessionContext)
   const client = useQueryClient()
@@ -47,138 +86,170 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
   const [issue, setIssue] = useState('')
   const [ticket, setTicket] = useState('')
   const [sent, setSent] = useState('')
-  useEffect(() => {
+  const reading = useRef<AbortController | null>(null)
+  const submitted = useRef(false)
+
+  useLayoutEffect(() => {
     const modal = dialog.current!
     modal.showModal()
-    return () => modal.close()
+    return () => {
+      reading.current?.abort()
+      modal.close()
+      if (origin.button.isConnected) origin.button.focus({ preventScroll: true })
+    }
   }, [])
-  async function inspectPaths(e: React.FormEvent<HTMLFormElement>) {
+  useLayoutEffect(() => {
+    if (stale && !sent && !submitted.current) close()
+  }, [stale, sent, busy])
+  useEffect(() => {
+    if (single) void inspect({ key: task, start: task.as_of_date, end: task.as_of_date })
+  }, [])
+
+  async function inspect(query: Search) {
+    if (stale || reading.current || submitted.current) return
+    const controller = new AbortController()
+    reading.current = controller
+    setIssue('')
+    setBusy(true)
+    try {
+      const plan = await sendRequest<CascadePlan>('cascades/preview', session, query, controller.signal)
+      if (plan.source !== source) throw Error('运行库已更换，请重新选择起点。')
+      if (single && !matchesSingle(plan, origin)) {
+        void client.invalidateQueries()
+        throw Error('起点与当前执行不符，请返回详情重新核对。')
+      }
+      setPreview({ query, plan, id: crypto.randomUUID() })
+    } catch (error) {
+      const { message, code } = error as Error & { code?: string }
+      if (!controller.signal.aborted) setIssue(issues[code ?? message] ?? message)
+    } finally {
+      reading.current = null
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+  function inspectPaths(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const { start, end, until } = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
     if (!start || !end || end < start || (until && until < end)) {
       setIssue('请完整填写起点日期段，追踪截止日不能早于起点结束日。')
       return
     }
-    setIssue('')
-    setBusy(true)
-    try {
-      const query = { key: task, start, end, until: until || undefined }
-      const plan = await sendRequest<CascadePlan>('cascades/preview', session, query)
-      if (plan.source !== source) throw Error('运行库已更换，请重新选择起点。')
-      setPreview({ query, plan, id: crypto.randomUUID() })
-    } catch (error) {
-      const { message, code } = error as Error & { code?: string }
-      const text = code ?? message
-      setIssue(issues[text] ?? message)
-    } finally {
-      setBusy(false)
-    }
+    void inspect({ key: task, start, end, until: until || undefined })
   }
   async function submitSelection(options: RecoveryOptions) {
-    const { query, plan, id } = preview!
+    if (!preview || stale || submitted.current || busy) return
+    const { query, plan, id } = preview
+    if (
+      single &&
+      (!matchesSingle(plan, origin) || options.items.length !== 1 || options.items[0].id !== plan.roots[0])
+    ) {
+      setPreview(undefined)
+      setIssue('仅允许处理原业务日的当前执行，请重新核对。')
+      return
+    }
+    submitted.current = true
     setBusy(true)
     setIssue('')
     try {
-      const result = await sendRequest<{ status: string; recovery?: string }>('cascades/run', session, {
+      const result = await sendRequest<Batch>('cascades/run', session, {
         ...query,
         ...options,
         token: plan.token,
         request_id: id,
       })
-      setTicket(result.recovery ?? '')
-      setSent(result.status)
-      void client.invalidateQueries()
+      if (
+        (result.source && result.source !== source) ||
+        (result.request_id && result.request_id !== id) ||
+        !['applied', 'waiting', 'refresh'].includes(result.status)
+      ) {
+        setSent('unknown')
+      } else {
+        setTicket(result.recovery ?? '')
+        setSent(result.status)
+      }
     } catch (error) {
-      const { message, code } = error as Error & { code?: string }
+      const { message, code } = error as ConnectionIssue
       const text = code ?? message
       setIssue(issues[text] ?? message)
-      // A validation rejection precedes admission. A lost reply may hide a live batch.
-      if (['deadline_passed', 'invalid_deadline', 'missing_deadline', 'ambiguous_deadline'].includes(text)) {
-        setPreview({ query, plan, id: crypto.randomUUID() })
-      } else if (Object.hasOwn(issues, text)) setPreview(undefined)
-      else setSent('unknown')
+      if (definitelyRefused(error as ConnectionIssue)) {
+        submitted.current = false
+        if (['deadline_passed', 'invalid_deadline', 'missing_deadline', 'ambiguous_deadline'].includes(text))
+          setPreview({ query, plan, id: crypto.randomUUID() })
+        else setPreview(undefined)
+      } else setSent('unknown')
     } finally {
       setBusy(false)
+      void client.invalidateQueries()
     }
   }
+  const title = single ? actionName(origin) : '级联重跑'
   return (
     <dialog
-      className="cascadeDesk"
-      aria-label="级联重跑"
+      className={'cascadeDesk' + (single ? ' singleDesk' : '')}
+      aria-label={title}
       ref={dialog}
-      onCancel={(e) => (busy ? e.preventDefault() : close())}
+      onCancel={(e) => (submitted.current && busy ? e.preventDefault() : close())}
     >
       <header className="line">
-        <h2>级联重跑</h2>
+        <h2>{title}</h2>
         <b>{task.task_instance_id}</b>
-        <button disabled={busy} aria-label="关闭级联重跑" onClick={close}>
+        {single && run && (
+          <strong>
+            {task.as_of_date} · v{run.version} #{run.execution_number} · ID {run.execution_id}
+          </strong>
+        )}
+        <button disabled={submitted.current && busy} aria-label={'关闭' + title} onClick={close}>
           <X size={16} />
         </button>
       </header>
-      <form onSubmit={inspectPaths} hidden={!!sent}>
-        <fieldset disabled={busy || !!preview || disabled}>
-          起点业务日
-          <DateRange start={task.as_of_date} end={task.as_of_date} startLabel="起点开始日" endLabel="起点结束日" />
-          <DateControl title="追踪截止日" name="until" />
-          {!preview && <button className="primary">预览影响</button>}
-        </fieldset>
-        {preview && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setPreview(undefined)
-              setIssue('')
-            }}
-          >
-            调整范围
-          </button>
-        )}
-      </form>
-      {disabled && <p role="alert">任务数据已过期，请刷新后重试。</p>}
+      {single && !sent && !submitted.current && (
+        <div className="line">
+          <span role="status">{busy ? '正在核对当前执行…' : '只处理这一个起点。'}</span>
+          {preview && (
+            <button
+              onClick={() => {
+                setSingle(false)
+                setPreview(undefined)
+                setIssue('')
+              }}
+            >
+              转到级联重跑
+            </button>
+          )}
+          {!preview && !busy && (
+            <button onClick={() => void inspect({ key: task, start: task.as_of_date, end: task.as_of_date })}>
+              重新预览本项
+            </button>
+          )}
+        </div>
+      )}
+      {!single && !sent && (
+        <CascadeRange
+          task={task}
+          busy={busy || stale}
+          preview={!!preview}
+          inspectPaths={inspectPaths}
+          adjust={() => {
+            setPreview(undefined)
+            setIssue('')
+          }}
+        />
+      )}
       {issue && <p role="alert">{issue}</p>}
-      {!preview && <p>起点为日期段内已登记的同名任务。追踪截止日留空将检查所有已登记下游，不会生成缺失的任务。</p>}
-      {preview && !sent && !disabled && (
+      {preview && !sent && !stale && (
         <CascadeReview
           plan={preview.plan}
           origin={task}
           initialDate={preview.query.start === preview.query.end ? preview.query.start : task.as_of_date}
           busy={busy}
           submit={submitSelection}
+          single={single ? detail : undefined}
+          requestId={preview.id}
+          close={close}
         />
       )}
-      {preview && sent && (
-        <section className="notice">
-          <p>
-            {sent === 'applied'
-              ? '已生效，请查看本批次的执行进展。'
-              : sent === 'waiting'
-                ? '等待原执行停止，全部确认后再生效。'
-                : sent === 'refresh'
-                  ? '目标已变化。请检查中断结果，再重新预览。'
-                  : '未取得确认，请先核对原请求，避免重复操作。'}
-          </p>
-          <p>请求 ID　{preview.id}</p>
-          {sent !== 'unknown' && (
-            <button
-              onClick={() => {
-                close()
-                changeView({ page: 'overview', tab: 'recoveries', recovery: ticket })
-              }}
-            >
-              总览查看批次
-            </button>
-          )}
-          <button
-            onClick={() => {
-              close()
-              changeView({ page: 'requests', request: preview.id, kind: 'cascade' })
-            }}
-          >
-            查看请求
-          </button>
-        </section>
-      )}
+      {preview && !sent && submitted.current && stale && <p role="status">已提交，等待原请求 {preview.id} 的回执。</p>}
+      {preview && sent && <CascadeReceipt id={preview.id} sent={sent} ticket={ticket} close={close} />}
     </dialog>
   )
 }

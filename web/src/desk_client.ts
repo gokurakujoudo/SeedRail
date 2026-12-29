@@ -1,5 +1,5 @@
 import { definitionJSON, readReply } from './exit_code_json'
-import { type ConnectionIssue, type DeskAccess, stopsReading } from './desk_access'
+import { type ConnectionIssue, type DeskAccess, definitelyRefused, stopsReading } from './desk_access'
 import { useQuery } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
 export type TaskKey = { task_instance_id: string; as_of_date: string }
@@ -216,13 +216,13 @@ export async function sendRequest<T>(
     session?.lifetime?.throwIfAborted()
     signal?.throwIfAborted()
     access?.observe(path, body, result)
-    if (requestId) access?.finish(requestId)
+    if (requestId) access?.received(requestId, result)
     return result
   } catch (error) {
     session?.lifetime?.throwIfAborted()
     signal?.throwIfAborted()
     const issue = error as ConnectionIssue
-    if (requestId && issue.status && issue.status < 500) access?.finish(requestId)
+    if (requestId && definitelyRefused(issue)) access?.finish(requestId)
     if (requestId && issue.status === 0) issue.message = '连接中断，提交结果未确认。请按原请求号核对回执。'
     if (access) access.reject(path, body, issue, page, requestId)
     else if (session && !path.startsWith('session') && stopsReading(issue))

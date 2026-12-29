@@ -67,6 +67,12 @@ it(
     }
     const data = startDesk('tasks')
     data['instances/detail'] = { ...taskRow, state: 'Running', actions: ['interrupt'] }
+    data.executions = {
+      ...observed,
+      items: [
+        { ...initialRun, execution_id: 2, execution_number: 2, state: 'Running', finished_at: null, exit_code: null },
+      ],
+    }
     data.control = { status: 'stopping', execution_id: 2 }
     const trigger = await screen.findByRole('button', { name: '中断运行' }, { timeout: 5500 })
     await waitFor(() => expect((trigger as HTMLButtonElement).disabled).toBe(false))
@@ -161,6 +167,9 @@ it('keeps the original task until the new version invalidates an open dialog', a
     group: null,
     owner: 'Alice',
     active_id: null,
+    latest_id: 1,
+    state: 'Failure',
+    priority: 3000,
     not_before: null,
     actions: ['force_rerun'],
     dependencies: { target: fridayKey, required: 'Success' },
@@ -173,12 +182,12 @@ it('keeps the original task until the new version invalidates an open dialog', a
     items: [{ ...initialRun, worker: null, exit_code: null, inputs: [], assignments: [] }],
   }
   await screen.findByText(/未登记/)
-  fireEvent.click(await screen.findByRole('button', { name: '强制重跑' }))
-  await screen.findByText(/重复写入/)
+  fireEvent.click(await screen.findByRole('button', { name: '强制一次' }))
+  fireEvent.click(await screen.findByLabelText('已核对重复写入风险'))
   data['instances/detail'] = { ...paused, version: 1, dependencies: null, decision: null }
   await refreshView()
   await screen.findByText(/版本已变更/)
-  expect((screen.getByText('确认强制重跑') as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByText('确认强制一次') as HTMLButtonElement).disabled).toBe(true)
   fireEvent(screen.getByRole('dialog'), new Event('cancel'))
   data.instances = new Error()
   await refreshView()

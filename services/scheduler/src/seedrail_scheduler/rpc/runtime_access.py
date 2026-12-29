@@ -113,27 +113,25 @@ class RuntimeAccess:
             for key, item in zip(keys, record.candidates, strict=True)
         )
 
-    def read_task(self, t: TaskInstance) -> dict[str, Any]:
+    def read_task(self, t: TaskInstance, *, detail: bool = False) -> dict[str, Any]:
         """Remove unrelated inputs and protected details.
 
         :param t: Current runtime task.
+        :param detail: Whether the caller requested the individual task view.
         :returns: Status or authorized detail.
         :raises ProtocolError: The task is outside the selected scope.
         """
         if not self.permits_task(t):
             raise ProtocolError("unknown_instance", 404)
-        row: dict[str, Any] = self.view.read_instance(t)
-        key = t.spec.key
+        write = self.permits_task(t, write=True)
+        full = self.permits_task(t, True)
+        row: dict[str, Any] = self.view.read_instance(t, controls=detail and write and full)
         if "" not in self.grants["task_view"]:
             row["workers"] = []
-        row["can_recover"] = (
-            self.permits_task(t, write=True)
-            and t.spec.task_id != "seeder"
-            and not self.is_temporary_task(key)
-        )
-        if not self.permits_task(t, write=True):
+        row["can_recover"] = write and t.spec.task_id != "seeder" and row["owner"] is None
+        if not write:
             row["actions"] = []
-        if not self.permits_task(t, True):
+        if not full:
             for field in (
                 "dependencies",
                 "decision",
@@ -153,7 +151,8 @@ class RuntimeAccess:
                 for e in (*row["inputs"], *(t.decision.evidence if t.decision else ()))
             ):
                 row.update(dependencies=None, decision=None, inputs=[], restricted=True)
-                row["reason"] = "restricted_dependency"
+                if row["reason"] != "switching":
+                    row["reason"] = "restricted_dependency"
             row["inputs"] = [self.view.describe_input(fact) for fact in row["inputs"]]
             if "mark_as_success" in row["actions"] or "abolish" in row["actions"]:
                 row["release_candidates"] = self.list_releases(t)

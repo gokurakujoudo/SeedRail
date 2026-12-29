@@ -75,13 +75,20 @@ it('rejects a recycled execution ID from another runtime', async () => {
 })
 
 function replaceQuotes(net: ReturnType<typeof makeNetwork>) {
-  net.data['instances/detail'] = { ...taskRow, key: fridayKey, version: 1, latest_id: 62, active_id: null }
+  net.data['instances/detail'] = {
+    ...taskRow,
+    key: fridayKey,
+    version: 1,
+    state: 'Failure',
+    latest_id: 62,
+    active_id: null,
+  }
   net.data.executions = {
     ...observed,
     items: [
-      { ...initialRun, execution_id: 44, execution_number: 3, state: 'Success', inputs: [] },
-      { ...initialRun, execution_id: 45, execution_number: 4, inputs: [] },
-      { ...initialRun, execution_id: 62, version: 1, inputs: [] },
+      { ...initialRun, key: fridayKey, execution_id: 44, execution_number: 3, state: 'Success', inputs: [] },
+      { ...initialRun, key: fridayKey, execution_id: 45, execution_number: 4, inputs: [] },
+      { ...initialRun, key: fridayKey, execution_id: 62, version: 1, inputs: [] },
     ],
   }
 }
@@ -93,7 +100,8 @@ it('opens the exact Friday execution used to release Monday valuation even after
   await click(/quotes .*#3/)
   const prior = await screen.findByRole('button', { name: /#3 · v0/ })
   await waitFor(() => expect(prior.getAttribute('aria-pressed')).toBe('true'))
-  expect(screen.getByText(/人工操作.*当前版本 v1/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: '转到当前' })).toBeTruthy()
+  expect(document.querySelector('.executionTarget')?.textContent).toMatch(/v0 #3.*ID 44.*v1 #1.*ID 62/)
   await waitFor(() => expect(net.handle.mock.calls.some(([p]) => p.includes('executions/44/logs'))).toBe(true))
   expect(net.handle.mock.calls.some(([p]) => p.includes('executions/62/logs'))).toBe(false)
   await click(/quotes .*要求/)
@@ -103,7 +111,7 @@ it('opens the exact Friday execution used to release Monday valuation even after
 it('never falls back to the latest logs if an old execution or version is unavailable', async () => {
   const net = showPage('page=tasks&id=valuation.A&date=2026-02-09&source=run-a&run=499')
   net.data['instances/detail'] = { ...taskRow, can_recover: true }
-  const cascadeDisabled = () => screen.getByRole('button', { name: '级联重跑' }).hasAttribute('disabled')
+  const cascadeDisabled = () => screen.queryByRole('button', { name: '级联重跑' }) === null
   await screen.findByText(/找不到指定执行/)
   expect(cascadeDisabled()).toBe(true)
   expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)

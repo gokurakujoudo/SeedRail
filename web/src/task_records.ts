@@ -9,7 +9,10 @@ export type TaskRecord = {
   restricted?: boolean
   owner?: string
   group: string
-  active_id: number
+  active_id: number | null
+  normal_retries?: number
+  remaining_retries?: number | null
+  registered_deadline?: string | null
   latest_id: number
   can_recover?: boolean
   state: string
@@ -34,6 +37,8 @@ export type RepairObservation = {
   correction_count: number
 }
 export type ExecutionFact = {
+  dispatch_seq?: number
+  instance_state?: string | null
   dispatch_priority?: number
   repair?: RepairObservation
   repair_timeout?: number | null

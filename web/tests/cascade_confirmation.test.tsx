@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionContext } from '../src/desk_client'
 import { CascadeLauncher } from '../src/recovery/cascade_workspace'
-import { makeNetwork, observed, profile, taskKey } from './monitor_fixture'
+import { matchesRequirement, describeRequirement } from '../src/desk_client'
+import { ExecutionOutcome } from '../src/execution_outcome'
+import { makeNetwork, observed, profile, taskKey, logTime } from './monitor_fixture'
 
 const quote = {
   id: 8,
@@ -116,7 +118,7 @@ it('can extend a released publication only when pausing it restores the original
   fireEvent.change(mode, { target: { value: 'paused' } })
   fireEvent.click(extend)
   await click('核对 2 项')
-  data['cascades/run'] = { status: 'applied' }
+  data['cascades/run'] = { status: 'applied', recovery: 'recovery-id' }
   await click('确认级联重跑')
   await screen.findByText(/已生效/)
   const sent = handle.mock.calls.find(([path]) => path.endsWith('/run'))!
@@ -141,6 +143,7 @@ it('uses the cascade reason when an extended deadline exceeds the supported date
   await click('确认级联重跑')
   await screen.findByText(/延期超出可用日期范围/)
   expect(screen.queryByText('查看请求')).toBeNull()
+  expect((screen.getByRole('button', { name: '确认级联重跑' }) as HTMLButtonElement).disabled).toBe(true)
   await click('返回调整')
   expect(screen.getByText('已选 2 项')).toBeTruthy()
 })
@@ -151,10 +154,11 @@ it('allows a deadline correction without losing selected consumers or looking up
   await click('确认级联重跑')
   await screen.findByText(/仍有任务已过/)
   expect(screen.queryByText('查看请求')).toBeNull()
+  expect((screen.getByRole('button', { name: '确认级联重跑' }) as HTMLButtonElement).disabled).toBe(true)
   await click('返回调整')
   fireEvent.change(screen.getByLabelText('延长分钟'), { target: { value: '90' } })
   await click('核对 2 项')
-  data['cascades/run'] = { status: 'applied' }
+  data['cascades/run'] = { status: 'applied', recovery: 'recovery-id' }
   await click('确认级联重跑')
   await screen.findByText(/已生效/)
   const requests = handle.mock.calls.filter(([p]) => p.endsWith('/run')).map(([, o]) => JSON.parse(String(o.body)))
@@ -173,7 +177,7 @@ it('offers an hour from the local clock, validates priority and leaves zero as a
   const time = (screen.getByLabelText('目标时刻') as HTMLInputElement).value
   expect(Math.abs(Date.parse(time.replace(' ', 'T')) - Date.now() - 3600000)).toBeLessThan(30000)
   await click('核对 2 项')
-  data['cascades/run'] = { status: 'applied' }
+  data['cascades/run'] = { status: 'applied', recovery: 'recovery-id' }
   await click('确认级联重跑')
   await screen.findByText(/已生效/)
   const [, opts] = handle.mock.calls.find(([p]) => p.endsWith('/run'))!
@@ -204,4 +208,35 @@ it('stops before confirmation when adding minutes would produce an unsupported b
   fireEvent.change(screen.getByLabelText('延长分钟'), { target: { value: '5000000000' } })
   expect((screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByRole('alert').textContent).toContain('日期范围')
+})
+it('distinguishes exact cash checks from success and failure groups, including previous manual corrections', () => {
+  expect(matchesRequirement('SuccessGroup', 'ManuallySucceeded')).toBe(true)
+  expect(matchesRequirement('FailureGroup', 'Abolished')).toBe(true)
+  expect(matchesRequirement('Success', 'ManuallySucceeded')).toBe(false)
+  expect(matchesRequirement(['Overdue', 'Error'], 'Error')).toBe(true)
+  expect(describeRequirement(['Skipped', 'Failure'])).toBe('Skipped / Failure')
+  expect(describeRequirement('SuccessGroup')).toContain('含人工确认')
+  expect(describeRequirement('FailureGroup')).toContain('失败组')
+  expect(describeRequirement('Success')).toContain('仅 Success')
+  render(
+    <ExecutionOutcome
+      run={
+        {
+          state: 'ManuallySucceeded',
+          outcome: 'Failure',
+          corrections: [
+            {
+              at: logTime,
+              principal: 'alice',
+              reason: 'Published NAV verified',
+              previous: 'Failure',
+              state: 'ManuallySucceeded',
+            },
+          ],
+        } as any
+      }
+    />,
+  )
+  expect(screen.getByText(/原始结果 Failure/)).toBeTruthy()
+  expect(screen.getByText(/Published NAV verified/)).toBeTruthy()
 })

@@ -83,10 +83,12 @@ it.each(['Success', 'Cancelled'])(
     await click('查看 market')
     await click('下一页')
     const stop = { status: 'stopping', request_id: 'stop-valuation', source: observed.source, execution_id: 1 }
+    vi.stubGlobal('crypto', { randomUUID: () => stop.request_id })
     net.data.control = stop
     net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, finished_at: null } }
     await click('停止执行')
     await screen.findByText(/等待 Worker 确认/)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '停止执行' }).disabled).toBe(true)
     const activity = net.data.workers as { current: Record<string, unknown>[] }
     net.data.workers = { ...activity, current: [] }
     net.data['operations/stop-valuation'] = { ...stop, execution: { ...initialRun, state, outcome: state } }
@@ -100,6 +102,7 @@ it.each(['Success', 'Cancelled'])(
 it('retains a natural success in the stop notice if the operator has since abolished the price', async () => {
   const net = openWorker()
   const stop = { status: 'stopping', request_id: 'quote-stop', source: observed.source, execution_id: 1 }
+  vi.stubGlobal('crypto', { randomUUID: () => stop.request_id })
   net.data.control = stop
   net.data['operations/quote-stop'] = {
     ...stop,
@@ -130,7 +133,7 @@ it('never treats an outdated or uncertain stop as a cancellation', async () => {
   net.data.control = { status: 'accepted' }
   await click('停止执行')
   await screen.findByText(/已受理停止请求/)
-  net.data.control = { status: 'pending' }
+  net.data.control = { status: 'confirmation_required' }
   await click('停止执行')
   await screen.findByText(/结果待核实/)
   net.data.control = new Error()
@@ -145,6 +148,38 @@ it('never treats an outdated or uncertain stop as a cancellation', async () => {
   expect(new URLSearchParams(location.hash.slice(1)).get('request')).toBe(sent.request_id)
   expect(writes()).toHaveLength(original.length)
 })
+it('keeps a pending stop attached to the exact dispatch until the request is resolved', async () => {
+  const net = openWorker()
+  await click('查看 market')
+  net.data.control = { status: 'pending_lookup' }
+  await click('停止执行')
+  await screen.findByText(/原请求的结果尚未核实/)
+  expect(vi.mocked(window.confirm).mock.calls[0][0]).toContain('ID 1 · 派发序号 2')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '停止执行' }).disabled).toBe(true)
+  const operations = net.handle.mock.calls.filter(([path, opts]) => path === '/v1/operations' && opts.method === 'POST')
+  expect(operations).toHaveLength(1)
+  const submitted = JSON.parse(String(operations[0][1].body))
+  net.data.operations = {
+    items: [
+      {
+        ...observed,
+        request_id: submitted.request_id,
+        kind: 'operation',
+        at: observed.observed_at,
+        key: taskKey,
+        action: 'cancel',
+        status: 'pending_lookup',
+      },
+    ],
+    total: 1,
+  }
+  net.data['operations/' + submitted.request_id] = { request_id: submitted.request_id, status: 'pending_lookup' }
+  await click(/核对原请求/)
+  await screen.findByText('原回执', { exact: false })
+  expect(screen.getByText(/原请求的结果尚未核实/)).toBeTruthy()
+  expect(location.hash).toContain('request=' + submitted.request_id)
+})
+
 it('limits a read-only snapshot to eligible Worker rows', async () => {
   const net = openWorker(true)
   net.data.workers = {

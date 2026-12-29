@@ -1,13 +1,22 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { makeNetwork, taskKey, taskRow, observed, logTime } from './monitor_fixture'
+import { makeNetwork, taskKey, taskRow, observed, logTime, initialRun } from './monitor_fixture'
 import { SessionGate } from '../src/session_gate'
-import { matchesRequirement, describeRequirement } from '../src/desk_client'
-import { ExecutionOutcome } from '../src/execution_outcome'
 
 const day = taskKey.as_of_date
 const task = { ...taskRow, state: 'Running', can_recover: true, actions: ['interrupt'] }
+const active = {
+  ...initialRun,
+  key: taskKey,
+  state: 'Running',
+  execution_id: 2,
+  execution_number: 2,
+  finished_at: null,
+  stop_pending: false,
+  exit_code: null,
+  corrections: [],
+}
 const item = {
   id: 2,
   key: taskKey,
@@ -78,6 +87,7 @@ beforeEach(() => {
     this.open = false
   }
   net.data['instances/detail'] = task
+  net.data.executions = { ...observed, items: [initialRun, active] }
   net.data['cascades/preview'] = plan
   net.data['cascades/run'] = { status: 'waiting' }
   history.replaceState({}, '', '/#page=tasks')
@@ -196,8 +206,17 @@ it(
   'captures the exact execution, effective state and correction count before a manual correction',
   { timeout: 15000 },
   async () => {
+    const failed = {
+      ...active,
+      state: 'Failure',
+      finished_at: logTime,
+      outcome: 'Error',
+      corrections: [{ at: logTime, principal: 'Alice', previous: 'Error', state: 'Failure', reason: 'NAV' }],
+    }
+    net.data.executions = { ...observed, items: [initialRun, failed] }
     net.data['instances/detail'] = {
       ...task,
+      active_id: null,
       state: 'Failure',
       actions: ['mark_as_success'],
       correction_count: 1,
@@ -234,7 +253,7 @@ it('leaves an in-flight stop visible but unselectable and shows a refresh warnin
   net.data['cascades/run'] = { status: 'refresh' }
   await click('级联重跑')
   await click('预览影响')
-  await screen.findByText(/A stop is already pending/)
+  await screen.findByText(/正在等待停止确认/)
   expect((screen.getByLabelText(/^NAV ·/) as HTMLButtonElement).disabled).toBe(true)
   await click('核对 1 项')
   await click('确认级联重跑')
@@ -266,35 +285,4 @@ it('never selects another day of the same valuation by default in a multi-day se
   expect(screen.getByText('已直接放行')).toBeTruthy()
   fill(/^初态 valuation/, 'paused')
   expect(screen.getByText(/恢复后重新检查原时间和依赖/)).toBeTruthy()
-})
-it('distinguishes exact cash checks from success and failure groups, including previous manual corrections', () => {
-  expect(matchesRequirement('SuccessGroup', 'ManuallySucceeded')).toBe(true)
-  expect(matchesRequirement('FailureGroup', 'Abolished')).toBe(true)
-  expect(matchesRequirement('Success', 'ManuallySucceeded')).toBe(false)
-  expect(matchesRequirement(['Overdue', 'Error'], 'Error')).toBe(true)
-  expect(describeRequirement(['Skipped', 'Failure'])).toBe('Skipped / Failure')
-  expect(describeRequirement('SuccessGroup')).toContain('含人工确认')
-  expect(describeRequirement('FailureGroup')).toContain('失败组')
-  expect(describeRequirement('Success')).toContain('仅 Success')
-  render(
-    <ExecutionOutcome
-      run={
-        {
-          state: 'ManuallySucceeded',
-          outcome: 'Failure',
-          corrections: [
-            {
-              at: logTime,
-              principal: 'alice',
-              reason: 'Published NAV verified',
-              previous: 'Failure',
-              state: 'ManuallySucceeded',
-            },
-          ],
-        } as any
-      }
-    />,
-  )
-  expect(screen.getByText(/原始结果 Failure/)).toBeTruthy()
-  expect(screen.getByText(/Published NAV verified/)).toBeTruthy()
 })

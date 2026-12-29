@@ -16,6 +16,7 @@ export const profile = {
   must_change: false,
 }
 export const initialRun = {
+  key: taskKey,
   execution_id: 1,
   execution_number: 1,
   version: 0,
@@ -51,6 +52,7 @@ export const taskRow = {
   version: 0,
   owner: null,
   active_id: 2,
+  correction_count: 0,
   latest_id: 2,
   reason: 'waiting_for_worker',
   state: 'Ready',
@@ -84,7 +86,19 @@ export function makeNetwork() {
     'instances/detail': taskRow,
     executions: {
       ...observed,
-      items: [initialRun, { ...initialRun, execution_id: 2, execution_number: 2, state: 'Ready', stop_pending: false }],
+      items: [
+        initialRun,
+        {
+          ...initialRun,
+          execution_id: 2,
+          execution_number: 2,
+          state: 'Ready',
+          stop_pending: false,
+          finished_at: null,
+          started_at: null,
+          exit_code: null,
+        },
+      ],
     },
     workers: { ...observed, items: [workerRow] },
     operations: { items: [receipt] },
@@ -114,7 +128,43 @@ export function makeNetwork() {
     const addr = new URL(path, 'http://desk'),
       key = addr.pathname.slice(4)
     let row = key === 'session/bind' ? (data[key] ?? data.session) : data[key]
-    if (key === 'operations' && opts.method === 'POST') row = data.control ?? receipt
+    if (key === 'operations' && opts.method === 'POST') {
+      const posted = JSON.parse(String(opts.body))
+      row = data.control ?? { ...receipt, request_id: posted.request_id, key: posted.key, action: posted.action }
+      if (typeof row === 'function') row = row(addr)
+      if (row && typeof row === 'object' && !(row instanceof Error || row instanceof Response)) {
+        const reported = row as Partial<typeof receipt>
+        if (['pending_lookup', 'confirmation_required'].includes(reported.status ?? '')) {
+          row = { request_id: posted.request_id, ...reported }
+        } else {
+          row = {
+            source: observed.source,
+            request_id: posted.request_id,
+            action: posted.action,
+            key: posted.key,
+            execution_id:
+              reported.status === 'rejected'
+                ? null
+                : (posted.guarded_binding?.execution_id ?? posted.expected_execution_id ?? 2),
+            ...reported,
+          }
+        }
+      }
+    }
+    if (
+      key === 'cascades/run' &&
+      row &&
+      typeof row === 'object' &&
+      !(row instanceof Error || row instanceof Response)
+    ) {
+      const posted = JSON.parse(String(opts.body))
+      const plan = data['cascades/preview'] as { source: string; items: { id: number; key: typeof taskKey }[] }
+      const items = posted.items.map(({ id }: { id: number }) => ({
+        id,
+        key: plan.items.find((item) => item.id === id)?.key,
+      }))
+      row = { source: plan.source, request_id: posted.request_id, items, ...row }
+    }
     if (!row && key.endsWith('/logs'))
       row = {
         ...observed,

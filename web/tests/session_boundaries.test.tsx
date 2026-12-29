@@ -34,7 +34,21 @@ beforeEach(() => {
     this.open = false
   }
   net.data['instances/detail'] = { ...taskRow, latest_id: 41, active_id: 41 }
-  net.data.executions = { ...observed, items: [{ ...initialRun, execution_id: 41, key: taskKey }] }
+  net.data.executions = {
+    ...observed,
+    items: [
+      {
+        ...initialRun,
+        execution_id: 41,
+        key: taskKey,
+        state: 'Ready',
+        started_at: null,
+        finished_at: null,
+        exit_code: null,
+        stop_pending: false,
+      },
+    ],
+  }
   net.data[log] = { ...line, data: btoa('private-41'), next_offset: 10 }
 })
 

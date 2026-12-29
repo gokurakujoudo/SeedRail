@@ -44,13 +44,23 @@ function showTask(temporary = false) {
     ...taskRow,
     version: 3,
     priority: temporary ? 2002 : 3002,
-    latest_id: 3,
-    active_id: null,
+    latest_id: 4,
+    active_id: temporary ? 4 : null,
     owner: temporary ? 'Alice' : null,
     actions: [temporary ? 'mark_as_ready' : 'force_rerun'],
     state: temporary ? 'Paused' : 'Failure',
   }
-  net.data.executions = { ...observed, items: [...runs, { ...runs[2], execution_id: 4, execution_number: 2 }] }
+  const latest = { ...runs[2], execution_id: 4, execution_number: 2 }
+  const paused = {
+    ...latest,
+    state: 'Paused',
+    worker: null,
+    assignments: [],
+    started_at: null,
+    finished_at: null,
+    exit_code: null,
+  }
+  net.data.executions = { ...observed, items: [...runs, temporary ? paused : latest] }
   history.replaceState({}, '', '/#page=tasks&id=valuation.A&date=2026-02-09&source=run-a')
   render(<SessionGate />)
   return net
@@ -94,11 +104,12 @@ it('compares authorized attempt versions once each and leaves the selected execu
 
 it('sends an explicit zero for a fresh forced version and never promises a retry', async () => {
   const net = showTask()
-  await click('强制重跑')
+  await click('强制一次')
   change('临时优先级', '0')
   expect(screen.getByText(/新建 v4/)).toBeTruthy()
-  expect(screen.getByText(/不自动重试/)).toBeTruthy()
-  await click('确认强制重跑')
+  expect(screen.getByRole('dialog').textContent).toContain('不自动重试')
+  fireEvent.click(screen.getByLabelText('已核对重复写入风险'))
+  await click('确认强制一次')
   await waitFor(() =>
     expect(net.handle.mock.calls.find(([p, o]) => p.endsWith('operations') && o.method === 'POST')?.[1].body).toContain(
       '"priority":0',

@@ -135,7 +135,9 @@ Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/op
 
 刷新时，若同一行换成另一条执行或同一次执行的新派发，停止按钮不会继承原按钮的键盘焦点。只有 `cancel` 可携带 `guarded_binding`。收到 `stopping` 后，页面每 4 秒按原请求 ID 查询回执，直到原执行结束。此时页面显示实际终态，期间不会重发停止指令。
 
-临时任务优先级默认 2000，可选 1000 至 8000。正式任务和 Seeder 默认 3000，可选 0 至 9999。人工放行或强制重跑时可传入 `priority`。改变数值时换版，不填则沿用当前值。Force Rerun 只执行一次。参见[调度规则](scheduler-runtime.md)和[历史补登记](historical-seeds.md)。
+在任务详情中直接放行、强制一次、人工标记成功或废弃成功结果时，Web 除了核对来源和版本，还向 `POST /v1/operations` 传入所见的 `expected_execution_id`、`expected_state` 和 `expected_correction`。即使版本相同，只要最近执行、有效状态或修正次数变了，旧确认就不能沿用。中断核对执行 ID。普通取消仍针对同一版本的当前活动执行。
+
+临时任务优先级默认 2000，可选 1000 至 8000。正式任务和 Seeder 默认 3000，可选 0 至 9999。直接放行或强制一次可传入 `priority`。与当前有效值不同时换版，留空沿用有效值。核对回执中的 `previous_priority`、`priority` 和 `remaining_retries`。强制一次创建新执行，失败后无自动重试。参见[调度规则](scheduler-runtime.md)和[历史补登记](historical-seeds.md)。
 
 正式 Seed 和离线发布不能覆盖已有临时任务。若模板生成的逻辑键与临时任务重合，接续预览将冲突项标为 `blocked`，提交时拒绝整批。
 
@@ -143,6 +145,7 @@ Worker 节点页每 4 秒更新。停止当前业务执行时，向 `POST /v1/op
 
 - Management 先确认目标运行库并写入请求与审计，再发命令。无法完成前置检查时不发送。Scheduler 把人工回执与帧放入同一事务。相同用户、相同请求 ID 和相同内容只生效一次，换内容会冲突。业务拒绝同样保留回执，检查 `status` 和 `reason`。
 - `pending_lookup` 表示请求已登记，结果未知。服务每 5 秒只查回执。若原运行库确认没有记录，会返回 `confirmation_required`。人工核对后才可用原请求体加 `reconfirm=true` 再次提交。运行库来源改变时不能凭新库缺少记录判断旧操作未执行。
+- 写入后若收到 `403 grants_changed`，调度器可能已经受理。重新核验身份和权限，在原运行库查回执。若权限已变，页面仅保留核对提醒，不带出旧任务和请求号。
 - `stopping` 表示 Scheduler 已请求停止，容量仍保留。查回执的 `execution` 和审计的 `stop_resolved` 确认原执行最终结果。若业务命令已先自然结束，保留自然结果。取消生效记 Cancelled，中断生效记 Interrupted。若查询前已经人工修正，`state` 是修正后的有效状态，`outcome` 和 `exit_code` 保留 Worker 的实际结果。
 - 详见[调度规则](scheduler-runtime.md)、[真实持仓核对测试](../services/management/tests/integration/test_holdings_desk.py)和[中断恢复测试](../services/management/tests/unit/monitor/test_desk_actions.py)。
 

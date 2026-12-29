@@ -30,6 +30,21 @@ export function AccessNotice({ access, page }: { access?: DeskAccess; page: stri
       </aside>
     )
   if (!refused) {
+    if (access?.snapshot().recheck)
+      return (
+        <aside className="accessNotice" role="alert">
+          <strong>权限变化前有请求可能已受理，请先到“我的请求”核对，避免重复提交。</strong>
+          {page === 'requests' ? (
+            <button type="button" onClick={() => access.acknowledgeCheck()}>
+              我已核对
+            </button>
+          ) : (
+            <button type="button" onClick={() => changeView({ page: 'requests' })}>
+              查看我的请求
+            </button>
+          )}
+        </aside>
+      )
     const pending = access?.snapshot().uncertain
     if (!pending?.length) return null
     return (

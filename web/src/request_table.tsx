@@ -17,6 +17,7 @@ import { DateRange } from './date_range'
 import { StatusBadge } from './desk_labels'
 import { ReceiptDetail } from './request_records'
 import './request_table.css'
+import { recoveryIds } from './operation_receipts'
 
 type RequestItem = {
   key: TaskKey
@@ -115,6 +116,7 @@ function BatchDetails({ row }: { row: Report }) {
             </span>
           )}
           <span>{t.reason}</span>
+          {row.kind === 'cascade' && t.id != null && <span>{recoveryIds(t.id, t.execution_id, row.status)}</span>}
           {t.execution_id && row.source && (
             <button onClick={() => openTask(t.key, row.source, {}, t.execution_id)}>
               {row.kind === 'seed' ? '原执行' : '执行'} {showExecution(t.execution_number)} · 查看实例
@@ -145,13 +147,12 @@ function RequestTable({ deepLink, kind }: { deepLink?: string; kind: string }) {
   const checking = pending && !generation && filters.get('request_id') === deepLink
   const page = records.error ? undefined : records.data
   const verified =
-    checking && !page?.partial
-      ? page?.items.filter(
-          (r) => r.request_id === deepLink && r.kind === kind && !!pending.source && r.source === pending.source,
-        )
+    checking && !page?.partial && pending.source
+      ? page?.items.filter((r) => r.request_id === deepLink && r.kind === kind && r.source === pending.source)
       : undefined
-  const data = !checking ? page : verified?.length === 1 ? { items: verified, total: 1, partial: false } : undefined
-  const receipt = verified?.length === 1 ? verified[0] : undefined
+  const match = verified?.length === 1 ? verified[0] : undefined
+  const receipt = match && access?.matches(match.request_id, match) ? match : undefined
+  const data = !checking ? page : receipt ? { items: [receipt], total: 1, partial: false } : undefined
   useEffect(() => {
     if (receipt) access?.finish(receipt.request_id, receipt)
   }, [access, receipt])

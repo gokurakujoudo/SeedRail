@@ -1,4 +1,12 @@
+import type { TaskKey } from './desk_client'
+import { expectReceipt, matchesReceipt, type Expectation } from './operation_receipts'
+
 export type ConnectionIssue = Error & { status?: number; code?: string }
+
+// A final session check can fail after the scheduler has committed the write.
+export function definitelyRefused({ status, code }: ConnectionIssue) {
+  return status !== undefined && status >= 400 && status < 500 && !(status === 403 && code === 'grants_changed')
+}
 
 export function isTransient(issue: unknown) {
   const { status, code } = (issue ?? {}) as ConnectionIssue
@@ -36,6 +44,7 @@ type Outstanding = { id: string; kind: 'operation' | 'seed' | 'cascade'; source?
 type AccessState = {
   revision: number
   offline?: number
+  recheck?: boolean
   refused: Record<string, Refusal>
   uncertain: Outstanding[]
 }
@@ -47,12 +56,19 @@ export function verifyAccess() {
 // One binding owns one controller. A new page generation cannot reuse an old
 // request, a pending confirmation or a partially decoded log stream.
 export class DeskAccess {
-  constructor(readonly binding: number) {}
+  constructor(
+    readonly binding: number,
+    recheck = false,
+  ) {
+    if (recheck) this.current.recheck = true
+  }
   private current: AccessState = { revision: 0, refused: {}, uncertain: [] }
   private pending = new Map<string, Outstanding>()
+  private operations = new Map<string, Expectation>()
   private subscriptions = new Set<() => void>()
   private lastSeen = Date.now()
   private catalogUnavailable = false
+  private checkingPage?: string
   private source?: string
   private controller = new AbortController()
   page = ''
@@ -61,6 +77,12 @@ export class DeskAccess {
     return this.controller.signal
   }
   snapshot = () => this.current
+  needsRecheck() {
+    return this.pending.size > 0 || !!this.current.recheck
+  }
+  acknowledgeCheck() {
+    this.update({ ...this.current, recheck: false })
+  }
   subscribe = (receive: () => void) => {
     this.subscriptions.add(receive)
     return () => {
@@ -75,7 +97,12 @@ export class DeskAccess {
     this.catalogUnavailable = false
     this.controller.abort()
     this.controller = new AbortController()
-    this.update({ revision: this.current.revision + 1, refused, uncertain: [...this.pending.values()] })
+    this.update({
+      revision: this.current.revision + 1,
+      refused,
+      recheck: this.current.recheck,
+      uncertain: [...this.pending.values()],
+    })
   }
   suspend() {
     if (!this.current.offline) this.update({ ...this.current, offline: this.lastSeen })
@@ -86,6 +113,10 @@ export class DeskAccess {
     // Keep the editor mounted until the user explicitly chooses to reload.
     if (this.catalogUnavailable && !retry) return
     const refused = { ...this.current.refused }
+    if (this.checkingPage) {
+      delete refused[this.checkingPage]
+      this.checkingPage = undefined
+    }
     if (retry && refused[this.page]) delete refused[this.page]
     else if (!this.current.offline) return
     this.reset(refused)
@@ -116,16 +147,49 @@ export class DeskAccess {
     if (!body || typeof body !== 'object' || !('request_id' in body) || typeof body.request_id !== 'string') return
     const id = body.request_id
     const source = this.source
-    if (path === 'operations') this.pending.set(id, { id, kind: 'operation', source })
-    else if (path === 'seeders/history' && 'confirmation' in body && body.confirmation)
-      this.pending.set(id, { id, kind: 'seed', source })
-    else if (path === 'cascades/run') this.pending.set(id, { id, kind: 'cascade', source })
-    else return
+    const seed = path === 'seeders/history' && 'confirmation' in body && body.confirmation
+    if (path !== 'operations' && path !== 'cascades/run' && !seed) return
+    if (this.current.recheck)
+      throw Object.assign(Error('权限变化前有请求可能已受理，请先到“我的请求”核对。'), { status: 409 })
+    if (seed) this.pending.set(id, { id, kind: 'seed', source })
+    else {
+      const target = expectReceipt(path, body)
+      if (target.key && this.awaiting(target.key)) throw Error('同一实例的请求待核实，请先核对原回执。')
+      this.operations.set(id, target)
+      this.pending.set(id, { id, kind: path === 'operations' ? 'operation' : 'cascade', source })
+    }
     return id
   }
-  finish(id: string, receipt?: { source?: string; kind?: string }) {
+  awaiting(key: TaskKey) {
+    for (const [id, { key: task }] of this.operations) {
+      if (
+        task &&
+        this.pending.get(id)?.source === this.source &&
+        key.task_instance_id === task.task_instance_id &&
+        key.as_of_date === task.as_of_date
+      )
+        return id
+    }
+  }
+  received(id: string, reply: unknown) {
     const item = this.pending.get(id)
-    if (receipt && (item?.kind !== receipt.kind || (item?.source && item.source !== receipt.source))) return
+    if (!item || item.kind === 'seed') return this.finish(id)
+    const mismatch = !matchesReceipt(item, this.operations.get(id), reply)
+    if (mismatch || (reply as { status?: string }).status === 'pending_lookup') {
+      if (!this.current.uncertain.some((entry) => entry.id === id))
+        this.update({ ...this.current, uncertain: [...this.current.uncertain, item] })
+      if (mismatch) throw Error('回执与原请求不符，请按原请求号核对。')
+    } else this.finish(id)
+  }
+  matches(id: string, receipt: { source?: string; kind?: string; status?: string }) {
+    const item = this.pending.get(id)
+    if (!item) return true
+    if (item.kind === 'seed') return item.kind === receipt.kind && (!item.source || item.source === receipt.source)
+    return matchesReceipt(item, this.operations.get(id), receipt, true)
+  }
+  finish<T extends { source?: string; kind?: string; status?: string }>(id: string, receipt?: T) {
+    if (receipt && (!this.matches(id, receipt) || receipt.status === 'pending_lookup')) return
+    this.operations.delete(id)
     this.pending.delete(id)
     if (this.current.uncertain.some((entry) => entry.id === id))
       this.update({ ...this.current, uncertain: this.current.uncertain.filter((entry) => entry.id !== id) })
@@ -147,7 +211,11 @@ export class DeskAccess {
     const read = body === undefined || readActions.has(path)
     const uncertain = requestId && (issue.status === 0 || (issue.status ?? 0) >= 500)
     if (issue.code === 'runtime_changed' || issue.code === 'source_changed') this.invalidate(issue.message, true)
-    else if (issue.status === 403 && (read || issue.code === 'grants_changed'))
+    else if (requestId && issue.status === 403 && issue.code === 'grants_changed') {
+      this.checkingPage = this.page
+      this.invalidate(issue.message, false)
+      this.suspend()
+    } else if (issue.status === 403 && (read || issue.code === 'grants_changed'))
       this.invalidate(issue.message, false, page, path)
     else if (uncertain || ((body === undefined || path === 'config/status') && isTransient(issue))) {
       if (path === 'config/status') this.catalogUnavailable = true

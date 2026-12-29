@@ -54,6 +54,13 @@ async function startSession(password) {
 async function releaseExecution(name, sequence, id) {
   await button(name).click()
   await fill('操作原因', '核对持仓')
+  if (name === '强制一次') {
+    assert.equal(await button('确认强制一次').isDisabled(), true)
+    const risk = page.getByLabel('已核对重复写入风险', { exact: true })
+    await risk.focus()
+    await page.keyboard.press('Space')
+    assert.equal(await risk.isChecked(), true)
+  }
   await button('确认' + name).click()
   const execution = page.getByRole('button', { name: new RegExp('#' + sequence + ' · v0.*Success') })
   // The Worker starts a real process tree. Wait for the terminal report separately from UI actions.
@@ -184,7 +191,7 @@ async function repeatHoldings() {
   await startSession('ReconcileDaily28')
   await page.locator('.taskRow').filter({ hasText: 'Success' }).click()
   assert.equal(await page.locator('.taskRow').count(), 3)
-  await releaseExecution('强制重跑', 2, 4)
+  await releaseExecution('强制一次', 2, 4)
   await page.setViewportSize({ width: 390, height: 844 })
   await verifyLogo()
   await button('返回列表').waitFor()

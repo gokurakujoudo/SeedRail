@@ -5,6 +5,19 @@ import { loadSection } from '../src/lazy_section'
 
 afterEach(cleanup)
 
+it('passes the current route to the loaded view and remembers only the module', async () => {
+  const open = vi.fn(async () => ({ id }: { id: string }) => <p>{id}</p>)
+  const Page = loadSection('临时任务', open)
+  const view = render(<Page id="first" />)
+  view.rerender(<Page id="second" />)
+  await screen.findByText('second')
+  expect(screen.queryByText('first')).toBeNull()
+  view.unmount()
+  render(<Page id="third" />)
+  expect(screen.getByText('third')).toBeTruthy()
+  expect(open).toHaveBeenCalledTimes(1)
+})
+
 it('loads on first use and retries a failed module without reloading the account', async () => {
   const open = vi.fn(async () => () => <p>编辑目录</p>).mockRejectedValueOnce(Error('offline'))
   const Directory = loadSection('配置', open)

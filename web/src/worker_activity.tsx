@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUpRight, Server, Square } from 'lucide-react'
 import { StatusBadge } from './desk_labels'
 import {
@@ -70,6 +70,9 @@ export function WorkerList() {
     [offset, page] = useState(0)
   const [notice, report] = useState<string | DeskReceipt>(''),
     [busy, lock] = useState(false)
+  const submitting = useRef(false)
+  const [request, identify] = useState('')
+  const stoppingId = typeof notice === 'object' ? notice.execution_id : undefined
   const path = name ? 'workers?' + new URLSearchParams({ name, offset: String(offset) }) : 'workers'
   const { data, error, refetch } = useSnapshot<Activity>(path, origin.source)
   const selected = data?.items.find((node) => node.name === name)
@@ -77,8 +80,19 @@ export function WorkerList() {
     select(value)
     page(0)
     report('')
+    identify('')
   }
   async function stopTask(row: DispatchRow, source: string) {
+    if (
+      busy ||
+      submitting.current ||
+      !row.execution_id ||
+      row.execution_id === stoppingId ||
+      !row.can_stop ||
+      row.stopping ||
+      session.access?.awaiting(row.key)
+    )
+      return
     if (
       !confirm(
         '停止 ' +
@@ -91,18 +105,25 @@ export function WorkerList() {
           row.version +
           ' #' +
           row.execution_number +
+          ' · ID ' +
+          row.execution_id +
+          ' · 派发序号 ' +
+          row.dispatch_seq +
           ' 及其所有子进程？',
       )
     )
       return
+    submitting.current = true
     lock(true)
+    const id = crypto.randomUUID()
+    identify(id)
     try {
       const result = await sendRequest<DeskReceipt>('operations', session, {
         key: row.key,
         expected_source: source,
         expected_version: row.version,
         action: 'cancel',
-        request_id: crypto.randomUUID(),
+        request_id: id,
         guarded_binding: { worker: name, execution_id: row.execution_id, dispatch_seq: row.dispatch_seq },
       })
       report(result.status === 'stopping' && result.request_id ? result : stopMessage(result))
@@ -110,6 +131,7 @@ export function WorkerList() {
       report((e as Error).message)
     } finally {
       await refetch()
+      submitting.current = false
       lock(false)
     }
   }
@@ -164,7 +186,16 @@ export function WorkerList() {
                   </button>
                 )}
                 {live && row.can_stop && (
-                  <button disabled={busy} onClick={() => stopTask(row, source)}>
+                  <button
+                    disabled={
+                      busy ||
+                      row.stopping ||
+                      !row.execution_id ||
+                      row.execution_id === stoppingId ||
+                      !!session.access?.awaiting(row.key)
+                    }
+                    onClick={() => stopTask(row, source)}
+                  >
                     <Square size={12} />
                     停止执行
                   </button>
@@ -200,6 +231,11 @@ export function WorkerList() {
         ) : (
           !error && notice.source === data?.source && <StopProgress key={notice.request_id} receipt={notice} />
         ))}
+      {request && !busy && !error && (
+        <button className="textButton" onClick={() => changeView({ page: 'requests', request })}>
+          核对回执 · {request}
+        </button>
+      )}
       {data && (!error || error.message.startsWith('连接中断')) && (
         <>
           {!data.items.length && <p className="empty">{data.limited ? '暂无可见节点' : '尚未配置 Worker'}</p>}

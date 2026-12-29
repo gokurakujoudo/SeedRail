@@ -7,7 +7,7 @@ from seedrail_contracts.control_actions import ControlAction
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import SUCCESS_GROUP, TaskState
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
-from seedrail_scheduler.runtime.manual_runs import get_priority
+from seedrail_scheduler.runtime.manual_runs import get_priority, remaining_retries
 
 from .worker_sessions import WorkerSessions
 
@@ -169,10 +169,11 @@ class RuntimeViews:
             dispatch_seq=item.dispatch_seq,
         )
 
-    def read_instance(self, task: TaskInstance) -> dict[str, object]:
+    def read_instance(self, task: TaskInstance, *, controls: bool = False) -> dict[str, object]:
         """Explain launch constraints and preserve the distinction between evidence and candidates.
 
         :param task: Current task instance.
+        :param controls: Include retry terms for an authorized operator viewing one task.
         :returns: Public state and candidate actions.
         """
         spec = task.spec
@@ -202,7 +203,7 @@ class RuntimeViews:
             actions.append(ControlAction.MARK_AS_SUCCESS)
         if active and active.stop_reason:
             actions.clear()
-        return dict(
+        row: dict[str, object] = dict(
             key=spec.key,
             group=task.source.task_group_id if task.source else None,
             owner=self.engine.operations.find_owner(spec.key),
@@ -229,3 +230,10 @@ class RuntimeViews:
             expected_exit_codes=spec.expected_exit_codes,
             actions=actions,
         )
+        if controls:
+            row.update(
+                normal_retries=spec.retries,
+                remaining_retries=remaining_retries(task, active) if active else None,
+                registered_deadline=spec.deadline,
+            )
+        return row

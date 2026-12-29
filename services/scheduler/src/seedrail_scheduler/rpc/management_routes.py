@@ -179,7 +179,7 @@ class ManagementRoutes(SeedRoutes):
         task = self.engine.tasks.get(InstanceKey(task_instance_id, as_of_date))
         if not task:
             raise ProtocolError("unknown_instance", 404)
-        return self.stamp_view(**RuntimeAccess(self, access).read_task(task))
+        return self.stamp_view(**RuntimeAccess(self, access).read_task(task, detail=True))
 
     async def list_executions(
         self, task_instance_id: str, as_of_date: date, access: str

@@ -141,3 +141,112 @@ dialog.cascadeDesk {
     flex-basis: 100%;
   }
 }
+
+.cascadeDesk > header b,
+.cascadeDesk > header strong,
+.cascadeDesk .notice {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cascadeDesk > header strong {
+  color: var(--pine);
+  font-variant-numeric: tabular-nums;
+}
+dialog.cascadeDesk.singleDesk {
+  width: min(95vw, 1280px);
+  height: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.singleDesk > * {
+  flex: none;
+}
+.singleDesk .singleImpact {
+  border-left: 3px solid var(--pine);
+  background: var(--wash);
+  padding: var(--space-3);
+}
+.singleDesk .cascadeTimes > fieldset:disabled:not(:has(input:focus)) {
+  color: var(--sub);
+}
+.singleDesk .singleImpact strong {
+  color: var(--pine);
+}
+.singleDesk .singleImpact p,
+.singleDesk .singleGraph p {
+  margin: var(--space-1) 0 0;
+  line-height: 1.65;
+}
+.singleDesk .singleGraph p {
+  color: var(--sub);
+  margin-bottom: var(--space-2);
+}
+.singleDesk .singleGraph .cascadeGraph {
+  height: min(36dvh, 360px);
+}
+.cascadeDesk.singleDesk .cascadeTable {
+  flex: none;
+  min-height: 0;
+  max-height: none;
+}
+.singleDesk .cascadeTable td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 66px;
+}
+@media (width > 980px) {
+  .singleDesk .cascadeTable td:first-child {
+    max-width: 188px;
+  }
+  .singleDesk .cascadeTable td:nth-child(7) {
+    min-width: 128px;
+  }
+  .singleDesk .cascadeTable td:last-child {
+    min-width: 130px;
+  }
+}
+.singleDesk footer {
+  justify-content: flex-end;
+}
+@media (max-width: 980px) {
+  .singleDesk .cascadeTable table,
+  .singleDesk .cascadeTable tbody,
+  .singleDesk .cascadeTable tr {
+    display: block;
+  }
+  .singleDesk .cascadeTable thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .singleDesk .cascadeTable tr td {
+    display: grid;
+    grid-template-columns: minmax(7em, 31%) minmax(0, 1fr);
+    align-items: baseline;
+    min-width: 0;
+    max-width: none;
+  }
+  .singleDesk .cascadeTable td::before {
+    content: attr(data-caption);
+    color: var(--sub);
+  }
+  .singleDesk .cascadeTable td > small {
+    grid-column: 2;
+  }
+  .singleDesk .cascadeTable td input {
+    justify-self: start;
+  }
+  .singleDesk .cascadeTable td:last-child:empty {
+    display: none;
+  }
+  .singleDesk .dateRange,
+  .singleDesk .dateControl {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .singleDesk .dateRange .clockValue {
+    min-width: 0;
+  }
+}
