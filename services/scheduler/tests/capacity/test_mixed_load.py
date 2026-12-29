@@ -28,13 +28,13 @@ LOGS = "executions/2/logs?stream=stdout"
 
 async def read_portfolio(
     desk: httpx.AsyncClient, samples: NativeSamples, outages: Counter | None = None
-) -> None:
+) -> bool:
     """Time the first registered section, complete Grid and simultaneous detail reads.
 
     :param desk: Authenticated Management HTTP client.
     :param samples: Live observation window for this service pair.
     :param outages: Count specific unavailable endpoints only during a controlled outage.
-    :returns: None after verifying the authorized result and historical evidence.
+    :returns: Whether the expected Scheduler answered the overview request.
     """
     source = samples.services.source
     trace = f"executions/2/dispatch?source={source}"
@@ -100,6 +100,7 @@ async def read_portfolio(
             logs["complete"]
             and base64.b64decode(logs["data"]) == b"O" * samples.services.shape.size
         )
+    return summary is not None
 
 
 async def observe_recovery(
@@ -133,6 +134,18 @@ async def observe_recovery(
                 stop_service(host.scheduler)
                 (host.root / "hold").unlink()
                 host.scheduler = host.start_service(host.root, SCHEDULER)
+                # Keep measuring HTTP outages while SQLite recovers its journal.
+                # A read-only connection cannot perform recovery for the new owner.
+                while True:
+                    assert perf_counter() - samples.started < 120, (
+                        "The restarted Scheduler did not serve the original portfolio in time."
+                    )
+                    responses = await asyncio.gather(
+                        *(read_portfolio(desk, samples, errors) for _ in range(readers))
+                    )
+                    if any(responses):
+                        break
+                    await asyncio.sleep(0.2)
         if fault == "offline" and not incident_start:
             incident_start = perf_counter()
             host.workers["node0"] = host.start_service(host.root / "node0", WORKER)
