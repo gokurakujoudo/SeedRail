@@ -44,11 +44,13 @@ dialog.cascadeDesk {
   font-weight: 400;
 }
 .cascadeDesk select,
+.cascadeDesk input[inputmode='numeric'],
 .cascadeDesk input[type='number'] {
   width: auto;
   margin: 0;
 }
-.cascadeDesk input[type='number'] {
+.cascadeDesk input[type='number'],
+.cascadeDesk input[inputmode='numeric'] {
   display: inline-block;
   width: 74px;
 }

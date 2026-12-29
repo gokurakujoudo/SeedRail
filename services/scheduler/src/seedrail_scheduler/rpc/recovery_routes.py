@@ -53,15 +53,15 @@ def build_selection(
             raise ProtocolError("unavailable_selection")
         deadline: datetime | None = row["deadline"]
         if choice.extend and deadline:
-            if command.target:
-                deadline = max(deadline, command.target.astimezone(UTC))
-            elif command.minutes:
-                try:
+            try:
+                if command.target:
+                    deadline = max(deadline, command.target.astimezone(UTC))
+                elif command.minutes:
                     deadline += timedelta(minutes=command.minutes)
-                except OverflowError as exc:
-                    raise ProtocolError("invalid_deadline", 422) from exc
-            else:
-                raise ProtocolError("missing_deadline", 422)
+                else:
+                    raise ProtocolError("missing_deadline", 422)
+            except OverflowError as exc:
+                raise ProtocolError("invalid_deadline", 422) from exc
         if row["action"] == "reuse" and row["bypassed"] and not choice.paused:
             deadline = None
         if deadline and deadline < at and not choice.paused:

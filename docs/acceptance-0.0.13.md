@@ -105,7 +105,9 @@
 | --- | --- | --- |
 | 级联调整优先级后暂停、放行、重启和重试 | 确认中断前不改变优先级。按执行排序，批次只跟踪本轮执行。权限或页码变化后重新定位可见任务 | [调度时间线](../services/scheduler/tests/unit/rpc/test_recovery_overview.py)、[总览](../web/tests/system_overview.test.tsx) |
 | 打开已编排的指定日期重跑，预览进程不可用 | 无需启动预览进程即可读出任务名。图加载失败仍可勾选清单。预览和提交继续严格校验 | [单日选项](../services/management/tests/unit/seeding/test_seed_graph.py)、[选择联动](../web/tests/seed_graph.test.tsx) |
-| 图上快速选择、拖动与双击 | 完整显示实例名，拖动画布不切换选择，判定双击期间不能核对旧清单 | [级联确认](../web/tests/cascade_confirmation.test.tsx)、[鼠标操作](../web/tests/grid/dag_gestures.test.tsx) |
+| 手工 Seed 遇到回滚、断网或撤权 | 移除的任务不自动加回。断网期间保留选择并禁止提交，撤权后清除表单 | [表单刷新](../web/tests/seed_refresh.test.tsx) |
+| 查找替换、变量引用和命名参数 | 操作与输入框居中对齐。引用按文件内的实际出现位置统计，能从 f-string 跳转和返回，不把命名参数当变量 | [真实编辑器](../web/tests/config/editor_tools.mjs)、[符号解析](../web/tests/config/variable_references.test.ts) |
+| 图上选择、拖动与打开详情 | 单击立即更新选择。拖动和双击不打开页面，右上角图标单独打开有权查看的实例，原图视角不变 | [级联确认](../web/tests/cascade_confirmation.test.tsx)、[鼠标操作](../web/tests/grid/dag_gestures.test.tsx) |
 | 重复核对相同配置，切换标签，修改草稿 | 复用静态引用，每次核对授权和运行数据。保留原文、位置和回溯路径 | [影响缓存](../services/management/tests/unit/config/test_impact_cache.py)、[编辑器](../web/tests/config/editor_navigation.test.ts) |
 | Grid 计划较慢、刷新或撤权 | 首次分部显示，刷新保留同一范围内的最近完整图，不混入不同修订或越权数据 | [分批读取](../web/tests/grid/grid_parts.test.tsx) |
 

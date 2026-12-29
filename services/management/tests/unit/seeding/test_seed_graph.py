@@ -11,20 +11,23 @@ from scenarios.template_scenario import PRICING
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.seed_graph import SeedGraph
 from seedrail_contracts.task_definitions import InstanceKey, TaskDependency, TaskSpec
+from seedrail_management.management_command import parse_grants
 from unit.config.test_preview_runner import expire_process
 
 NAV = Path(__file__).parents[2].joinpath("scenarios/fund_nav.lclcfg").read_text(encoding="utf-8")
 
 
-async def publish_template(desk, name, source):
+async def publish_template(desk, name, source, folder=""):
     """Activate a test-owned template with its default version.
 
     :param desk: Authenticated Management client.
     :param name: Permanent template identifier.
     :param source: Independent test scenario.
+    :param folder: Target template folder.
     :returns: Active selector.
     """
-    main = await send_action(desk, "config/import", make_change(name, source=source), desk.admin)
+    request = make_change(name, source=source, folder_id=folder)
+    main = await send_action(desk, "config/import", request, desk.admin)
     activate = make_change(name, head=main["version"], active=True, sequence=0)
     await send_action(desk, "config/publish", activate, desk.admin)
     return dict(template=name, version=main["version"])
@@ -90,7 +93,10 @@ def test_preview_nav_graph(tmp_path):
         :returns: None.
         """
         async with open_monitor(wire) as desk:
-            version = await publish_template(desk, "fund_nav", NAV)
+            folder = await send_action(
+                desk, "config/create_folder", make_change(name="NAV", parent_id=""), desk.admin
+            )
+            version = await publish_template(desk, "fund_nav", NAV, folder["folder_id"])
             body = make_change(**version, day="2026-12-21", expressions={"portfolio": '"UK"'})
             mismatch = await desk.post("seeders/graph", json=dict(body, version="bad"))
             assert mismatch.json()["code"] == "inactive_group"
@@ -154,6 +160,25 @@ def test_preview_nav_graph(tmp_path):
             assert filtered["restricted"] and len(filtered["items"]) == 2
             assert filtered["items"][1]["parents"] == [nav]
             assert "risk()" not in str(filtered)
+
+            # The NAV operator can see the risk desk's task names but cannot run them.
+            access = "task_execute@" + folder["folder_id"]
+            for grants, allowed in ((access, []), (access + ",task_view", ["risk().exposure"])):
+                token = desk.service.store.set_access(parse_grants("nav-ops", grants))
+                operator = {"Authorization": "Bearer " + token}
+                graph = await send_action(desk, "seeders/graph", body, operator)
+                consumers = [
+                    r["key"]["task_instance_id"]
+                    for r in graph["items"]
+                    if rows["publish_nav"]["key"] in r["parents"] and not r["name"]
+                ]
+                assert consumers == allowed
+                preview = dict(body, task_names=["publish_nav"], include=False)
+                check = await send_action(desk, "seeders/history", preview, operator)
+                assert len(check["items"]) == 1
+                assert check["items"][0]["downstream"] == allowed
+                assert "risk().report" not in str(check)
+            assert engine.read_revision() == revision
 
     asyncio.run(run_scenario(tmp_path, check_graph))
 

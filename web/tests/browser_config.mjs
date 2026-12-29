@@ -1,4 +1,5 @@
 import { verifyHeader } from './compact_headers.mjs'
+import { inspectSearch, inspectVariableLinks } from './config/editor_tools.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
 import { inspectComparison, inspectFormatting, inspectLinkedFiles, linkQuotes } from './config/editor_journey.mjs'
 import assert from 'node:assert/strict'
@@ -103,6 +104,8 @@ try {
   await alice.getByLabel('当前版本').selectOption({ label: '伦敦' })
   await alice.getByText('编辑模式', { exact: true }).waitFor()
   await inspectLanguage(alice)
+  await inspectSearch(alice)
+  await inspectVariableLinks(alice)
   await inspectFormatting(alice)
   for (const page of [bob, reader]) {
     await button(page, '打开 pricing.lclcfg').click()

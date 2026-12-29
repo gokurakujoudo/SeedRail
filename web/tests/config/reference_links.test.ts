@@ -2,6 +2,7 @@ import type * as Monaco from 'monaco-editor'
 import { expect, it, vi } from 'vitest'
 import type { ConfigDesk } from '../../src/config/use_config_desk'
 import { inspectReferences } from '../../src/config/reference_signatures'
+import { analyzeTemplate } from '../../src/config/lcl_analysis'
 import {
   bridges,
   describeGroup,
@@ -25,6 +26,48 @@ const code = [
   ').prior',
 ].join('\n')
 const model = { getValue: () => code } as Monaco.editor.ITextModel
+
+it('never jumps from a dynamically chosen upstream to the local Seeder or a local parameter', () => {
+  const source = [
+    'seeder.business_calendar: calendars.ALL_DAYS',
+    'parameters.book.type: "str"',
+    'tasks.nav.depends: groups[venue](book).seeder',
+    'tasks.close.depends: groups.market(book).publish',
+    'tasks.delta.depends: groups[venue](book).book',
+  ].join('\n')
+  for (const line of [3, 5]) {
+    expect(resolveLink(source, line, source.split('\n')[line - 1].length, 'nav')).toBeUndefined()
+  }
+  expect(resolveLink(source, 3, source.split('\n')[2].indexOf('book') + 1, 'nav')).toEqual({
+    template: 'nav',
+    task: '',
+    line: 2,
+  })
+})
+
+it('keeps optional upstream members out of the local Seeder namespace', () => {
+  const header = 'seeder.business_calendar: calendars.ALL_DAYS'
+  for (const owner of ['groups[venue]', 'groups.market', 'groups["asia-fx"]']) {
+    const line = 'tasks.close.depends: ' + owner + '(book)?.seeder'
+    const link = resolveLink(header + '\n' + line, 2, line.indexOf('seeder') + 1, 'nav')
+    if (owner === 'groups[venue]') expect(link).toBeUndefined()
+    else expect(link).toEqual({ template: owner === 'groups.market' ? 'market' : 'asia-fx', task: 'seeder' })
+  }
+})
+
+it('verifies optional members against the upstream template and suggests its tasks', async () => {
+  const link = { desk: createDesk(), jump: vi.fn() }
+  const local = { getValue: () => code } as Monaco.editor.ITextModel
+  bridges.set(local, () => link)
+  const completions = new Map()
+  await completeLinks(local, 'groups.market()?.', completions)
+  expect([...completions.keys()]).toEqual(['publish', 'seeder'])
+  const source = analyzeTemplate('tasks.close.depends: groups.market()?.previous')
+  expect(source.issues.some((issue) => issue.message.includes('Unknown name'))).toBe(false)
+  expect(source.types.get('tasks.close.depends')).toBe('Dependency')
+  const notices = await inspectReferences(link, source)
+  expect(notices.at(-1)?.message).toContain('no task named previous')
+})
 
 function createDesk() {
   const files = [
@@ -150,12 +193,13 @@ it('keeps historical or inaccessible templates out of live signature help and na
   expect(await describeGroup(local, 'groups.market(')).toBeDefined()
   expect(desk.readVersion).toHaveBeenCalledTimes(2)
   const alias = 'feed: other(book)\ntasks.mark.depends: feed.close'
-  expect(resolveLink(alias, 2, 23, 'nav')).toBeUndefined()
+  expect(resolveLink(alias, 2, 23, 'nav')).toEqual({ template: 'nav', task: '', line: 1 })
+  expect(resolveLink(alias, 2, 28, 'nav')).toBeUndefined()
   expect(resolveLink('x: other(book).value', 1, 16, 'nav')).toBeUndefined()
   expect(resolveLink('x: groups[code](book).value', 1, 6, 'nav')).toBeUndefined()
   const scoped = 'parameters.book.type: "str"\ndemo: (book) -> [book]'
-  expect(resolveLink(scoped, 2, 18, 'nav')).toBeUndefined()
-  expect(resolveLink(scoped.replace('->', '-> \\\n'), 3, 3, 'nav')).toBeUndefined()
+  expect(resolveLink(scoped, 2, 18, 'nav')).toEqual({ template: 'nav', task: '', line: 2 })
+  expect(resolveLink(scoped.replace('->', '-> \\\n'), 3, 3, 'nav')).toEqual({ template: 'nav', task: '', line: 2 })
   expect(resolveLink('', 3, 1, 'nav')).toBeUndefined()
 })
 
@@ -192,6 +236,15 @@ it('leaves dynamic identity arguments for preview and handles calls while they a
   Object.assign(other, { opened: { official: 1, version: 'old' }, file: { published: 'live' } })
   const history = await inspectReferences({ desk: other, jump: vi.fn() }, 'tasks.nav.depends: groups.market().publish')
   expect(history[0].message).toContain('historical')
+})
+
+it('resolves a safe local task reference without mistaking another receiver for the task namespace', () => {
+  for (const text of ['tasks?.close', 'tasks . close']) {
+    const local = 'tasks.report.depends: ' + text
+    expect(resolveLink(local, 1, local.length, 'nav')).toEqual({ template: 'nav', task: 'close' })
+    const member = 'tasks.report.depends: other.' + text
+    expect(resolveLink(member, 1, member.length, 'nav')).toBeUndefined()
+  }
 })
 
 it('handles F12 on a dynamic dependency without jumping to an unrelated template', () => {

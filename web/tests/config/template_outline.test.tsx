@@ -52,6 +52,7 @@ function openDraft(mine = true, upstream?: () => Promise<unknown>) {
   }
   const control = {
     getModel: () => model,
+    updateOptions: vi.fn(),
     focus: vi.fn(),
     dispose: vi.fn(),
     getVisibleRanges: () => [{ startLineNumber: 8 }],
@@ -73,8 +74,9 @@ function openDraft(mine = true, upstream?: () => Promise<unknown>) {
     MarkerSeverity: { Warning: 4 },
     editor: { create: () => control, createModel: () => model, setModelMarkers: markers },
   })
-  render(<SourcePanel desk={desk} />)
+  const { rerender } = render(<SourcePanel desk={desk} />)
   return {
+    setBusy: (busy: boolean) => rerender(<SourcePanel desk={{ ...desk, busy }} />),
     callConfig,
     control,
     model,
@@ -93,6 +95,19 @@ const click = (name: string | RegExp) => fireEvent.click(button(name))
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+it('keeps the navigation and undo model alive while a preview temporarily locks the source', async () => {
+  const { control, model, setBusy } = openDraft()
+  await screen.findByText('主行情')
+  click(/^backup/)
+  setBusy(true)
+  expect(control.dispose).not.toHaveBeenCalled()
+  expect(control.updateOptions).toHaveBeenLastCalledWith({ readOnly: true })
+  setBusy(false)
+  expect(control.updateOptions).toHaveBeenLastCalledWith({ readOnly: false })
+  expect(model.dispose).not.toHaveBeenCalled()
+  expect(button(/^backup/).getAttribute('aria-current')).toBe('location')
 })
 
 it('marks stale upstream names in the current draft without turning warnings into errors', async () => {
@@ -136,6 +151,17 @@ it.each(['edited', 'disposed', 'closed'])(
     expect(markers).not.toHaveBeenCalled()
   },
 )
+
+it('resolves the price section against the current text while outline updates are pending', async () => {
+  const { control } = openDraft()
+  await screen.findByText('主行情')
+  control.executeEdits('insert', [{ text: '# London\n' + draft }])
+  click(/^主行情/)
+  expect(control.setPosition).toHaveBeenLastCalledWith({ lineNumber: 7, column: 1 })
+  control.executeEdits('replace', [{ text: 'seeder.enabled: False' }])
+  click(/^主行情/)
+  expect(control.setPosition).toHaveBeenCalledTimes(1)
+})
 
 it('jumps to a single heading per setup section and follows individual pricing tasks', async () => {
   const { control, move, scrollDown } = openDraft(false)

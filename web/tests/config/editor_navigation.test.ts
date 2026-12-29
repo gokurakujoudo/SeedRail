@@ -10,6 +10,8 @@ const lines = [
   '# tasks.check',
   'tasks.old.depends: tasks.gone',
   'tasks.early.depends: groups.hidden().prices',
+  'tasks.ask.argv: [f"Run {book} with {demo(book)}"]',
+  'describe: (book) -> f"value: {book}"',
 ]
 
 function openEditor(historical = false) {
@@ -125,6 +127,21 @@ it('withholds active links from a historical file', () => {
   expect(show).not.toHaveBeenCalled()
   expect(click(move(5, 'prices'))).toBe(true)
   expect(jump).not.toHaveBeenCalled()
+  dispose()
+})
+
+it('underlines only the f-string symbol and restores the exact reference with Alt-left', () => {
+  const { move, show, position, dispose, press, click } = openEditor()
+  const ref = move(9, 'book', true)
+  const column = lines[8].indexOf('book') + 1
+  expect(show.mock.calls[0][0][0].range).toMatchObject({ startColumn: column, endColumn: column + 4 })
+  expect(click(ref)).toBe(false)
+  expect(position).toEqual({ lineNumber: 1, column: 1 })
+  press('ArrowLeft', true)
+  expect(position).toEqual({ lineNumber: 9, column })
+  const label = move(10, 'book}', true)
+  click(label)
+  expect(position).toEqual({ lineNumber: 10, column: lines[9].indexOf('book') + 1 })
   dispose()
 })
 

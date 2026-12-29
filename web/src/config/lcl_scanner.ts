@@ -1,16 +1,35 @@
 import { fieldCatalog, hostNames, languageKeywords, nativeCatalog } from './lcl_catalog'
+import { readInterpolations, scanInterpolation } from './interpolation_fields'
 
 export type SourceToken = { text: string; start: number; line: number; scope: string; type?: string }
 
 // Preserve UTF-16 offsets for Monaco. Dotted names stay together for member lookup.
 const tokenPattern =
-  /#.*|(?:[brf]|br|rb|fr|rf)?(?:"""(?:\\.|(?!""")[^\\])*?(?:"""|$)|'''(?:\\.|(?!''')[^\\])*?(?:'''|$)|"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$))|(?:[_\p{ID_Start}][\p{ID_Continue}]*)(?:\.[_\p{ID_Start}][\p{ID_Continue}]*)*|(?:0x[_\da-f]+|0o[_0-7]+|0b[_01]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[+-]?[\d_]+)?)|\*\*|\/\/|<<|>>|<=|>=|==|!=|\?\.|\?\?|->|\S/giu
+  /#.*|((?:f|fr|rf)(?:"""|'''|"|'))|(?:[br]|br|rb)?(?:"""(?:\\.|(?!""")[^\\])*?(?:"""|$)|'''(?:\\.|(?!''')[^\\])*?(?:'''|$)|"(?:\\.|[^"\\])*(?:"|$)|'(?:\\.|[^'\\])*(?:'|$))|(?:[_\p{ID_Start}][\p{ID_Continue}]*)(?:\.[_\p{ID_Start}][\p{ID_Continue}]*)*|(?:0x[_\da-f]+|0o[_0-7]+|0b[_01]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:e[+-]?[\d_]+)?)|\*\*|\/\/|<<|>>|<=|>=|==|!=|\?\.|\?\?|->|\S/giu
 const numericPattern =
   /^(?:0x(?:_?[0-9a-f])+|0b(?:_?[01])+|0o(?:_?[0-7])+|(?:\d(?:_?\d)*)?(?:\.(?:\d(?:_?\d)*)?)?(?:e[+-]?\d(?:_?\d)*)?)$/i
 
+export function isNamedArgument(tokens: SourceToken[], index: number) {
+  // The scanner keeps equality and comparison operators as whole tokens.
+  return tokens[index + 1]?.text === '=' && /^[_\p{ID_Start}][\p{ID_Continue}]*$/u.test(tokens[index].text)
+}
+
+function* readWords(text: string) {
+  const matcher = new RegExp(tokenPattern)
+  for (let match = matcher.exec(text); match; match = matcher.exec(text)) {
+    const start = match.index
+    if (match[1]) {
+      const { end, closed } = scanInterpolation(text, start, match[1])
+      matcher.lastIndex = end
+      yield { word: text.slice(start, end), start, closed }
+    } else yield { word: match[0], start, closed: undefined }
+  }
+}
+
 export function scanLine(text: string, line = 1): SourceToken[] {
-  return Array.from(text.matchAll(tokenPattern), ({ 0: word, index: start }) => {
+  const tokens = Array.from(readWords(text), ({ word, start, closed }) => {
     const token = { text: word, start, line }
+    if (closed !== undefined) return { ...token, scope: closed ? 'string' : 'invalid', type: 'str' }
     if (word.startsWith('#')) return { ...token, scope: 'comment' }
     const quoted = /^([rbf]*?)("""|'''|"|')/i.exec(word)
     if (quoted) {
@@ -34,6 +53,8 @@ export function scanLine(text: string, line = 1): SourceToken[] {
     }
     return { ...token, scope: /^[()[\]{}:,.\\+*/%=!@<>&|^~?-]/.test(word) ? 'delimiter' : 'invalid' }
   })
+  for (const [i, token] of tokens.entries()) if (isNamedArgument(tokens, i)) token.scope = 'argument.name'
+  return tokens
 }
 
 export function highlightLine(text: string) {
@@ -51,14 +72,12 @@ export function highlightLine(text: string) {
       colors.push({ startIndex: start + word.indexOf('.', 6), scopes: scope })
     }
     if (scope === 'string' && /^(?:f|fr|rf)["']/i.test(word)) {
-      for (const match of word.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
-        if (!match[1]) continue
-        const offset = start + match.index
-        colors.push({ startIndex: offset, scopes: 'delimiter' })
-        for (const inner of scanLine(match[1]))
-          colors.push({ startIndex: offset + 1 + inner.start, scopes: inner.scope })
-        colors.push({ startIndex: offset + match[0].length - 1, scopes: 'delimiter' })
-        colors.push({ startIndex: offset + match[0].length, scopes: 'string' })
+      for (const field of readInterpolations(word)) {
+        const offset = start + field.start
+        colors.push({ startIndex: offset - 1, scopes: 'delimiter' })
+        for (const inner of scanLine(field.text)) colors.push({ startIndex: offset + inner.start, scopes: inner.scope })
+        colors.push({ startIndex: offset + field.text.length, scopes: 'delimiter' })
+        colors.push({ startIndex: offset + field.text.length + 1, scopes: 'string' })
       }
     }
   }

@@ -1,9 +1,10 @@
 import type * as Monaco from 'monaco-editor'
 import type { LclCatalog } from './lcl_catalog'
-import { scanLine } from './lcl_scanner'
+import { isNamedArgument, scanLine } from './lcl_scanner'
 import type { ConfigDesk } from './use_config_desk'
 import type { ConfigCatalog } from './config_client'
 import { getSignature } from './reference_signatures'
+import { indexVariables } from './variable_references'
 
 export type TaskLink = { template: string; task: string; line?: number }
 export type ReferenceBridge = {
@@ -20,7 +21,15 @@ function parseGroup(text: string) {
   return literal?.[1] || literal?.[2] || ''
 }
 
-export function resolveLink(source: string, line: number, column: number, template: string): TaskLink | undefined {
+export function resolveLink(
+  source: string,
+  line: number,
+  column: number,
+  template: string,
+  variables = indexVariables(source),
+): TaskLink | undefined {
+  const site = variables.findSite(line, column)
+  if (site) return { template, task: '', line: site.target.line }
   const rows = source.split(/\r?\n/)
   let row = rows[line - 1] || ''
   for (let i = line - 2; i >= 0 && /\\\s*$/.test(rows[i]); i--) {
@@ -30,7 +39,7 @@ export function resolveLink(source: string, line: number, column: number, templa
   }
   const tokens = scanLine(row)
   const index = tokens.findIndex((t) => t.start < column && column <= t.start + t.text.length)
-  if (index < 0) return
+  if (index < 0 || isNamedArgument(tokens, index)) return
   const token = tokens[index]
   if (
     token.text.startsWith('groups.') ||
@@ -43,7 +52,11 @@ export function resolveLink(source: string, line: number, column: number, templa
   }
   if (token.scope === 'comment' || token.scope === 'string') return
   const [owner, task] = token.text.split('.')
-  if (tokens[index - 1]?.text === '.' && tokens[index - 2]?.text === ')') {
+  if (['.', '?.'].includes(tokens[index - 1]?.text)) {
+    // A member of a dynamic or incomplete group must never bind to the local Seeder.
+    if (tokens[index - 2]?.text === 'tasks' && !['.', '?.'].includes(tokens[index - 3]?.text))
+      return { template, task: owner }
+    if (tokens[index - 2]?.text !== ')') return
     let depth = 1
     for (let i = index - 3; i >= 0; i--) {
       depth += Number(tokens[i].text === ')') - Number(tokens[i].text === '(')
@@ -51,9 +64,10 @@ export function resolveLink(source: string, line: number, column: number, templa
         const start = i - (tokens[i - 1]?.text === ']' ? 4 : 1)
         const name = parseGroup(row.slice(tokens[start]?.start))
         if (name) return { template: name, task: owner }
-        break
+        return
       }
     }
+    return
   }
   if (owner === 'tasks' && task) return { template, task }
   if (owner === 'seeder') return { template, task: 'seeder' }
@@ -66,14 +80,6 @@ export function resolveLink(source: string, line: number, column: number, templa
       const name = parseGroup(lines[0].slice(1).join(':').trim())
       if (name) return { template: name, task }
     }
-  }
-  if (tokens.some((t) => ['->', 'for', 'as'].includes(t.text))) return
-  if (!task && token.scope === 'identifier' && tokens[index - 1]?.text !== '.' && tokens[index + 1]?.text !== '=') {
-    const matches = rows.flatMap((text, i) => {
-      const key = text.split(':', 1)[0].trim()
-      return key === owner || key === 'parameters.' + owner + '.type' ? [i + 1] : []
-    })
-    if (matches.length === 1 && matches[0] !== line) return { template, task: '', line: matches[0] }
   }
 }
 
@@ -135,7 +141,7 @@ export function completeLinks(model: Monaco.editor.ITextModel, prefix: string, e
       })
   }
   const name = parseGroup(prefix.slice(prefix.lastIndexOf('groups')))
-  if (name && /\)\s*\.[\p{ID_Continue}]*$/u.test(prefix)) {
+  if (name && /\)\s*\??\.[\p{ID_Continue}]*$/u.test(prefix)) {
     return readActive(desk, name)
       .then((row) => {
         entries.clear()

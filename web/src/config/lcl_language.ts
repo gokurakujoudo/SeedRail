@@ -1,5 +1,6 @@
 import type * as Monaco from 'monaco-editor'
 import { analyzeTemplate } from './lcl_analysis'
+import { readInterpolations } from './interpolation_fields'
 import { completeLinks, describeGroup } from './reference_links'
 import {
   fieldCatalog,
@@ -95,10 +96,9 @@ function readHoverToken(line: string, column: number) {
   const target = column - 1
   const token = scanLine(line).find((t) => t.start <= target && target < t.start + t.text.length)
   if (token && /^(?:f|fr|rf)["']/i.test(token.text)) {
-    for (const match of token.text.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
-      if (!match[1]) continue
-      const offset = token.start + match.index + 1
-      const inner = scanLine(match[1]).find(
+    for (const field of readInterpolations(token.text)) {
+      const offset = token.start + field.start
+      const inner = scanLine(field.text).find(
         (t) => offset + t.start <= target && target < offset + t.start + t.text.length,
       )
       if (inner) return { ...inner, start: offset + inner.start }
@@ -118,6 +118,7 @@ function registerLanguage(api: MonacoApi) {
     inherit: true,
     rules: [
       { token: 'attribute.name', foreground: '1A4E77' },
+      { token: 'argument.name', foreground: '81521E' },
       { token: 'task.name', foreground: '1A4E77', fontStyle: 'bold' },
       { token: 'string', foreground: '006A4C' },
       { token: 'type', foreground: '71439D', fontStyle: 'bold' },
@@ -204,7 +205,7 @@ function registerLanguage(api: MonacoApi) {
     provideHover(model, position) {
       const line = model.getLineContent(position.lineNumber)
       const token = readHoverToken(line, position.column)
-      if (!token || token.scope === 'comment') return
+      if (!token || token.scope === 'comment' || token.scope === 'argument.name') return
       const { types, hints } = getAnalysis(model)
       const name = token.text
       const field = getField(name)
@@ -259,9 +260,10 @@ export function createLclModel(api: MonacoApi, source: string, publish?: (keys: 
   }
   refreshDiagnostics()
   let timer: number
-  const change = model.onDidChangeContent(() => {
+  const change = model.onDidChangeContent((event) => {
     results.delete(model)
     window.clearTimeout(timer)
+    if (event?.isFlush) return refreshDiagnostics()
     timer = window.setTimeout(refreshDiagnostics, 200)
   })
   model.onWillDispose(() => {

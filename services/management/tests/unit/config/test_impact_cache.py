@@ -9,6 +9,42 @@ from seedrail_management.config import reference_scan, template_impact
 from seedrail_management.config.impact_cache import SourceCache
 
 
+def test_scope_local_dependencies(tmp_path):
+    """Show same-file references only for the group that declares the upstream task.
+
+    :param tmp_path: Empty Management library with two identical draft sources.
+    :returns: None.
+    """
+
+    async def inspect_drafts():
+        """Check line numbers and prevent cache reuse across local and external names.
+
+        :returns: None.
+        """
+        source = (
+            'tasks.close.argv: ["prices", "tasks.ignored"]\n'
+            "tasks.nav.depends: tasks.close & \\\n"
+            "    tasks.positions(required=status.Success)  # tasks.ignored\n"
+            "seeder.depends: tasks.nav\n"
+            "tasks.fx.depends: groups.fx().close\n"
+        )
+        async with open_market(tmp_path) as desk:
+            for template in ("earlier", "pricing", "later"):
+                await send_action(desk, "create_template", make_change(template))
+                await send_action(
+                    desk, "save_as", make_change(template, branch="nav", source=source)
+                )
+            for template in ("pricing", "earlier", "later", "pricing"):
+                data = await send_action(desk, "impact", dict(template=template))
+                assert [(h["template"], h["line"], h["task"]) for h in data["references"]] == [
+                    (template, 2, "close"),
+                    (template, 3, "positions"),
+                    (template, 4, "nav"),
+                ]
+
+    asyncio.run(inspect_drafts())
+
+
 def test_bound_cache():
     """Keep hot entries when a third file exceeds the available capacity.
 
@@ -48,15 +84,16 @@ def test_reuse_analysis(tmp_path, monkeypatch):
             raise ProtocolError("preview_timeout", 503)
         return dict(enabled=True, task_names=[source])
 
-    def count_scans(source, template):
+    def count_scans(source, template, *, local):
         """Count actual tokenization work.
 
         :param source: Text of a visible version.
         :param template: Referenced group.
+        :param local: Whether to include same-group task expressions.
         :returns: Matching positions in the given file.
         """
         scanned.append((template, source))
-        return scan(source, template)
+        return scan(source, template, local=local)
 
     async def read_live(path):
         """Return evidence with a unique observation number.

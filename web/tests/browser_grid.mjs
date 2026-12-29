@@ -145,6 +145,28 @@ try {
       ),
   )
   const start = await matrix()
+  const alternate = dag.locator('.dagNode').filter({ hasText: 'backup_quotes' }).first()
+  const icon = alternate.locator('..').getByRole('button', { name: /^在新标签页打开任务详情 / })
+  const [titleBox, iconBox] = await Promise.all([alternate.locator('b').boundingBox(), icon.boundingBox()])
+  assert.ok(titleBox.x + titleBox.width - 22 <= iconBox.x)
+  const openTabs = page.context().pages().length
+  const grab = { x: iconBox.x + 10, y: iconBox.y + 10 }
+  await page.mouse.move(grab.x, grab.y)
+  await page.mouse.down()
+  await page.mouse.move(grab.x + 16, grab.y + 12, { steps: 4 })
+  await page.mouse.up()
+  assert.notDeepEqual(await matrix(), start)
+  await alternate.dblclick()
+  await dag.getByRole('button', { name: '定位当前实例' }).click()
+  assert.equal(page.context().pages().length, openTabs)
+  const beforeOpen = await matrix()
+  const [detail] = await Promise.all([page.context().waitForEvent('page', { timeout: 5000 }), icon.click()])
+  await detail.waitForURL(/backup_quotes/)
+  const params = new URLSearchParams(new URL(detail.url()).hash.slice(1))
+  assert.equal(params.get('id'), 'market_close("UK").backup_quotes')
+  assert.equal(params.get('date'), '2026-12-11')
+  await detail.close()
+  assert.deepEqual(await matrix(), beforeOpen)
   const box = await canvas.boundingBox()
   const x = Math.floor(box.x + 60),
     y = Math.floor(box.y + 48)
@@ -154,7 +176,7 @@ try {
   await page.mouse.up()
   const afterDrag = await matrix()
   assert.equal(afterDrag.scale, start.scale)
-  assert.ok(Math.abs(afterDrag.x - start.x - 60) < 1 && Math.abs(afterDrag.y - start.y - 35) < 1)
+  assert.ok(Math.abs(afterDrag.x - beforeOpen.x - 60) < 1 && Math.abs(afterDrag.y - beforeOpen.y - 35) < 1)
   await page.mouse.wheel(0, -100)
   await page.waitForFunction(
     (scale) => new DOMMatrix(getComputedStyle(document.querySelector('.dagStage')).transform).a > scale,

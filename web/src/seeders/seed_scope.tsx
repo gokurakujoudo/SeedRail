@@ -23,13 +23,13 @@ export type DayPreview = {
 type ScopeProps = {
   names: string[]
   selected: string[]
-  choose: (selection: string[]) => void
+  choose: React.Dispatch<React.SetStateAction<string[]>>
   graph?: { query?: string; hint: string }
 }
 
 export function SeedScope({ names, selected, choose, graph }: ScopeProps) {
   const picked = new Set(selected)
-  const toggle = (name: string) => choose(names.filter((v) => (v === name) !== picked.has(v)))
+  const toggle = (name: string) => choose((prior) => names.filter((v) => (v === name) !== prior.includes(v)))
   return (
     <section className="seedScope" aria-label="登记任务">
       <header className="line">

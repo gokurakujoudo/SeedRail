@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { CalendarPlus, Sprout } from 'lucide-react'
 import { SessionContext, changeView, sendRequest, useSnapshot, readRoute, type ExecutionFact } from '../desk_client'
 import { SeedForm } from './seed_form'
@@ -11,6 +11,8 @@ type SeedResult = {
   status: string
   series: string
 }
+
+type SeedJournal = { templates: SeedTemplate[]; groups: SeedSeries[]; source: string }
 
 type SeedExecution = ExecutionFact & {
   key: { as_of_date: string }
@@ -31,13 +33,31 @@ function showValues(parameters: Record<string, unknown>) {
 }
 
 export function SeedWorkspace() {
+  const { data, error, refetch } = useSnapshot<SeedJournal>('seeders')
+  const [revoked, setRevoked] = useState(false)
+  const status = (error as (Error & { status?: number }) | null)?.status
+  const transient = status === 0 || (status !== undefined && status >= 500)
+  useEffect(() => {
+    // A subsequent network failure cannot restore data withheld after a denial.
+    if (!error || !transient) setRevoked(!!error)
+  }, [error, transient])
+  if (!data || (error && (revoked || !transient))) return <p role="status">{error?.message ?? '正在读取编排…'}</p>
+  return <SeedDesk key={data.source} data={data} error={error} refetch={refetch} />
+}
+
+function SeedDesk({
+  data,
+  error,
+  refetch,
+}: {
+  data: SeedJournal
+  error: Error | null
+  refetch: () => Promise<unknown>
+}) {
   const session = useContext(SessionContext)
   const [target] = useState(readRoute)
   const [request, identify] = useState('')
   const [origin, lock] = useState<LockedOrigin>()
-  const { data, error, refetch } = useSnapshot<{ templates: SeedTemplate[]; groups: SeedSeries[]; source: string }>(
-    'seeders',
-  )
   const [choice, choose] = useState(''),
     [batch, track] = useState(''),
     [mode, setMode] = useState(
@@ -45,11 +65,10 @@ export function SeedWorkspace() {
     ),
     [notice, report] = useState(''),
     [busy, setBusy] = useState(false)
-  const groups = error ? [] : (data?.groups ?? []),
-    templates = error ? [] : (data?.templates ?? [])
+  const { groups, templates } = data
   const linked = mode === 'linked'
   const record = useSnapshot<SeedExecution>('executions/' + target.execution, target.source, 0, linked)
-  const definition = !record.error && linked && data?.source === target.source ? record.data?.definition : undefined
+  const definition = !record.error && linked && data.source === target.source ? record.data?.definition : undefined
   const match = definition?.template === target.template && definition?.group === target.group ? definition : undefined
   const linkedOrigin = match?.submission?.startsWith('desk.')
     ? groups
@@ -80,8 +99,9 @@ export function SeedWorkspace() {
         }
       : undefined
   const source = templates.find((t) => t.template === selected?.template)
-  const editing = !error && (mode === 'new' || mode === 'rerun' || !!prefill)
+  const editing = mode === 'new' || mode === 'rerun' || !!prefill
   const show = (page: string) => {
+    if (page !== 'rerun') lock(undefined)
     setMode(page)
     report('')
     identify('')
@@ -107,8 +127,8 @@ export function SeedWorkspace() {
       <aside hidden={editing}>
         <header className="line">
           <h3>编排组 · {groups.length}</h3>
-          {canRun && data && (
-            <button className="primary" onClick={() => show('new')}>
+          {canRun && (
+            <button className="primary" disabled={!!error} onClick={() => show('new')}>
               <CalendarPlus size={15} />
               手工 Seed
             </button>
@@ -135,7 +155,7 @@ export function SeedWorkspace() {
       <article>
         {(notice || error) && (
           <p role="status">
-            {error?.message || notice}
+            {error ? error.message + ' · 编排暂未更新，恢复连接后可继续登记。' : notice}
             {request && (
               <button className="textButton" onClick={() => changeView({ page: 'requests', request, kind: 'seed' })}>
                 核对登记请求
@@ -150,7 +170,7 @@ export function SeedWorkspace() {
             templates={templates.filter((t) => t.can_run)}
             locked={mode === 'rerun' ? origin : undefined}
             prefill={prefill}
-            busy={busy}
+            busy={busy || !!error}
             submit={perform}
             close={() => show('info')}
           />
@@ -168,11 +188,11 @@ export function SeedWorkspace() {
               key={selected.series + batch}
               group={selected}
               groups={groups}
-              source={data!.source}
+              source={data.source}
               initialBatch={batch}
               initialOrigin={linkedOrigin?.origin}
               rerun={
-                source?.can_run && source.version
+                !error && source?.can_run && source.version
                   ? (series, row) => {
                       choose(series.series)
                       lock({
@@ -191,8 +211,7 @@ export function SeedWorkspace() {
           </>
         ) : linked ? (
           <p role="status">
-            {record.error?.message ??
-              (data && record.data ? '没有对应的可见编排，或当前账号无法创建编排。' : '正在查找编排…')}
+            {record.error?.message ?? (record.data ? '没有对应的可见编排，或当前账号无法创建编排。' : '正在查找编排…')}
           </p>
         ) : (
           <div className="seedEmpty">

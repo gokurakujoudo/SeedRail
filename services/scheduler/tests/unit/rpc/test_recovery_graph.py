@@ -218,6 +218,25 @@ def test_limit_recovery_extension(tmp_path):
         assert engine.executions[1].deadline_override == extended
 
 
+def test_reject_unrepresentable_recovery_target(tmp_path):
+    """Reject a local close whose UTC date exceeds the supported year range.
+
+    :param tmp_path: Isolated settlement database.
+    :returns: None.
+    :raises AssertionError: A bad target escapes validation or changes the waiting order.
+    """
+    with ServiceRuntime(tmp_path / "offset.sqlite") as engine:
+        engine.commit_inputs(CUTOFF, TaskSpec(BALANCE, deadline=CUTOFF + MINUTE))
+        query = CascadeRequest(key=BALANCE, target="9999-12-31T23:00:00-05:00")
+        envelope = RecoveryEnvelope(principal="desk", folders=("",), confirm=False, request=query)
+        plan = inspect_paths(engine, envelope)
+        choice = RecoveryChoice(id=1, paused=False, extend=True)
+        command = query.model_copy(update=dict(token=plan.token, items=(choice,)))
+        with pytest.raises(ProtocolError, match="invalid_deadline"):
+            build_selection(command, plan, CUTOFF)
+        assert not engine.cascades and engine.executions[1].deadline_override is None
+
+
 def test_trace_original_correction(tmp_path):
     """Show only authorized evidence and distinguish a withdrawn price on the same execution.
 

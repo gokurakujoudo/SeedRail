@@ -1,6 +1,7 @@
 import type { IRange } from 'monaco-editor'
+import { readInterpolations } from './interpolation_fields'
 import { getField, hostNames, initialStates, nativeCatalog, scalarTypes } from './lcl_catalog'
-import { checkBinding, scanLine, SourceToken } from './lcl_scanner'
+import { checkBinding, isNamedArgument, scanLine, SourceToken } from './lcl_scanner'
 import { acceptsType, findSymbol } from './lcl_types'
 import { inferFields, type FieldDeclaration } from './lcl_inference'
 
@@ -26,7 +27,7 @@ function checkExpression(tokens: SourceToken[], report: ReportIssue) {
   if (/^(?:\.|\?\.|\?\?|->|[+*/%=&|^-]|and|or|if|else)$/.test(tail.text)) report(tail, 'Finish this LCL expression.')
 }
 
-function readDeclarations(source: string, report: ReportIssue) {
+export function readDeclarations(source: string, report: ReportIssue) {
   const declarations: FieldDeclaration[] = []
   const imports: SourceToken[] = []
   let pending: SourceToken[] = []
@@ -68,14 +69,14 @@ export function readString(value: SourceToken[]) {
 
 function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue, section: string) {
   // Only simple replacement fields have unambiguous names without evaluating LCL.
-  for (const match of token.text.matchAll(/\{\{|\}\}|\{\s*([_\p{ID_Start}][\p{ID_Continue}]*)\s*\}/gu)) {
-    const name = match[1]
-    if (!name) continue
-    checkScope(section, name, token, report)
-    if (!types.has(name) && !nativeCatalog.has(name)) {
-      const start = token.start + match.index + match[0].indexOf(name)
-      report({ ...token, start, text: name }, 'Unknown name in this f-string. Check the parameter or helper name.')
-    }
+  for (const field of readInterpolations(token.text)) {
+    const name = field.text.trim()
+    if (!/^[_\p{ID_Start}][\p{ID_Continue}]*$/u.test(name)) continue
+    const start = token.start + field.start + field.text.indexOf(name)
+    const part = { ...token, start, text: name }
+    checkScope(section, name, part, report)
+    if (!types.has(name) && !nativeCatalog.has(name))
+      report(part, 'Unknown name in this f-string. Check the parameter or helper name.')
   }
 }
 
@@ -153,7 +154,7 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     if (
       field === 'depends' &&
       ['required', 'as_of_date'].includes(token.text) &&
-      value[index + 1]?.text === '=' &&
+      isNamedArgument(value, index) &&
       value[index + 2]?.scope === 'string'
     )
       report(
@@ -162,9 +163,11 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
           ? 'Use status.Success or a list of status selectors.'
           : 'Use a date expression for as_of_date.',
       )
+    if (isNamedArgument(value, index)) continue
     if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section)
     const [parent, member] = token.text.split('.')
-    if (!scoped && value[index - 1]?.text !== '.') checkScope(section, parent, token, report)
+    const accessed = ['.', '?.'].includes(value[index - 1]?.text)
+    if (!scoped && !accessed) checkScope(section, parent, token, report)
     const receiver = types.get(parent) ?? nativeCatalog.get(parent)?.type
     if (member && (parent === 'calendars' || receiver === 'BDCalendar') && !findSymbol(token.text, types))
       report(token, 'Unknown calendar member. Try calendars.ALL_WEEKDAYS or choose a calendar from completion.')
@@ -173,8 +176,7 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
       !receiver &&
       token.scope === 'identifier' &&
       !member &&
-      value[index - 1]?.text !== '.' &&
-      value[index + 1]?.text !== '=' &&
+      !accessed &&
       !['env', 'use_calendar_manager', 'read_text_file', 'use_file_system_hardcoded_calendar_loader'].includes(parent)
     )
       report(

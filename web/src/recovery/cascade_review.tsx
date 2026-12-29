@@ -1,9 +1,8 @@
 import React, { useState } from 'react'
 import { localDate, localOptions } from '../calendar_values'
 import { DateControl } from '../date_control'
-import { executionTitle, showExecution, showTime } from '../desk_client'
+import { executionTitle, showExecution, showTime, type TaskKey } from '../desk_client'
 import { CascadeGraph } from './cascade_graph'
-import { PendingSelection } from '../grid/diagram_drawing'
 import {
   initialChoice,
   findRequired,
@@ -41,19 +40,21 @@ function describeInput(row: CascadeItem, parent: CascadeItem, selected: boolean)
 
 export function CascadeReview({
   plan,
-  originDate,
+  origin,
+  initialDate,
   submit,
   busy,
 }: {
   plan: CascadePlan
-  originDate: string
+  origin: TaskKey
+  initialDate: string
   submit: (options: RecoveryOptions) => void
   busy: boolean
 }) {
   const available = plan.items.filter(canSelect)
   const [selected, select] = useState(
     () =>
-      new Set(available.filter((r) => plan.roots.includes(r.id) && r.key.as_of_date === originDate).map((r) => r.id)),
+      new Set(available.filter((r) => plan.roots.includes(r.id) && r.key.as_of_date === initialDate).map((r) => r.id)),
   )
   const [expanded, expand] = useState(new Set<number>())
   const [choices, change] = useState<Record<number, Partial<Choice>>>({})
@@ -69,9 +70,8 @@ export function CascadeReview({
   })
   const [override, setOverride] = useState('')
   const priority = override === '' ? undefined : Number(override)
-  const invalidPriority = priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 9999)
+  const invalidPriority = priority !== undefined && (!/^\d+$/.test(override) || priority > 9999)
   const [confirming, review] = useState(false)
-  const [choosing, track] = useState(0)
   const required = findRequired(plan, selected)
   const rows = available.filter((t) => selected.has(t.id)).map((row) => ({ ...row, required: required.has(row.id) }))
   const items = rows.map((t) => ({ ...initialChoice(t), ...choices[t.id] }))
@@ -79,6 +79,10 @@ export function CascadeReview({
   const minutes = Number(duration)
   const invalid =
     extend && (mode === 'minutes' ? !Number.isSafeInteger(minutes) || minutes <= 0 : !target || target === 'invalid')
+  const overflow =
+    !invalid &&
+    mode === 'minutes' &&
+    rows.some((row, i) => items[i].extend && Date.parse(row.deadline!) + minutes * 60000 >= Date.UTC(10000, 0, 1))
   const byId = new Map(plan.items.map((row) => [row.id, row]))
   function toggle(id: number) {
     const next = reviseSelection(plan, selected, id)
@@ -93,7 +97,7 @@ export function CascadeReview({
   }
   function newDeadline(row: CascadeItem, choice: Choice) {
     if (!row.deadline) return '无限期'
-    if (!choice.extend || invalid) return showTime(row.deadline)
+    if (!choice.extend || invalid || overflow) return showTime(row.deadline)
     const old = Date.parse(row.deadline)
     const next = mode === 'minutes' ? old + minutes * 60000 : Math.max(old, Date.parse(target))
     return showTime(row.deadline) + ' → ' + showTime(String(new Date(next)))
@@ -120,16 +124,14 @@ export function CascadeReview({
         </details>
       )}
       {!confirming && (
-        <PendingSelection.Provider value={track}>
-          <CascadeGraph
-            plan={plan}
-            originDate={originDate}
-            selected={selected}
-            expanded={expanded}
-            toggle={toggle}
-            expand={(id) => expand(new Set([...expanded, id]))}
-          />
-        </PendingSelection.Provider>
+        <CascadeGraph
+          plan={plan}
+          origin={origin}
+          selected={selected}
+          expanded={expanded}
+          toggle={toggle}
+          expand={(id) => expand(new Set([...expanded, id]))}
+        />
       )}
       <fieldset className="cascadeTimes" disabled={confirming}>
         <b>最晚启动</b>
@@ -157,9 +159,7 @@ export function CascadeReview({
           统一优先级{' '}
           <input
             aria-label="统一优先级"
-            type="number"
-            min={0}
-            max={9999}
+            inputMode="numeric"
             placeholder="不变"
             value={override}
             onChange={(e) => setOverride(e.target.value)}
@@ -167,6 +167,7 @@ export function CascadeReview({
         </label>
         {invalidPriority && <span role="alert">优先级应为 0 到 9999 的整数。</span>}
         {invalid && <span role="alert">请填写正整数分钟或有效的本地时刻。</span>}
+        {overflow && <span role="alert">延期超出可用日期范围，请缩短延期时间。</span>}
       </fieldset>
       <div className="cascadeTable">
         <table>
@@ -271,7 +272,7 @@ export function CascadeReview({
           <>
             <span>仅处理已选任务。使用当前已登记版本，未选下游仍可能启动或过期。</span>
             <button
-              disabled={!rows.length || invalid || invalidPriority || choosing > 0}
+              disabled={!rows.length || invalid || overflow || invalidPriority}
               className="primary"
               onClick={() => review(true)}
             >

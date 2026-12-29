@@ -100,7 +100,7 @@ export function InteractiveDag({
 
   function startDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || drag.current) return
-    const target = (event.target as Element).closest('button') ?? event.currentTarget
+    const target = (event.target as Element).closest('button, .dagCard') ?? event.currentTarget
     target.setPointerCapture?.(event.pointerId)
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
     suppressClick.current = false

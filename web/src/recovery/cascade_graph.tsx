@@ -1,6 +1,8 @@
 import React from 'react'
 import { InteractiveDag, type DiagramItem } from '../grid/interactive_dag'
-import { openInstance } from '../document_navigation'
+import { openDocument } from '../document_navigation'
+import { type TaskKey } from '../desk_client'
+import { getId } from '../grid/grid_order'
 import { calculateScope, canSelect, labels, type CascadePlan } from './cascade_paths'
 
 type GraphOptions = {
@@ -9,10 +11,10 @@ type GraphOptions = {
   expanded: Set<number>
   toggle: (id: number) => void
   expand: (id: number) => void
-  originDate: string
+  origin: TaskKey
 }
 
-export function CascadeGraph({ plan, selected, expanded, toggle, expand, originDate }: GraphOptions) {
+export function CascadeGraph({ plan, selected, expanded, toggle, expand, origin }: GraphOptions) {
   const { shown, eligible, expandable } = calculateScope(plan, selected, expanded)
   const keys = new Map(shown.map((r) => [r.id, r.key]))
   const resolve = (ids: number[]) => ids.filter((id) => keys.has(id)).map((id) => keys.get(id)!)
@@ -26,10 +28,17 @@ export function CascadeGraph({ plan, selected, expanded, toggle, expand, originD
       recent: resolve(row.current_actual ?? []),
       state: row.state,
       selected: selected.has(row.id),
-      current: plan.roots.includes(row.id) && row.key.as_of_date === originDate,
+      current: getId(row.key) === getId(origin),
       onSelect: eligible.has(row.id) && canSelect(row) ? () => toggle(row.id) : undefined,
       onExpand: expandable.has(row.id) ? () => expand(row.id) : undefined,
-      onOpen: () => openInstance(row.key, plan.source, row.version),
+      onOpen: () =>
+        openDocument({
+          page: 'tasks',
+          source: plan.source,
+          id: row.key.task_instance_id,
+          date: row.key.as_of_date,
+          run: String(row.id),
+        }),
       subtitle: row.key.as_of_date + ' · v' + row.version + ' #' + row.execution_number,
       caption: role,
       title: title + ' · ' + role + ' ' + row.reason,

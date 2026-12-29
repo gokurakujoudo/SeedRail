@@ -1,6 +1,8 @@
 import type * as Monaco from 'monaco-editor'
 import { scanLine } from './lcl_scanner'
 import { bridges, locateTask, resolveLink, type ReferenceBridge } from './reference_links'
+import { bindVariableLenses } from './variable_lenses'
+import { indexVariables, type VariableIndex } from './variable_references'
 
 type Position = Monaco.IPosition
 type Reveal = (line: number, column: number) => void
@@ -18,6 +20,16 @@ export function bindNavigation(
   let hovered: Position | undefined
   let mark: Mark | undefined
   let markedRange: Monaco.IRange | undefined
+  let revision: number
+  let variables: VariableIndex
+  function readIndex() {
+    const id = model.getVersionId?.()
+    if (!variables || revision !== id) {
+      variables = indexVariables(model.getValue())
+      revision = id
+    }
+    return variables
+  }
   // Empty decorations move with their text when the user edits a definition above the reference.
   function remember({ lineNumber, column }: Position) {
     return control.createDecorationsCollection([
@@ -31,20 +43,36 @@ export function bindNavigation(
     for (const point of history) point.clear()
     history.length = 0
   }
+  function visitPosition(from: Position, line: number, column: number) {
+    current()?.cancelPending?.()
+    back.push(remember(from))
+    if (back.length > 100) back.shift()?.clear()
+    discard(forward)
+    reveal(line, column)
+  }
+  const lenses =
+    typeof control.changeViewZones === 'function'
+      ? bindVariableLenses(control, model, readIndex, (from, to) =>
+          visitPosition({ lineNumber: from.line, column: from.start + 1 }, to.line, to.start + 1),
+        )
+      : undefined
   function resolve(position: Position) {
     const bridge = current()
     if (!bridge) return
     const template = bridge.template || bridge.desk.template
     const source = model.getValue()
-    const link = resolveLink(source, position.lineNumber, position.column, template)
+    const index = readIndex()
+    const site = index.findSite(position.lineNumber, position.column)
+    const link = resolveLink(source, position.lineNumber, position.column, template, index)
     if (!link) return
     const local = link.template === template
     const line = local ? (link.line ?? locateTask(source, link.task)) : 0
     const file = !local && bridge.desk.catalog.files.find((f) => f.template === link.template)
     const allowed = local ? !!line : !bridge.historical && file && file.published && !file.disabled
-    return { bridge, link, line, allowed }
+    return { bridge, link, line, allowed, site }
   }
   function navigate(position: Position, reverse: boolean, mouse = false) {
+    if (reverse && lenses?.showReferences(position.lineNumber, position.column)) return true
     const match = resolve(position)
     if (mouse && !match?.allowed) return false
     if (!match || (reverse && match.link.line)) {
@@ -52,11 +80,7 @@ export function bindNavigation(
       return false
     }
     if (match.line && !reverse) {
-      match.bridge.cancelPending?.()
-      back.push(remember(position))
-      if (back.length > 100) back.shift()?.clear()
-      discard(forward)
-      reveal(match.line, 1)
+      visitPosition(position, match.line, (match.site?.target.start ?? 0) + 1)
     } else match.bridge.jump(match.link, reverse)
     return true
   }
@@ -105,10 +129,11 @@ export function bindNavigation(
     )
       return
     clearMark()
-    if (!resolve(hovered)?.allowed) return
-    const token = scanLine(model.getLineContent(lineNumber)).find(
-      (t) => t.start < column && column <= t.start + t.text.length,
-    )
+    const match = resolve(hovered)
+    if (!match?.allowed) return
+    const token =
+      match.site?.use ??
+      scanLine(model.getLineContent(lineNumber)).find((t) => t.start < column && column <= t.start + t.text.length)
     if (!token) return
     const startColumn = token.start + 1
     markedRange = {
@@ -155,6 +180,7 @@ export function bindNavigation(
   }
   return () => {
     resetPointer()
+    lenses?.dispose()
     discard(back)
     discard(forward)
     bridges.delete(model)

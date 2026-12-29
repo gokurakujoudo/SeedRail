@@ -50,9 +50,9 @@ function loadGrid(grid = 'group') {
     centerId: taskKey.task_instance_id,
   }
   const client = new QueryClient()
-  const view = (props = {}) => (
+  const view = (props = {}, session = profile) => (
     <QueryClientProvider client={client}>
-      <SessionContext.Provider value={profile}>
+      <SessionContext.Provider value={session}>
         <TaskGrid route={{ ...route, ...props }} />
       </SessionContext.Provider>
     </QueryClientProvider>
@@ -62,7 +62,7 @@ function loadGrid(grid = 'group') {
   function send(index: number, body: object, status = 200) {
     pending[index].send(Response.json({ ...observed, items: [], ...body }, { status }))
   }
-  return { pending, send, change: (props: object) => page.rerender(view(props)) }
+  return { pending, send, change: (props: object, session = profile) => page.rerender(view(props, session)) }
 }
 
 afterEach(() => {
@@ -100,6 +100,47 @@ it('accepts plans first and preserves visible history when the current query fai
   expect((await screen.findByRole('alert')).textContent).toContain('当前实例')
   expect(screen.getByRole('button', { name: previousLabel })).toBeTruthy()
   expect(screen.getByRole('button', { name: planLabel })).toBeTruthy()
+})
+
+it('keeps an authorized running valuation when the history store is temporarily unavailable', async () => {
+  const { send } = loadGrid()
+  send(0, { items: [valuation] })
+  send(1, { code: 'unavailable' }, 503)
+  send(2, { forecasts: [forecast] })
+  expect((await screen.findByRole('alert')).textContent).toContain('历史')
+  expect(screen.getByRole('button', { name: currentLabel })).toBeTruthy()
+  expect(screen.getByRole('button', { name: planLabel })).toBeTruthy()
+})
+
+it('never mixes successful responses across a grant change without a Scheduler revision', async () => {
+  const { send, pending } = loadGrid()
+  send(0, { access_stamp: 'all', items: [valuation] })
+  send(1, { access_stamp: 'all', items: [quote] })
+  send(2, { access_stamp: 'all', forecasts: [forecast] })
+  await screen.findByRole('button', { name: planLabel })
+  fireEvent.click(screen.getByRole('button', { name: '刷新视图' }))
+  await waitFor(() => expect(pending).toHaveLength(6))
+  send(3, { access_stamp: 'nav', items: [valuation] })
+  await waitFor(() => expect(screen.queryByRole('button', { name: previousLabel })).toBeNull())
+  expect(screen.queryByRole('button', { name: planLabel })).toBeNull()
+  expect(screen.getByRole('alert').textContent).toContain('权限')
+  send(4, { access_stamp: 'nav' })
+  send(5, { access_stamp: 'nav' })
+  await screen.findByRole('button', { name: currentLabel })
+  expect(screen.queryByRole('button', { name: previousLabel })).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('keeps a slow forecast in progress across a periodic renewal of the same session', async () => {
+  const { send, pending, change } = loadGrid()
+  send(0, { items: [valuation] })
+  send(1, { items: [quote] })
+  await screen.findByRole('button', { name: currentLabel })
+  change({}, { ...profile, rights: [...profile.rights], expires_at: profile.expires_at + 10 })
+  expect(pending).toHaveLength(3)
+  expect(pending[2].signal.aborted).toBe(false)
+  send(2, { forecasts: [forecast] })
+  await screen.findByRole('button', { name: planLabel })
 })
 
 it('does not combine revisions or leave a failed forecast in a refreshed view', async () => {
@@ -166,7 +207,7 @@ it('lets a slow forecast finish before starting the next poll and swaps the whol
   expect(screen.queryByRole('button', { name: planLabel })).toBeNull()
 })
 
-it.each(['grants_changed', 'runtime_changed', 'new_source', 'range'])(
+it.each(['grants_changed', 'runtime_changed', 'new_source', 'range', 'denied'])(
   'holds the last complete view on transport failure but clears it on %s',
   async (reason) => {
     const { pending, send, change } = loadGrid()
@@ -188,6 +229,7 @@ it.each(['grants_changed', 'runtime_changed', 'new_source', 'range'])(
       fireEvent.click(screen.getByRole('button', { name: '刷新视图' }))
       await waitFor(() => expect(pending).toHaveLength(9))
       if (reason === 'new_source') send(6, { source: 'other' })
+      else if (reason === 'denied') send(6, {}, 403)
       else send(6, { code: reason }, reason === 'grants_changed' ? 403 : 409)
     }
     await waitFor(() => expect(screen.queryByRole('button', { name: planLabel })).toBeNull())

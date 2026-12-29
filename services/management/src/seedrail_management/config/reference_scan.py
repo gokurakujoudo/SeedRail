@@ -10,25 +10,36 @@ from ..identity.folder_access import VIEW, DeskIdentity, folder_path
 from .impact_cache import ImpactCache
 
 
-def find_references(source: str, template: str) -> list[tuple[int, str]]:
+def find_references(source: str, template: str, *, local: bool = False) -> list[tuple[int, str]]:
     """Find dot and string-index references, keeping dynamic or incomplete paths uncertain.
 
     :param source: Visible LCL file, possibly an incomplete draft.
     :param template: Exact template identifier, independent of the current task names.
+    :param local: True only for a version or review of the target template itself.
     :returns: Source line and task name, empty for an indirect or unresolved reference.
     """
     hits: list[tuple[int, str]] = []
-    if "groups" not in source:
+    if "groups" not in source and not (local and "tasks" in source):
         return hits
     try:
         tokens = [
             token
             for token in tokenize.generate_tokens(io.StringIO(source).readline)
             if token.type not in (tokenize.COMMENT, tokenize.NL, tokenize.INDENT, tokenize.DEDENT)
-            and token.string.strip()
+            and (token.type == tokenize.NEWLINE or token.string.strip())
         ]
-        words = [t.string for t in tokens] + [""] * 4
+        words = [t.string.strip() for t in tokens] + [""] * 4
+        in_value = False
         for i, token in enumerate(tokens):
+            # A logical newline ends a field. Escaped newlines keep the expression open.
+            if token.type == tokenize.NEWLINE:
+                in_value = False
+            elif token.string == ":":
+                in_value = True
+            elif local and in_value and token.string == "tasks" and words[i - 1] != ".":
+                member = i + 1 + (words[i + 1] == "?")
+                if words[member] == "." and words[member + 1].isidentifier():
+                    hits.append((token.start[0], words[member + 1]))
             if token.string != "groups":
                 continue
             line = token.start[0]
@@ -52,7 +63,10 @@ def find_references(source: str, template: str) -> list[tuple[int, str]]:
                 j += 1
                 if depth <= 0:
                     break
-            hits.append((line, words[j + 1] if words[j] == "." else ""))
+            if words[j] == "?":
+                j += 1
+            name = words[j + 1] if words[j] == "." else ""
+            hits.append((line, name if name.isidentifier() else ""))
     except tokenize.TokenError, ValueError, SyntaxError:
         hits.append((0, ""))
     return hits
@@ -86,9 +100,10 @@ def list_references(
             continue
         item = dict(row)
         source = item.pop("source")
-        key, hits = cache.references.read_source(template, source)
+        local = item["template"] == template
+        key, hits = cache.references.read_source(template, source, local=local)
         if hits is None:
-            hits = find_references(source, template)
+            hits = find_references(source, template, local=local)
             cache.references.store_result(key, hits[:301])
         for line, task in hits:
             if len(matches) >= 300:

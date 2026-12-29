@@ -216,16 +216,21 @@ export async function sendRequest<T>(
     })
   } catch {
     owner?.throwIfAborted()
-    throw Error('连接中断，请核对请求记录')
+    throw Object.assign(Error('连接中断，请核对请求记录'), { status: 0 })
   }
-  const data = await reply.json()
+  const data = await reply.json().catch(() => {
+    owner?.throwIfAborted()
+    // A lost response body must not turn a denial into a retryable connection failure.
+    if (!reply.ok) return {}
+    throw Object.assign(Error('连接中断，请核对请求记录'), { status: 0 })
+  })
   owner?.throwIfAborted()
   if (!reply.ok) {
     if (session && !path.startsWith('session') && [401, 403].includes(reply.status))
       window.dispatchEvent(new Event('verify-session'))
     const fields = data.fields?.map((x: string[]) => x.join('.')).join('、')
     const message = (showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : '')
-    throw Object.assign(Error(message), { code: data.code })
+    throw Object.assign(Error(message), { code: data.code, status: reply.status })
   }
   return data
 }

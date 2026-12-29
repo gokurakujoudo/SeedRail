@@ -89,7 +89,7 @@ export function ControlPanel({ task, disabled, stopping }: { task: TaskRecord; d
     }
   }
   return (
-    <section className="controls">
+    <section className="executionControls">
       {stopping ? (
         <p>等待 Worker 确认停止，容量仍保留。</p>
       ) : (

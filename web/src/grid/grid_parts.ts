@@ -6,6 +6,7 @@ import { getId, type GridCell } from './grid_order'
 
 type GridResult = ViewPage<GridCell> &
   GridJournal & {
+    access_stamp: string
     truncated: boolean
     forecasts?: GridForecast[]
     forecasts_truncated?: boolean
@@ -87,23 +88,35 @@ export function useGridParts(query: URLSearchParams, source?: string) {
   // may mean that even a previously visible task is no longer authorized.
   const refused = parts.some(({ error }) => {
     if (!error) return false
-    const code = (error as Error & { code?: string }).code
-    return code
-      ? !['scheduler_unreachable', 'scheduler_unavailable'].includes(code)
-      : error.message === meanings.runtime_changed
+    const { code, status } = error as Error & { code?: string; status?: number }
+    if (status === 0) return false
+    return (
+      !status ||
+      status < 500 ||
+      !code ||
+      !['scheduler_unreachable', 'scheduler_unavailable', 'unavailable'].includes(code)
+    )
   })
-  const changed = new Set(parts.flatMap(({ data }) => (data ? [data.source] : []))).size > 1
-  const blocked = refused || changed || !!session.lifetime?.aborted
+  const received = parts.flatMap(({ data }) => (data ? [data] : []))
+  const changed = new Set(received.map((result) => result.source)).size > 1
+  const grantsChanged = new Set(received.map((result) => result.access_stamp)).size > 1
+  if (changed) issues.push(meanings.runtime_changed)
+  if (grantsChanged) issues.push(meanings.grants_changed)
+  const blocked = refused || changed || grantsChanged || !!session.lifetime?.aborted
   const savedPage = saved.current
   const prior =
-    !blocked && savedPage?.scope === scope && (!data || savedPage.data.source === data.source)
+    !blocked &&
+    savedPage?.scope === scope &&
+    received.every(
+      ({ source, access_stamp }) => savedPage.data.source === source && savedPage.data.access_stamp === access_stamp,
+    )
       ? savedPage.data
       : undefined
   const complete = !fetching && !!live && !!previous && (!predict || !!forecast)
   useLayoutEffect(() => {
-    if (blocked || saved.current?.scope !== scope) saved.current = null
+    if (!prior) saved.current = null
     if (complete && data && !blocked) saved.current = { scope, data }
-  }, [blocked, complete, data, scope])
+  }, [blocked, complete, data, scope, prior])
   const holding = !!prior && !complete
   if (holding && !fetching) issues.push('显示上次完整结果')
   return {

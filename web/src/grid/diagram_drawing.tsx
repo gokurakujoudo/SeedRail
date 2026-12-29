@@ -1,10 +1,8 @@
-import React, { useEffect, useId, useRef } from 'react'
-import { Plus } from 'lucide-react'
+import React, { useId } from 'react'
+import { ExternalLink, Plus } from 'lucide-react'
 import { showTime, type TaskKey } from '../desk_client'
 import { getId } from './grid_order'
 import { type layoutTasks, nodeHeight, nodeWidth } from './dag_layout'
-
-export const PendingSelection = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null)
 
 export type DiagramItem = {
   key: TaskKey
@@ -45,9 +43,13 @@ export function measureCards(nodes: DiagramItem[]) {
     columns = Math.max(count, columns)
   }
   return {
-    width: Math.max(nodeWidth, Math.min(44, columns) * 8 + 24),
+    width: Math.max(nodeWidth, Math.min(44, columns) * 8 + 24 + (nodes.some(canOpen) ? 22 : 0)),
     height: nodeHeight + Math.max(0, Math.ceil(columns / 44) - 1) * 17,
   }
+}
+
+function canOpen(item: DiagramItem) {
+  return !item.current && !!item.onOpen
 }
 
 type DiagramLayout = ReturnType<typeof layoutTasks>
@@ -75,49 +77,21 @@ function DiagramButton({
   x: number
   y: number
 }) {
-  const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const track = React.useContext(PendingSelection)
-  function stopSelection() {
-    if (pending.current === undefined) return
-    clearTimeout(pending.current)
-    pending.current = undefined
-    track?.((n) => n - 1)
-  }
-  useEffect(() => stopSelection, [])
-  const activate = useRef(item.onSelect ?? choose)
-  activate.current = item.onSelect ?? choose
   const name = item.key.task_instance_id
   const label = item.label ?? name + ' · ' + item.key.as_of_date
   const local = item.updated && new Date(item.updated)
   const disabled = !item.onSelect && !item.focusable
-  const open = item.current ? undefined : item.onOpen
-  function handleClick(e: React.MouseEvent) {
-    if (disabled) return
-    if (!open || !item.onSelect || !e.detail) return activate.current()
-    stopSelection()
-    if (e.detail === 1) {
-      track?.((n) => n + 1)
-      pending.current = setTimeout(() => {
-        stopSelection()
-        activate.current()
-      }, 400)
-    }
-  }
-  function handleDouble() {
-    stopSelection()
-    open?.()
-  }
   return (
     <>
-      <div className="dagCard" style={{ left: x, top: y, width, height }} onDoubleClick={handleDouble}>
+      <div className="dagCard" style={{ left: x, top: y, width, height }}>
         <button
           className="dagNode"
           type="button"
           aria-label={label}
           aria-pressed={item.selected ?? (item.focusable ? focused : undefined)}
-          title={(item.title || label) + (open ? ' · 双击在新标签页打开任务' : '')}
+          title={item.title || label}
           disabled={disabled}
-          onClick={handleClick}
+          onClick={item.onSelect ?? choose}
         >
           <b>{name}</b>
           <span>
@@ -139,6 +113,19 @@ function DiagramButton({
             )}
           </span>
         </button>
+        {canOpen(item) && (
+          <button
+            type="button"
+            className="dagOpen"
+            title="在新标签页打开任务详情"
+            aria-label={'在新标签页打开任务详情 ' + label}
+            onClick={(event) => {
+              if (event.detail < 2) item.onOpen?.()
+            }}
+          >
+            <ExternalLink size={14} aria-hidden="true" />
+          </button>
+        )}
       </div>
       {item.onExpand && (
         <button

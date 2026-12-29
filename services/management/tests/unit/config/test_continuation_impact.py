@@ -42,6 +42,11 @@ def test_trace_references():
     assert find_references("q: groups.fx(book)", "fx") == [(1, "")]
     assert find_references("q: groups.fx(", "fx") == [(0, "")]
     assert find_references("q: groups.fx", "fx") == [(1, "")]
+    assert find_references("q: groups.fx(book)?.fix", "fx") == [(1, "fix")]
+    assert find_references("q: groups.fx(book).", "fx") == [(1, "")]
+    assert find_references("q: groups.fx(book]", "fx") == [(1, "")]
+    assert find_references("q: tasks. | tasks | tasks[key]", "fx", local=True) == []
+    assert find_references("q: tasks?.fix | other.tasks?.ignored", "fx", local=True) == [(1, "fix")]
 
 
 def test_validate_keys():

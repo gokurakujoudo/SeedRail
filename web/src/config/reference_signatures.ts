@@ -32,7 +32,7 @@ function findCalls(tokens: SourceToken[]) {
       if (!depth) break
     }
     if (depth) continue
-    const task = tokens[end + 1]?.text === '.' ? tokens[end + 2]?.text.split('.')[0] : undefined
+    const task = ['.', '?.'].includes(tokens[end + 1]?.text) ? tokens[end + 2]?.text.split('.')[0] : undefined
     calls.push({ token, name, values: splitExpressions(tokens.slice(open + 1, end), [',']), task })
   }
   return calls

@@ -22,6 +22,7 @@ export function SeedGraph({ query, hint, picked, toggle }: GraphProps) {
   const session = useContext(SessionContext)
   const [result, setResult] = useState<{ query: string; graph?: GraphResult; error?: string }>()
   const [refresh, reload] = useState(0)
+  // The binding survives idle-time updates, but is replaced on logout or a grant change.
   useEffect(() => {
     setResult(undefined)
     if (!query) return
@@ -41,7 +42,7 @@ export function SeedGraph({ query, hint, picked, toggle }: GraphProps) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [query, session, refresh])
+  }, [query, session.tab, session.lifetime, refresh])
 
   const current = query === result?.query ? result : undefined
   const graph = current?.graph

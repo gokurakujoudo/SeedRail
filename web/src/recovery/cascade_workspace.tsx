@@ -141,7 +141,8 @@ function CascadeWorkspace({ task, source, disabled, close }: Origin & { close: (
       {preview && !sent && !disabled && (
         <CascadeReview
           plan={preview.plan}
-          originDate={preview.query.start === preview.query.end ? preview.query.start : task.as_of_date}
+          origin={task}
+          initialDate={preview.query.start === preview.query.end ? preview.query.start : task.as_of_date}
           busy={busy}
           submit={submitSelection}
         />

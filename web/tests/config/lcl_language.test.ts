@@ -175,6 +175,31 @@ it('renders comments, LCL literals, field names and f-string placeholders with i
   desk.closeDesk()
 })
 
+it('distinguishes dependency argument names from dates, comparisons and values inside formatted strings', () => {
+  const desk = createDesk()
+  for (const line of [
+    'tasks.nav.depends: tasks.prices(as_of_date=previous_day(calendars.ALL_WEEKDAYS, as_of_date))',
+    '    as_of_date = previous_day(calendars.ALL_WEEKDAYS, as_of_date),',
+    'tasks.nav.argv: [f"{format_date(as_of_date = as_of_date)}"]',
+  ]) {
+    desk.getSuggestions(line)
+    const label = line.indexOf('as_of_date')
+    const value = line.lastIndexOf('as_of_date')
+    expect(desk.inspectWord(11, label + 2)).toBeUndefined()
+    expect(desk.inspectWord(11, value + 2)).toContain('业务日期')
+    expect(desk.tokenizeLine(line)).toContainEqual([label, 'argument.name'])
+    expect(desk.tokenizeLine(line)).toContainEqual([value, 'predefined'])
+  }
+  const check = 'tasks.nav.skip_when: as_of_date == prior'
+  desk.getSuggestions(check)
+  expect(desk.inspectWord(11, check.indexOf('as_of_date') + 2)).toContain('业务日期')
+  const binding = 'tasks.prices.argv: [render(组合=组合)]'
+  desk.getSuggestions(binding)
+  expect(desk.inspectWord(11, binding.indexOf('组合') + 1)).toBeUndefined()
+  expect(desk.inspectWord(11, binding.lastIndexOf('组合') + 1)).toContain('str')
+  desk.closeDesk()
+})
+
 it('shows named and typed functions in completions and hovers even after formatting', () => {
   const desk = createDesk()
   const helper = 'demo: (name, book, day) -> ["python", name, book, f"{day}"]'

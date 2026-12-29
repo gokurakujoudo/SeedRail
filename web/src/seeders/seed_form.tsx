@@ -1,7 +1,7 @@
 import { DateRange } from '../date_range'
 import { DateControl } from '../date_control'
 import { isDate } from '../calendar_values'
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { sendRequest, SessionContext, useSnapshot } from '../desk_client'
 import { HistoryComparison, type HistoryPlan } from './history_comparison'
 import { copySample, parseSamples } from '../config/review_models'
@@ -9,7 +9,6 @@ import { ArrowLeft, ArrowRight, ListChecks } from 'lucide-react'
 import { SeedInputs } from './seed_inputs'
 import './seed_form.css'
 import { SeedScope } from './seed_scope'
-import { PendingSelection } from '../grid/diagram_drawing'
 import type { SeedTemplate, SeedSchema, LockedOrigin } from './seed_models'
 export { ValueGrid } from './seed_models'
 
@@ -38,8 +37,7 @@ export function SeedForm({
   const [savedTime, saveTime] = useState('')
   const [preview, setPreview] = useState<{ plan: HistoryPlan; body: Record<string, unknown> }>()
   const [checking, check] = useState(false)
-  const [choosing, track] = useState(0)
-  const [choice, choose] = useState<{ version?: string; names: string[] }>()
+  const [choice, choose] = useState<{ version: string; names: string[]; changed: boolean }>()
   const current = templates.find((t) => t.template === name)
   const { data, error, refetch } = useSnapshot<SeedSchema>(
     'seeders/fields?' +
@@ -53,7 +51,34 @@ export function SeedForm({
     !!current?.version,
   )
   const names = (data?.task_names ?? []).filter((n) => !range || n !== 'seeder')
-  const tasks = choice && choice.version === current?.version ? names.filter((n) => choice.names.includes(n)) : names
+  const tasks = choice ? names.filter((n) => choice.names.includes(n)) : names
+  useEffect(() => {
+    // A user may still see other folders after losing execution rights for this template.
+    if (name && !current) close()
+  }, [name, current, close])
+  useEffect(() => {
+    const version = current?.version
+    if (!data?.enabled || !version || error) return
+    // Prune removed names permanently, including when a later activation rolls back.
+    choose((prior) => {
+      if (!prior) return { version, names: data.task_names, changed: false }
+      if (prior.version === version) return prior
+      return { version, names: prior.names.filter((name) => data.task_names.includes(name)), changed: true }
+    })
+  }, [data, current?.version, error])
+  useEffect(() => {
+    if (preview && preview.body.version !== current?.version) setPreview(undefined)
+  }, [preview, current?.version])
+  function selectTasks(update: React.SetStateAction<string[]>) {
+    const version = current?.version
+    if (!version) return
+    choose((prior) => {
+      const selected = typeof update === 'function' ? update(prior?.names ?? names) : update
+      // Date ranges exclude continuations, but must not alter the single-day preference.
+      const keepSeeder = range && prior?.names.includes('seeder')
+      return { version, names: keepSeeder ? [...selected, 'seeder'] : selected, changed: false }
+    })
+  }
   function readInputs() {
     const input = parseSamples([row])[0]
     return {
@@ -100,7 +125,8 @@ export function SeedForm({
       check(false)
     }
   }
-  if (preview)
+  if (name && !current) return null
+  if (preview && preview.body.version === current?.version)
     return (
       <HistoryComparison
         plan={preview.plan}
@@ -120,7 +146,7 @@ export function SeedForm({
         {locked && <b>{locked.group}</b>}
         <button
           type="button"
-          disabled={!current?.version || !data?.enabled || !!error || !tasks.length || checking || busy || choosing > 0}
+          disabled={!current?.version || !data?.enabled || !!error || !tasks.length || checking || busy}
           className="primary"
           onClick={compare}
         >
@@ -152,13 +178,7 @@ export function SeedForm({
           </label>
           <label>
             登记范围
-            <select
-              value={range ? 'range' : 'day'}
-              onChange={(e) => {
-                setRange(e.target.value === 'range')
-                choose(undefined)
-              }}
-            >
+            <select value={range ? 'range' : 'day'} onChange={(e) => setRange(e.target.value === 'range')}>
               <option value="day">单个业务日</option>
               <option value="range">历史日期段</option>
             </select>
@@ -199,15 +219,13 @@ export function SeedForm({
           {warning}
         </p>
       )}
+      {data?.enabled && choice?.changed && (
+        <p role="alert" className="invalidWindow">
+          激活版本已变化。已保留同名任务的选择，新增任务未勾选。请核对参数和登记范围。
+        </p>
+      )}
       {current?.version && data?.enabled && !error ? (
-        <PendingSelection.Provider value={track}>
-          <SeedScope
-            names={names}
-            selected={tasks}
-            choose={(names) => choose({ version: current.version ?? undefined, names })}
-            graph={graphInputs()}
-          />
-        </PendingSelection.Provider>
+        <SeedScope names={names} selected={tasks} choose={selectTasks} graph={graphInputs()} />
       ) : (
         <div className="seedEmpty">
           <ListChecks size={25} />

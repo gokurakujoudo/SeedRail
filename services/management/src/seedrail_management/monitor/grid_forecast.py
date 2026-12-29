@@ -18,7 +18,7 @@ from ..config.preview_runner import run_preview
 from ..identity.folder_access import DeskIdentity, template_path
 from ..seeding.seed_delivery import SeedDelivery
 from ..seeding.seed_registry import read_publication
-from .grid_registrations import attach_registrations
+from .grid_registrations import attach_registrations, derive_reference
 
 
 @lru_cache(maxsize=64)
@@ -150,6 +150,9 @@ async def enrich_grid(
     :returns: None. Failures leave registered facts intact and signal incomplete projections.
     :raises sqlite3.Error: The current template publication could not be checked.
     """
+    # A directory grant can change between two successful requests without
+    # advancing the Scheduler journal. Never join those views in the browser.
+    result["access_stamp"] = derive_reference(user.principal, params["access"])
     plans = result.pop("handoffs")
     output: list[dict[str, Any]] = []
     incomplete = False

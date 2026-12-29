@@ -105,6 +105,7 @@ class HistoricalSeeds(SeedViews):
             envelope = HistoricalRequest(
                 days=tuple(days),
                 grants=tuple(sorted(user.allowed_folders(EXECUTE))),
+                downstream_grants=tuple(sorted(user.allowed_folders("task_view"))),
                 omitted_names=tuple(records[days[0].seed_id]["info"]["omitted"]),
                 deadline=item.deadline.astimezone(UTC) if item.deadline else None,
                 confirmation=item.confirmation,

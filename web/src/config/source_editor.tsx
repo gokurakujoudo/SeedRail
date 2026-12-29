@@ -84,6 +84,12 @@ export function SourceEditor({
   const [failed, setFailed] = useState(false)
   const initial = useRef(value)
   initial.current = value
+  const readOnly = useRef(!editable)
+  readOnly.current = !editable
+  useEffect(() => {
+    // Preview requests lock the same model without discarding navigation or undo history.
+    editorRef.current?.updateOptions({ readOnly: !editable })
+  }, [editable])
   useEffect(() => {
     const model = editorRef.current?.getModel()
     const link = bridge.current
@@ -167,7 +173,7 @@ export function SourceEditor({
           occurrencesHighlight: 'off' as const,
           scrollBeyondLastLine: false,
           ariaLabel: '模板源码',
-          readOnly: !editable,
+          readOnly: readOnly.current,
           quickSuggestions: { other: true, strings: true, comments: false },
           renderValidationDecorations: 'on' as const,
           tabSize: 4,
@@ -215,12 +221,21 @@ export function SourceEditor({
       cancelled = true
       release()
     }
-  }, [mode, original, editable && mode === '编辑', update, mode === '编辑' ? null : value])
+  }, [mode, original, update, mode === '编辑' ? null : value])
   return failed ? (
     <p role="alert">编辑器资源加载失败，请检查 Management 安装包。</p>
   ) : mode === '编辑' ? (
     <div className="editorBody">
-      <TemplateOutline keys={keys} line={line} jump={(key) => revealKey(key.line, key.start + 1)} />
+      <TemplateOutline
+        keys={keys}
+        line={line}
+        jump={(key) => {
+          // The outline can briefly predate an edit. Never navigate using the previous line number.
+          const model = editorRef.current?.getModel()
+          const live = model && getAnalysis(model).keys.find((candidate) => candidate.text === key.text)
+          if (live) revealKey(live.line, live.start + 1)
+        }}
+      />
       <div ref={host} className="codeSurface" />
     </div>
   ) : (

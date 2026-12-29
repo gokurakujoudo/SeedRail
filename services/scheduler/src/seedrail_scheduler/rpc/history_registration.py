@@ -64,11 +64,16 @@ def describe_definition(
 
 
 def build_comparison(
-    reader: RuntimeAccess, batch: SeedBatch, spec: TaskSpec, old: TaskInstance | None
+    reader: RuntimeAccess,
+    consumers: RuntimeAccess,
+    batch: SeedBatch,
+    spec: TaskSpec,
+    old: TaskInstance | None,
 ) -> dict[str, Any]:
     """Describe a candidate and the active attempt it would interrupt.
 
     :param reader: Scheduler access filter.
+    :param consumers: Visibility filter used only for the list of direct consumer names.
     :param batch: Daily origin.
     :param spec: One candidate task.
     :param old: Current definition if registered.
@@ -137,7 +142,7 @@ def build_comparison(
         downstream=sorted(
             k.task_instance_id
             for k in engine.graph.downstream.get(key, ())
-            if reader.permits_key(k)
+            if consumers.permits_key(k)
         ),
     )
 
@@ -160,6 +165,10 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
         dict(task_view=command.grants, task_execute=command.grants, read_temporary=[])
     )
     reader = RuntimeAccess(view, grants)
+    consumers = RuntimeAccess(
+        view,
+        json.dumps(dict(task_view=command.downstream_grants or command.grants, read_temporary=[])),
+    )
     rows: list[dict[str, Any]] = []
     selected = set(command.selected)
     chosen: list[SeedBatch] = []
@@ -178,7 +187,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
             conflict = bool(limit and spec.not_before and limit < spec.not_before)
             if limit and not conflict:
                 spec = replace(spec, deadline=limit)
-            row = build_comparison(reader, batch, spec, old)
+            row = build_comparison(reader, consumers, batch, spec, old)
             row["invalid_window"] = conflict
             if conflict:
                 row["after"]["deadline"] = limit
@@ -193,7 +202,7 @@ def register_window(view: RuntimeViews, command: HistoricalRequest) -> dict[str,
                 invalid = invalid or conflict
                 tasks.append(spec)
         for retired in removed.get(batch.as_of_date, []):
-            row = build_comparison(reader, batch, retired.spec, retired)
+            row = build_comparison(reader, consumers, batch, retired.spec, retired)
             rows.append(
                 dict(
                     row,

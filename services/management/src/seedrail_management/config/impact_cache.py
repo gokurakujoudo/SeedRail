@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any
 
-type SourceKey = tuple[str, bytes]
+type SourceKey = tuple[str, bytes, bool]
 
 
 class SourceCache[T]:
@@ -20,14 +20,17 @@ class SourceCache[T]:
         self.capacity = capacity
         self.entries: OrderedDict[SourceKey, T] = OrderedDict()
 
-    def read_source(self, template: str, source: str) -> tuple[SourceKey, T | None]:
+    def read_source(
+        self, template: str, source: str, *, local: bool = False
+    ) -> tuple[SourceKey, T | None]:
         """Look up a file after the caller has checked its current visibility.
 
         :param template: Group whose definition or references are needed.
         :param source: Current version, review snapshot or proposed text.
+        :param local: Whether unqualified task references belong to the target template.
         :returns: Lookup key and the cached result, if present.
         """
-        key = template, sha256(source.encode()).digest()
+        key = template, sha256(source.encode()).digest(), local
         if key in self.entries:
             self.entries.move_to_end(key)
         return key, self.entries.get(key)

@@ -1,6 +1,6 @@
 import React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionContext } from '../src/desk_client'
 import { CascadeLauncher } from '../src/recovery/cascade_workspace'
@@ -66,21 +66,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('holds review while a pointer selection may become a double click', async () => {
+it('keeps the recovery list intact when inspecting NAV and applies a selection immediately', async () => {
   await openReview()
   await click('返回调整')
   const visit = vi.fn()
   vi.stubGlobal('open', () => ({ opener: null, location: { replace: visit } }))
   const button = screen.getByRole('button', { name: /^publish.nav ·/ })
   const confirm = () => screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement
-  fireEvent.click(button, { detail: 1 })
-  expect(confirm().disabled).toBe(true)
-  fireEvent.click(button, { detail: 2 })
   fireEvent.doubleClick(button)
+  expect(visit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /^在新标签页打开任务详情 publish.nav ·/ }))
   expect(visit).toHaveBeenCalledOnce()
+  expect(visit.mock.calls[0][0]).toContain('&run=9')
   expect(confirm().disabled).toBe(false)
   fireEvent.click(button, { detail: 1 })
-  await waitFor(() => expect(screen.getByRole('button', { name: '核对 1 项' })).toBeTruthy())
+  expect(screen.getByRole('button', { name: '核对 1 项' })).toBeTruthy()
 })
 
 it('shows the exact successful input the NAV used before the same quote attempt was abolished', async () => {
@@ -182,4 +182,26 @@ it('offers an hour from the local clock, validates priority and leaves zero as a
     target: new Date(time.replace(' ', 'T')).toISOString(),
   })
   await click('总览查看批次')
+})
+
+it('never interprets incomplete or exponential priority input as a default or an urgent repair', async () => {
+  await openReview()
+  await click('返回调整')
+  const priority = screen.getByLabelText('统一优先级')
+  const confirm = screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement
+  for (const value of ['9e3', '8e', '-', '0.2']) {
+    fireEvent.change(priority, { target: { value } })
+    expect(confirm.disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).toContain('9999')
+  }
+  fireEvent.change(priority, { target: { value: '' } })
+  expect(confirm.disabled).toBe(false)
+})
+
+it('stops before confirmation when adding minutes would produce an unsupported business year', async () => {
+  await openReview()
+  await click('返回调整')
+  fireEvent.change(screen.getByLabelText('延长分钟'), { target: { value: '5000000000' } })
+  expect((screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('日期范围')
 })

@@ -61,6 +61,7 @@ def test_grid_parts(tmp_path):
             module = "seedrail_scheduler.rpc.grid_queries"
             user = desk.service.store.set_access(parse_grants("operator", "task_view@nav"))
             revision = engine.read_revision()
+            stamps = set()
             for query, headers in [
                 (dict(group="prices.A"), desk.admin),
                 (dict(anchor="valuation"), desk.admin),
@@ -77,6 +78,7 @@ def test_grid_parts(tmp_path):
                     plan = await read_part(desk, params, headers, "plan")
                 for result in (current, history, plan):
                     assert result["source"] == full["source"] and result["revision"] == revision
+                    assert result["access_stamp"] == full["access_stamp"]
                     assert result["registered_total"] == 3
                     assert result["registered_counts"] == full["registered_counts"]
                 assert [t["state"] for t in current["items"]] == ["Running", "Paused"]
@@ -85,6 +87,12 @@ def test_grid_parts(tmp_path):
                 assert not current["batches"] and not plan["batches"]
                 assert history["batches"] == full["batches"]
                 assert not plan["items"] and not plan["forecasts"]
+                stamps.add(full["access_stamp"])
+            # The same journal revision may have been read under two scopes.
+            assert len(stamps) == 2
+            user = desk.service.store.set_access(parse_grants("operator", "task_view@market"))
+            reduced = await read_part(desk, params, {"Authorization": "Bearer " + user}, "current")
+            assert reduced["access_stamp"] not in stamps and not reduced["items"]
             assert engine.read_revision() == revision
             params = dict(group="prices.A", center="2026-02-06", center_id="quotes")
             current = (await desk.get("grid", params=params | dict(part="current"))).json()
