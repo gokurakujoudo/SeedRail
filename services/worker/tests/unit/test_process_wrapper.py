@@ -1,7 +1,9 @@
 """Exercise the Wrapper directly with private journals and real native commands."""
 
+import time
 from datetime import UTC, datetime, timedelta
-from threading import Thread
+from threading import Event, Thread
+from types import SimpleNamespace
 
 import pytest
 from seedrail_worker.execution_store import write_store
@@ -41,14 +43,22 @@ def test_command_bounds(tmp_path, case):
 
 
 @pytest.mark.parametrize("action", ["cancel", "timeout", "exit"])
-def test_descendant_controls(tmp_path, action):
+def test_descendant_controls(tmp_path, action, monkeypatch):
     """Use the parent exit code only after the final writer exits.
 
     :param tmp_path: Private Wrapper data.
     :param action: What happens after the parent returns.
+    :param monkeypatch: Advance only the Wrapper's timeout clock after the parent exits.
     :returns: None.
     """
-    duration = 0.6 if action == "exit" else 5
+    duration = 0.6 if action == "exit" else 30
+    expired = Event()
+    if action == "timeout":
+        # Keep the real child alive while a loaded Windows host starts the parent.
+        clock = SimpleNamespace(
+            monotonic=lambda: 2.0 if expired.is_set() else 0.0, sleep=time.sleep
+        )
+        monkeypatch.setattr("seedrail_worker.process_wrapper.time", clock)
     child = f"import time;time.sleep({duration})"
     code = f"import subprocess,sys;subprocess.Popen([sys.executable,'-c',{child!r}]);sys.exit(7)"
     request = build_request(code, timeout=timedelta(seconds=1.2) if action == "timeout" else None)
@@ -62,6 +72,7 @@ def test_descendant_controls(tmp_path, action):
             with write_store(tmp_path) as db:
                 db.execute("UPDATE executions SET stop='cancel'")
     finally:
+        expired.set()
         thread.join(10)
     result = read_order(tmp_path)
     assert result.reason == action and result.exit_code == 7

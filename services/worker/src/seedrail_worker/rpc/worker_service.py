@@ -168,7 +168,7 @@ class WorkerService:
             return
         try:
             pulse, records = self.store.read_inventory(self.lease.session if self.lease else "")
-            state = (pulse.active, pulse.health.reason, pulse.health.available)
+            state = (pulse.active, pulse.health.reason, pulse.health.available, pulse.pending)
             if not self.lease or now >= self.due or state != self.previous:
                 route = "workers/heartbeat" if self.lease else "workers/register"
                 response = await send_message(self.client, self.endpoint, route, pulse)

@@ -41,7 +41,9 @@ class WorkerSessions:
         self.last_cycle: datetime | None = None
         self.invalid_times: set[int] = set()
         self.links: dict[str, WorkerLink] = {}
+        self.last_updates: dict[str, datetime] = {}
         self.last_health: dict[str, WorkerHealth] = {}
+        self.expired_pulses: dict[str, WorkerPulse] = {}
 
     def accept_pulse(self, pulse: WorkerPulse, register: bool) -> WorkerSession:
         """Validate a heartbeat before extending a session.
@@ -118,6 +120,7 @@ class WorkerSessions:
             if time.monotonic() - link.seen >= silence:
                 self.update_capacity(name, False)
                 self.last_health[name] = link.pulse.health
+                self.expired_pulses[name] = link.pulse
                 del self.links[name]
 
     def apply_record(self, name: str, item: DeliveryRecord) -> None:
@@ -187,3 +190,4 @@ class WorkerSessions:
             datetime.now(UTC), WorkerUpdate(eid, name, order.dispatch_seq, fact)
         )
         self.invalid_times.discard(eid)
+        self.last_updates[name] = datetime.now(UTC)

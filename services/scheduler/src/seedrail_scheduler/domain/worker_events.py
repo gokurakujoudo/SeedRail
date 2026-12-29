@@ -116,6 +116,30 @@ class ExecutionFinished:
 
 
 @dataclass(frozen=True)
+class ExecutionSuperseded:
+    """Confirm that a new task version has stopped the old execution.
+
+    :param execution_id: Old attempt that can no longer start or run.
+    """
+
+    execution_id: int
+
+
+@dataclass(frozen=True)
+class MaintenanceControl:
+    """Change the dispatch policy without suspending the scheduler clock.
+
+    :param paused: Block new bindings while keeping existing orders valid.
+    :param frame: Journal revision where this control takes effect.
+    :param at: Scheduler time used to require fresh Worker inventories.
+    """
+
+    paused: bool = False
+    frame: int = 0
+    at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class WorkerUpdate:
     """Apply a verified report or a durable withdrawal of an unaccepted binding.
 

@@ -17,6 +17,7 @@ from seedrail_contracts.task_definitions import CLOSED_STATES
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 from .dispatch_driver import DispatchDriver
+from .maintenance_routes import MaintenanceRoutes
 from .management_routes import ManagementRoutes
 
 
@@ -37,6 +38,7 @@ class SchedulerService:
         self.config = config
         self.client = client
         self.app = make_server()
+        MaintenanceRoutes(self.app, self.driver, config)
         self.management = ManagementRoutes(self.driver, config)
         self.management.router.get("/executions/{eid}/logs", response_model=None)(self.read_logs)
         self.app.include_router(self.management.router)
