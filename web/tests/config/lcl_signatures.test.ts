@@ -3,13 +3,13 @@ import { analyzeTemplate } from '../../src/config/lcl_analysis'
 import { highlightLine } from '../../src/config/lcl_scanner'
 
 const valuation = `task_group_template_id: "fund_nav"
-task_group_id_template: f"{task_group_template_id}.{portfolio}"
+identity_parameters: ["portfolio"]
 parameters.portfolio.type: "str"
 parameters.portfolio.default: "UK"
 seeder.business_calendar: calendars.ALL_WEEKDAYS
 seeder.not_before: at_time(as_of_date, "18:00+00:00")
 seeder.argv: seed_next(next_seeder_date)
-tasks.nav.task_instance_id_template: f"{task_group_id}.{task_id}"
+tasks.nav.expected_exit_codes: [0]
 tasks.nav.argv: demo(task_id, portfolio, as_of_date) + [f"{previous_day(calendars.ALL_DAYS, as_of_date)}"]
 demo: (name, book, day) -> ["prices", name, book, f"{day}"]
 previous_day: (cal, d) -> cal.prev_bd(d)
@@ -36,7 +36,7 @@ it('infers helper signatures from later definitions, callers and calendar constr
 })
 
 it('reports the exact call or incorrect argument on its physical line, including inside interpolated strings', () => {
-  const result = inspectDraft('tasks.next.task_instance_id_template: "next"\ntasks.next.argv: demo()')
+  const result = inspectDraft('tasks.next.expected_exit_codes: [0]\ntasks.next.argv: demo()')
   expect(result.issues).toEqual([
     expect.objectContaining({
       startLineNumber: 13,

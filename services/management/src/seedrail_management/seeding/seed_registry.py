@@ -6,6 +6,8 @@ from typing import Any
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
+from ..config.config_rules import check_disabled
+
 
 def verify_parent(
     runtime: dict[str, Any], source: str | None, submission: str, execution: int
@@ -70,14 +72,17 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
     :param db: Private Management database.
     :returns: Template selectors without source text.
     :raises sqlite3.Error: Version metadata could not be read.
+    :raises Exception: The active main no longer contains valid LCL.
     """
-    return [
-        dict(r)
-        for r in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published
+    templates: list[dict[str, Any]] = []
+    for row in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published,v.source
       FROM template_groups g JOIN template_versions h ON g.head=h.version
       LEFT JOIN seed_publications p ON g.template=p.template
-      LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template""")
-    ]
+      LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template"""):
+        template = dict(row)
+        template["disabled"] = check_disabled(template.pop("source") or "")
+        templates.append(template)
+    return templates
 
 
 def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | None:
@@ -98,11 +103,16 @@ def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | Non
 
 
 def collect_series(
-    db: sqlite3.Connection, items: list[dict[str, Any]], allowed: set[str] | None = None
+    db: sqlite3.Connection,
+    items: list[dict[str, Any]],
+    allowed: set[str] | None = None,
+    *,
+    runtime_source: str,
 ) -> list[dict[str, Any]]:
     """Join exact Scheduler versions to parameter combinations, including backfills.
 
     :param db: Management journal.
+    :param runtime_source: Identifier of the Scheduler database currently serving requests.
     :param allowed: Granted roots for historical runs.
     :param items: Scheduler history for managed continuations.
     :returns: Newest requests first, with a separate live link per series.
@@ -126,23 +136,29 @@ def collect_series(
             series,
             dict(
                 series=series,
+                group=info["group"],
                 template=info["template"],
                 parameters=info["parameters"],
                 history=[],
                 link=None,
-                status="broken",
+                status="none",
             ),
         )
-        instance = instances.get("desk." + row["id"])
+        live = info["runtime_source"] == runtime_source
+        instance = instances.get("desk." + row["id"]) if live else None
         info["seeder"] = {
             k: v for k, v in info["seeder"].items() if k not in ("argv", "env", "cwd")
         }
-        run = dict(info, status=row["status"], instance=instance)
+        info["parameter_literals"] = {
+            k: str(v) if isinstance(v, bool) else json.dumps(v, ensure_ascii=False)
+            for k, v in info["parameters"].items()
+        }
+        run = dict(info, origin=row["id"], status=row["status"], instance=instance)
         group["history"].append(run)
-        if not info["include"] or row["status"] == "rejected":
+        if not live or not info["include"] or row["status"] == "rejected":
             continue
         if group["link"] is None or group["link"]["day"] < info["day"]:
-            group.update(link=run, status="broken")
+            group.update(link=run, parameters=info["parameters"], status="broken")
             if instance and instance["current"] and instance["active"]:
                 group.update(
                     link=run, status="paused" if instance["state"] == "Paused" else "active"

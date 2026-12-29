@@ -1,3 +1,4 @@
+import { CalendarFeedback } from './calendar_feedback'
 import { DateControl } from '../date_control'
 import React from 'react'
 import { Plus, Trash2 } from 'lucide-react'
@@ -93,6 +94,15 @@ export function SampleFields({ rows, change }: { rows: CaseInput[]; change: (ite
             <button onClick={() => change([...rows, row])}>复制情景</button>
             <button onClick={() => change(rows.filter((_, j) => j !== i))}>移除</button>
           </div>
+          <label>
+            上游缺失时的跳过说明
+            <input
+              value={row.skip_reason ?? ''}
+              maxLength={1200}
+              placeholder="留空则不允许跳过"
+              onChange={(e) => change(rows.map((old, j) => (j === i ? { ...old, skip_reason: e.target.value } : old)))}
+            />
+          </label>
           <ScenarioFields row={row} change={(item) => change(rows.map((old, j) => (j === i ? item : old)))} />
         </section>
       ))}
@@ -102,6 +112,7 @@ export function SampleFields({ rows, change }: { rows: CaseInput[]; change: (ite
 }
 
 export function showOutcome(side: ReviewSide) {
+  if (side.skipped) return '已跳过 · 上游不可用'
   return side.error
     ? describeStatus(side.error) + (side.parameter ? ' · ' + side.parameter : '')
     : side.enabled
@@ -170,12 +181,21 @@ export function SampleResult({ report }: { report: PairedReport }) {
                 　{side.preview.group} · {side.preview.tasks.length} 个任务
               </small>
             )}
+            <CalendarFeedback report={side} />
+            {side.skipped && <p>作者说明 · {sample.skip_reason}</p>}
             {!!side.warnings?.length && (
               <details>
                 <summary>范围外依赖未验证 · {side.warnings.length}</summary>
                 {side.warnings.map((warning, n) => (
                   <p key={n}>
-                    {warning.task} → {warning.target} · {warning.day}
+                    #{n + 1} {warning.task} → {warning.target} · {warning.day}
+                    {side.warnings!.some(
+                      (other, index) =>
+                        index !== n &&
+                        other.task === warning.task &&
+                        other.day === warning.day &&
+                        other.target === warning.target,
+                    ) && ' · 同一实例，分别计数'}
                   </p>
                 ))}
               </details>

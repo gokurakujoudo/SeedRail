@@ -30,6 +30,7 @@ class CascadeRequest(WireRecord):
     items: tuple[RecoveryChoice, ...] = ()
     minutes: int | None = Field(default=None, gt=0, strict=True)
     target: AwareDatetime | None = None
+    priority: int | None = Field(default=None, ge=0, le=9999, strict=True)
 
 
 class RecoveryEnvelope(WireRecord):
@@ -49,12 +50,18 @@ class RecoveryItem:
     :param state: Effective state accepted at confirmation.
     :param paused: Hold the execution until explicit release.
     :param deadline: Extended latest start or no change.
+    :param priority: Optional precedence for this recovery and its automatic retries.
+    :param parents: Selected upstream execution IDs at acceptance.
+    :param used: Selected upstream IDs with dispatch evidence at acceptance.
     """
 
     execution_id: int
     state: TaskState
     paused: bool
     deadline: datetime | None
+    priority: int | None = None
+    parents: tuple[int, ...] = ()
+    used: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

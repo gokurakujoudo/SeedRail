@@ -55,7 +55,7 @@ def test_import_market(tmp_path):
                 template="pricing", day="2026-02-09", parameters={"portfolio": "HK"}, **copied
             )
             result = await send_action(desk, "preview", case, desk.read)
-            assert result["preview"]["group"] == "pricing.HK"
+            assert result["preview"]["group"] == 'pricing("HK")'
             assert result["preview"]["parameters"]["source"] == "feed8"
             disabled = await send_action(
                 desk,

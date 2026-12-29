@@ -3,21 +3,78 @@ import { expect, it } from 'vitest'
 import { profile } from './monitor_fixture'
 import { openDesk, click, fill, market, friday } from './seeding_fixture'
 
-it('chooses the parameter series behind a linked execution even when two feeds share a rendered group ID', async () => {
-  const alternate = { ...market, series: 'secondary', parameters: { ...market.parameters, size: 1 } }
+it('chooses a linked historical input even when the live continuation has different parameters', async () => {
+  const us = { ...friday, group: 'pricing("US")', parameters: { portfolio: 'US', size: 1 } }
+  const active = { ...friday, origin: 'next', parameters: { ...market.parameters, size: 3 } }
+  const alternate = {
+    ...market,
+    series: 'secondary',
+    parameters: us.parameters,
+    group: us.group,
+    link: us,
+    history: [us],
+  }
   const net = openDesk(
     profile.rights,
-    [alternate, market],
-    '&execution=31&source=run-a&template=pricing&group=pricing.UK',
+    [alternate, { ...market, parameters: active.parameters, link: active, history: [active, friday] }],
+    '&execution=31&source=run-a&template=pricing&group=pricing("UK")',
   )
   net.data['executions/31'] = {
     source: 'run-a',
-    definition: { template: 'pricing', group: 'pricing.UK', parameters: { size: 2, portfolio: 'UK' } },
+    key: { as_of_date: friday.day },
+    definition: {
+      template: 'pricing',
+      version: 'v1',
+      group: friday.group,
+      parameters: { size: 2, portfolio: 'UK' },
+      submission: 'desk.friday',
+    },
   }
   await screen.findByText('Seed 历史 · 2')
-  const chosen = screen.getByRole('button', { name: /size=2/ })
+  const chosen = screen.getByRole('button', { name: /size=3/ })
   expect(chosen.getAttribute('aria-pressed')).toBe('true')
   expect(screen.getByRole('button', { name: /size=1/ }).getAttribute('aria-pressed')).toBe('false')
+})
+it('links ordinary quotes to their exact Friday registration despite matching Monday parameters', async () => {
+  const monday = { ...friday, day: '2026-02-09', origin: 'monday' }
+  const net = openDesk(
+    profile.rights,
+    [{ ...market, link: monday, history: [monday, friday] }],
+    '&execution=31&source=run-a&template=pricing&group=pricing("UK")',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    key: { as_of_date: friday.day },
+    definition: {
+      template: 'pricing',
+      group: friday.group,
+      version: 'v1',
+      parameters: friday.parameters,
+      submission: 'desk.friday',
+    },
+  }
+  await screen.findByText('Seeder 参数 · ' + friday.day + ' · main v1')
+})
+it.each([
+  ['retired', friday.day, 'desk.friday'],
+  ['run-a', '2026-02-09', 'desk.friday'],
+  ['run-a', friday.day, null],
+  ['run-a', friday.day, 'desk.unavailable'],
+])('does not guess a managed receipt from rounded inputs (%s, %s, %s)', async (runtime, day, submission) => {
+  const run = { ...friday, runtime_source: runtime!, parameters: { portfolio: 'UK', size: 9007199254740992 } }
+  const net = openDesk(
+    profile.rights,
+    [{ ...market, link: run, history: [run] }],
+    '&execution=31&source=run-a&template=pricing&group=pricing("UK")',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    key: { as_of_date: day },
+    definition: { template: 'pricing', version: 'v1', group: friday.group, parameters: run.parameters, submission },
+  }
+  await screen.findByText(/没有对应的可见编排/)
+  expect(screen.queryByText(/Seed 历史/)).toBeNull()
+  expect(screen.queryByText('预览补登记')).toBeNull()
 })
 it('shows live dates, effective inputs and automatic preservation to a read-only operator', async () => {
   openDesk(['audit'])
@@ -27,7 +84,7 @@ it('shows live dates, effective inputs and automatic preservation to a read-only
   expect(screen.getAllByText('已保留同日 Seeder')).toHaveLength(2)
   await click('2026-02-06')
   await click('查看任务实例')
-  expect(location.hash).toContain('seeder.pricing.UK')
+  expect(decodeURIComponent(location.hash)).toContain('pricing("UK").seeder')
 })
 it('binds a manual date to parameters, then confirms exactly one collision', async () => {
   const net = openDesk(['task_execute'])
@@ -44,7 +101,7 @@ it('binds a manual date to parameters, then confirms exactly one collision', asy
     decision: 'choose',
     reason: 'Seeder already present.',
     day: friday.day,
-    task: 'seeder.pricing.UK',
+    task: 'pricing("UK").seeder',
     key: 'seeder',
     version: 0,
     execution: null,
@@ -93,8 +150,9 @@ it('keeps saved parameters fixed on a backfill and permits an explicit continuat
   await click('指定日期重跑')
   await fill('运行日期', '2026-01-30')
   expect(screen.queryByRole('button', { name: '添加参数' })).toBeNull()
-  const box = screen.getByRole('checkbox') as HTMLInputElement
-  expect(box.checked).toBe(false)
+  const box = screen.getByRole('checkbox', { name: '选择任务 seeder' }) as HTMLInputElement
+  expect(box.checked).toBe(true)
+  fireEvent.click(box)
   fireEvent.click(box)
   await click('预览补登记')
   await click(/核对影响/)
@@ -107,7 +165,7 @@ it('keeps saved parameters fixed on a backfill and permits an explicit continuat
     selected: [],
     include: true,
     series: 'uk',
-    parameters: market.parameters,
+    origin: friday.origin,
   })
   await click('手工 Seed')
   await click('返回')

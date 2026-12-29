@@ -4,6 +4,9 @@ export type TaskKey = { task_instance_id: string; as_of_date: string }
 export type DeskSession = {
   principal: string
   csrf: string
+  tab: string
+  channel: string
+  lifetime?: AbortSignal
   rights: string[]
   folders?: Record<string, string[]>
   expires_at: number
@@ -45,13 +48,22 @@ export function describeRequirement(required: FeedNode['required']) {
   if (!required) return '成功组 / Skipped'
   if (required === 'SuccessGroup') return '成功组（含人工确认）'
   if (required === 'FailureGroup') return '失败组（含废弃、过期）'
-  return Array.isArray(required) ? required.join(' / ') : '仅 ' + required
+  function describeState(state: string) {
+    if (state === 'Success') return 'Success（自然成功）'
+    if (state === 'ManuallySucceeded') return 'ManuallySucceeded（人工成功）'
+    return state
+  }
+  return Array.isArray(required) ? required.map(describeState).join(' / ') : '仅 ' + describeState(required)
 }
-export function showEvidence(fact: InputFact) {
+export function describeObservation(required: FeedNode['required'], fact: InputFact) {
+  if (!fact.state) return '未登记'
+  return fact.state + (matchesRequirement(required, fact.state) ? ' · 已满足' : ' · 未满足')
+}
+export function showEvidence(fact: InputFact, displayState = fact.state) {
   const hit = matchesRequirement(fact.required, fact.state)
   return [
     hit ? '命中' : '参与计数',
-    fact.state ?? '未登记',
+    displayState ?? '未登记',
     fact.task_instance_version != null ? 'v' + fact.task_instance_version : '',
     fact.execution_id ? showExecution(fact.execution_number) : '',
   ]
@@ -77,6 +89,8 @@ export const actions: RouteState = {
   temporary: '新建临时任务',
 }
 export const meanings: RouteState = {
+  repair_in_flight: '原任务仍在派发、运行或换版，请先确认已停止',
+  repair_changed: '原任务或执行权限已变化，请回原任务重新核对',
   history_changed: '原任务或派发已变化，请返回重新预览',
   version_pending: '选中的业务日正在换版，请等待完成后重试',
   empty_window: '日期段内没有该组的业务日',
@@ -86,7 +100,10 @@ export const meanings: RouteState = {
   request_changed: '请求内容已改变，请重新预览',
   folder_conflict: '任务与其他目录存在权限冲突，请核对登记范围',
   invalid_deadline: '请填写带时区的最晚启动时间',
-  invalid_selection: '请核对要换版的任务',
+  invalid_selection: '请核对登记范围和换版选择',
+  identity_changed: '同一批补登记的身份参数须保持一致。请为不同的任务组分别登记。',
+  upstream_unavailable: '上游模板不存在或未激活，无法取得本次登记所需的日历',
+  approval_note_required: '本轮有跳过的情景，批准前请填写放行说明',
   unknown_worker: '节点不可见，请返回列表',
   series_changed: '当前模板会改变已保存参数。如需新建编排，请使用手工 Seed。',
   inactive_group: '任务组未激活或已禁用，不能执行 Seed',
@@ -108,6 +125,8 @@ export const meanings: RouteState = {
   runtime_changed: '运行库已更换，请返回列表重新选择',
   unknown_instance: '上游实例尚未登记',
   unknown_operation: '未找到请求，请先核对历史',
+  preview_timeout: '预览超时。请核对参数和日历表达式后重试，尚未登记任务。',
+  invalid_expression: '无法解析表达式，请核对参数类型和语法。',
   preview_unavailable: '无法访问此预览',
   worker_offline: '原 Worker 已离线',
   not_dispatched: '尚未派发',
@@ -166,9 +185,9 @@ export function openTask(key: TaskKey, source: string, params: RouteState = {}, 
 export function readRoute(): RouteState {
   return Object.fromEntries(new URLSearchParams(location.hash.slice(1)))
 }
-export function notifyTabs(kind: string) {
+export function notifyTabs(kind: string, scope?: string) {
   if (typeof BroadcastChannel != 'undefined') {
-    const channel = new BroadcastChannel('seedrail')
+    const channel = new BroadcastChannel(scope ? 'seedrail.' + scope : 'seedrail')
     channel.postMessage(kind)
     channel.close()
   }
@@ -178,26 +197,40 @@ export async function sendRequest<T>(
   session?: DeskSession,
   body?: unknown,
   signal?: AbortSignal,
+  inherited?: string,
 ): Promise<T> {
+  const owner = session?.lifetime
+  owner?.throwIfAborted()
   let reply: Response
   try {
     reply = await fetch('/v1/' + path, {
       method: body === undefined ? 'GET' : 'POST',
       body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', ...(session ? { 'X-SeedRail-CSRF': session.csrf } : {}) },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(inherited ? { 'X-SeedRail-Tab': inherited } : {}),
+        ...(session ? { 'X-SeedRail-Tab': session.tab, 'X-SeedRail-CSRF': session.csrf } : {}),
+      },
       cache: 'no-store',
-      signal,
+      signal: signal && owner ? AbortSignal.any([signal, owner]) : (signal ?? owner),
     })
   } catch {
-    throw Error('连接中断，请核对请求记录')
+    owner?.throwIfAborted()
+    throw Object.assign(Error('连接中断，请核对请求记录'), { status: 0 })
   }
-  const data = await reply.json()
+  const data = await reply.json().catch(() => {
+    owner?.throwIfAborted()
+    // A lost response body must not turn a denial into a retryable connection failure.
+    if (!reply.ok) return {}
+    throw Object.assign(Error('连接中断，请核对请求记录'), { status: 0 })
+  })
+  owner?.throwIfAborted()
   if (!reply.ok) {
     if (session && !path.startsWith('session') && [401, 403].includes(reply.status))
       window.dispatchEvent(new Event('verify-session'))
     const fields = data.fields?.map((x: string[]) => x.join('.')).join('、')
     const message = (showText(data.code) || '服务请求失败') + (fields ? ' · ' + fields : '')
-    throw Object.assign(Error(message), { code: data.code })
+    throw Object.assign(Error(message), { code: data.code, status: reply.status })
   }
   return data
 }
@@ -205,7 +238,7 @@ export function useSnapshot<T>(path: string, source?: string, interval = 4000, e
   const session = useContext(SessionContext)
   return useQuery({
     enabled,
-    queryKey: [path, source, session.principal, session.rights, session.folders],
+    queryKey: [path, source, session.principal, session.rights, session.folders, session.tab],
     queryFn: async ({ signal }) => {
       const data = await sendRequest<T>(path, session, undefined, signal)
       if (source && (data as ViewPage<unknown>).source !== source) throw Error(meanings.runtime_changed)

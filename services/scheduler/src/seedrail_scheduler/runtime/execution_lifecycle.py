@@ -38,6 +38,8 @@ class ExecutionLifecycle:
         self.graph = InstanceGraph()
         self.tasks = self.graph.tasks
         self.executions: dict[int, TaskExecution] = {}
+        self.priority_overrides: dict[int, int] = {}
+        self.retry_successors: dict[int, int] = {}
         self.state_changed_at: dict[tuple[InstanceKey, int], datetime] = {}
         self.workers: dict[str, WorkerSnapshot] = {}
         self._slots: dict[str, set[int]] = defaultdict(set)
@@ -60,9 +62,7 @@ class ExecutionLifecycle:
         """
         at = normalize_instant(at, "the event delivery time")
         if self.now and at < self.now:
-            raise ValueError(
-                f"Cannot post events at {at}. The scheduler has already reached {self.now}."
-            )
+            raise ValueError(f"Cannot post at {at}. The scheduler has already reached {self.now}.")
         for event in events:
             self.queue_event(at, event)
 
@@ -280,6 +280,9 @@ class ExecutionLifecycle:
             and task.retries_used < spec.retries
         ):
             retry = self.queue_execution(task)
+            self.retry_successors[eid] = retry.execution_id
+            if eid in self.priority_overrides:
+                self.priority_overrides[retry.execution_id] = self.priority_overrides[eid]
             if execution.share_deadline:
                 self.executions[retry.execution_id] = replace(
                     retry, share_deadline=True, deadline_override=task.retry_deadline
@@ -292,5 +295,5 @@ class ExecutionLifecycle:
             message = f"Execution {eid} ended in {outcome}. Retry at {task.retry_at}."
             self.change_state(task, TaskState.WAIT_TIME, message, completed)
             self.activate_task(task)
-            return
-        self.change_state(task, outcome, error or reason or outcome.value, completed)
+        else:
+            self.change_state(task, outcome, error or reason or outcome.value, completed)

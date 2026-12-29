@@ -128,15 +128,17 @@ def test_trace_manual_backfill(tmp_path):
                         batch, tasks=tuple(t for t in batch.tasks if t.task_id != "seeder")
                     )
                 engine.submit_batch(f"close-{d}", batch)
-            query = dict(group="pricing.UK", end="2026-02-10", limit=6)
+            query = dict(group='pricing("UK")', end="2026-02-10", limit=6)
             result = (await desk.get("grid", params=query)).json()
             assert result["total"] == 3 and not result["forecasts_truncated"]
+            plans = (await desk.get("grid", params=query | dict(part="plan"))).json()
+            assert plans["forecasts"] == result["forecasts"] and not plans["items"]
             assert sorted(
                 (f["key"]["as_of_date"], f["key"]["task_instance_id"]) for f in result["forecasts"]
             ) == [
-                ("2026-02-09", "seeder.pricing.UK"),
-                ("2026-02-10", "pricing.UK.prices"),
-                ("2026-02-10", "seeder.pricing.UK"),
+                ("2026-02-09", 'pricing("UK").seeder'),
+                ("2026-02-10", 'pricing("UK").prices'),
+                ("2026-02-10", 'pricing("UK").seeder'),
             ]
 
     asyncio.run(run_scenario(tmp_path, fill_market))
@@ -172,9 +174,9 @@ def test_preview_business_range(tmp_path, monkeypatch):
                 ),
             )
             seeder = next(t.key for t in seed.tasks if t.task_id == "seeder")
-            query = dict(group="pricing.UK", center=str(day), center_id="pricing.UK.prices")
+            query = dict(group='pricing("UK")', center=str(day), center_id='pricing("UK").prices')
             assert not (await desk.get("grid", params=query)).json()["forecasts"]
-            archive = (await desk.get("grid?group=pricing.UK&end=2026-02-08")).json()
+            archive = (await desk.get('grid?group=pricing("UK")&end=2026-02-08')).json()
             assert archive["total"] == 2 and not archive["forecasts"]
             await activate_pricing(desk, template)
             limited = (await desk.get("grid", params=query | dict(limit=3))).json()
@@ -188,7 +190,7 @@ def test_preview_business_range(tmp_path, monkeypatch):
             first = result["forecasts"][0]
             assert first["key"]["as_of_date"] == "2026-02-09" and not first["projected"]
             assert first["seeder"] == dict(
-                task_instance_id="seeder.pricing.UK", as_of_date="2026-02-06"
+                task_instance_id='pricing("UK").seeder', as_of_date="2026-02-06"
             )
             assert first["expected_at"].startswith("2026-02-06T18:00")
             assert first["blocked"] == "Cancelled"
@@ -196,7 +198,7 @@ def test_preview_business_range(tmp_path, monkeypatch):
             assert result["forecasts"][-1]["blocked_by"] == first["seeder"]
             assert "exchange" not in str(result) and "argv" not in str(result)
             assert engine.read_revision() == before and len(engine.tasks) == 2
-            future = dict(anchor="pricing.UK.prices", start="2026-02-09", end="2026-02-10")
+            future = dict(anchor='pricing("UK").prices', start="2026-02-09", end="2026-02-10")
             result = (await desk.get("grid", params=future)).json()
             assert not result["items"] and [row["blocked"] for row in result["forecasts"]] == [
                 "Cancelled",
@@ -214,7 +216,7 @@ def test_preview_business_range(tmp_path, monkeypatch):
                 make_request(wire.root, template, date(2026, 2, 10), portfolio="UK")
             )
             engine.submit_batch("new-day", override)
-            next_day = dict(group="pricing.UK", start="2026-02-11", end="2026-02-11")
+            next_day = dict(group='pricing("UK")', start="2026-02-11", end="2026-02-11")
             narrow = (await desk.get("grid", params=next_day)).json()
             assert not narrow["items"] and len(narrow["forecasts"]) == 2
             assert all(f["seeder"]["as_of_date"] == "2026-02-10" for f in narrow["forecasts"])
@@ -237,8 +239,8 @@ def test_preview_business_range(tmp_path, monkeypatch):
                 await desk.get(
                     "grid",
                     params=dict(
-                        anchor="pricing.UK.prices",
-                        center_id="pricing.UK.prices",
+                        anchor='pricing("UK").prices',
+                        center_id='pricing("UK").prices',
                         center="2026-02-10",
                     ),
                 )
@@ -265,18 +267,18 @@ def test_advance_suspended_handoff():
     :returns: None.
     """
     plan = dict(
-        group="pricing.UK",
-        seeder={"task_instance_id": "seeder.pricing.UK", "as_of_date": "2026-02-06"},
+        group='pricing("UK")',
+        seeder={"task_instance_id": 'pricing("UK").seeder', "as_of_date": "2026-02-06"},
         expected_at="2026-02-10T12:00:00Z",
         blocked=None,
         rows=[],
         registered={},
     )
     first = dict(
-        group="pricing.UK",
+        group='pricing("UK")',
         day="2026-02-09",
         names=["prices"],
-        seeder="seeder.pricing.UK",
+        seeder='pricing("UK").seeder',
         not_before="2026-02-09T18:00:00Z",
         paused=True,
         skipped=False,

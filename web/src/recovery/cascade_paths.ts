@@ -1,5 +1,4 @@
 import type { InputFact, TaskKey } from '../desk_client'
-import type { GridCell } from '../grid/grid_order'
 type DependencyCount = number | null | { n: number; children: DependencyCount[] }
 export type CascadeItem = {
   id: number
@@ -15,6 +14,7 @@ export type CascadeItem = {
   current_actual?: number[]
   inputs?: (InputFact & { parent_id: number; correction_count: number })[]
   conditions?: DependencyCount
+  priority?: number
   deadline: string | null
   bypassed?: boolean
   worker?: string
@@ -95,24 +95,4 @@ export function calculateScope(plan: CascadePlan, selected: Set<number>, expande
   for (const item of plan.items) if (eligible.has(item.id)) for (const p of item.parents) visible.add(p)
   const shown = plan.items.filter((row) => visible.has(row.id))
   return { shown, eligible, expandable }
-}
-export function asGridCells(rows: CascadeItem[]): GridCell[] {
-  const keys = new Map(rows.map((r) => [r.id, r.key]))
-  const resolve = (ids: number[]) => ids.filter((id) => keys.has(id)).map((id) => keys.get(id)!)
-  return rows.map((row) => ({
-    key: row.key,
-    version: row.version,
-    state: row.state,
-    parents: resolve(row.parents),
-    candidate_parents: resolve(row.parents),
-    evidence_parents: resolve(row.actual),
-    group: '',
-    not_before: null,
-    offset: null,
-    holiday: false,
-    restricted: false,
-    switching: false,
-    inputs: [],
-    more: false,
-  }))
 }

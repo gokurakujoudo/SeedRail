@@ -3,6 +3,7 @@ import { GitFork } from 'lucide-react'
 import { useSnapshot, ViewPage } from '../desk_client'
 import { getQuery, getId, GridCell } from './grid_order'
 import { TaskDag } from './task_dag'
+import { showGridState } from './grid_status'
 import { showTime } from '../desk_client'
 import type { GridForecast } from './grid_forecast'
 
@@ -19,7 +20,9 @@ export function InstanceDag({ selected, source, expand = '', onClose }: Inspecto
   const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean }>('grid?' + query, source)
   const current = data?.items.find((t) => getId(t.key) === getId(selected.key) && !t.masked)
   if (!error && current && data)
-    return <TaskDag cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+    return (
+      <TaskDag source={source} cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+    )
   return (
     <>
       <span role={error || data ? 'alert' : 'status'}>
@@ -55,7 +58,9 @@ export function GridInspector({
           预计由 {selected.seeder.task_instance_id}（{selected.seeder.as_of_date}）创建
         </span>
         <span>
-          {selected.blocked ? '接续中断 · ' + selected.blocked : '最早 ' + showTime(selected.expected_at || '')}
+          {selected.blocked
+            ? '接续中断 · ' + showGridState(selected.blocked)
+            : '最早 ' + showTime(selected.expected_at || '')}
         </span>
       </footer>
     )

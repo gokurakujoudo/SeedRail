@@ -11,8 +11,8 @@ import httpx
 from fastapi import FastAPI, Request
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import collect_fields
-from seedrail_contracts.seed_series import identify_series
 
+from ..config.calendar_sources import read_calendars, verify_calendars
 from ..config.config_models import ManagementSettings
 from ..config.config_rules import check_content, check_source
 from ..config.config_service import ConfigService
@@ -20,6 +20,7 @@ from ..config.preview_runner import run_preview
 from ..identity.access_store import DeskIdentity
 from ..identity.folder_access import EXECUTE, template_path
 from .historical_seeds import HistoricalSeeds
+from .registration_scope import bind_origin, check_series, describe_scope, select_names
 from .seed_delivery import build_document
 from .seed_inputs import ContinuationRequest, SeedSelection
 from .seed_registry import read_publication, verify_parent
@@ -135,6 +136,7 @@ class SeedService(HistoricalSeeds):
             if user and previous["fingerprint"] != fingerprint:
                 raise ProtocolError("request_changed")
             return dict(status=previous["status"], series=previous["series"])
+        item = bind_origin(self.db, item, path)
         version = read_publication(self.db, item.template)
         if version and version["version"] != item.version:
             raise ProtocolError("main_changed")
@@ -146,47 +148,18 @@ class SeedService(HistoricalSeeds):
                 day=str(item.day),
                 parameters=item.parameters,
                 expressions=item.expressions,
+                publications=read_calendars(self.db),
+                task_names=select_names(item),
+                include_seeder=item.include,
             )
             if version
             else None
         )
-        if not version or not result or not result.get("enabled", True):
-            if user:
-                raise ProtocolError("inactive_group")
-            with self.db:
-                skipped = dict(
-                    template=item.template,
-                    scope=path,
-                    day=str(item.day),
-                    parent_execution=int(item.request_id),
-                    reason="inactive_group",
-                    official=version["official"] if version else None,
-                )
-                self.db.execute(
-                    "INSERT INTO continuation_skips VALUES(?,?)", (key, json.dumps(skipped))
-                )
-                self.db.execute(
-                    "UPDATE seed_runs SET info=json_set(info,'$.reason','inactive_group') WHERE id=?",
-                    (parent,),
-                )
-                self.store.write_event(
-                    None,
-                    "seed_advance",
-                    "skipped",
-                    parent,
-                    as_of_date=str(item.day),
-                    context="inactive_group",
-                )
-            return dict(status="disabled")
-        if "error" in result:
-            raise ProtocolError("invalid_expression", 422)
-        preview = result["preview"]
-        params = preview["parameters"]
-        series = identify_series(item.template, params)
-        if item.series and item.series != series:
-            raise ProtocolError("series_changed")
-        group = preview["group"]
-        day = str(item.day)
+        if user and (not version or not result or not result.get("enabled", True)):
+            raise ProtocolError("inactive_group")
+        if result and "error" in result:
+            raise ProtocolError(result["error"], 422)
+        # An automatic skip is durable too. Recheck its parent and publication before recording it.
         runtime = await self.delivery.read_runtime()
         if user:
             self.config.verify_user(request, user)
@@ -196,6 +169,15 @@ class SeedService(HistoricalSeeds):
             self.db, item.template
         ):
             raise ProtocolError("main_changed")
+        if not version or not result or not result.get("enabled", True):
+            self.record_skip(item, parent, key, path, version["official"] if version else None)
+            return dict(status="disabled")
+        verify_calendars(self.db, [result])
+        preview = result["preview"]
+        params = preview["parameters"]
+        series = check_series(item, preview)
+        group = preview["group"]
+        day = str(item.day)
         same = next(
             (
                 i
@@ -208,7 +190,7 @@ class SeedService(HistoricalSeeds):
         expected = -1
         observation = ""
         reason = ""
-        reserved = ["seeder." + group, day] in runtime["reserved"]
+        reserved = [group + ".seeder", day] in runtime["reserved"]
         if include and not user and (same or reserved):
             include = False
             reason = "existing_seeder"
@@ -226,6 +208,9 @@ class SeedService(HistoricalSeeds):
                 item.version,
                 version["sequence"],
                 observation,
+                params,
+                result["calendar_sources"],
+                item.task_names,
                 key,
             ]
             confirmation = sha256(json.dumps(facts).encode()).hexdigest()
@@ -240,7 +225,7 @@ class SeedService(HistoricalSeeds):
         elif item.confirmation:
             raise ProtocolError("seeder_changed")
         tasks = preview["tasks"]
-        spec = next(t for t in tasks if t["task_id"] == "seeder")
+        spec = next((t for t in tasks if t["task_id"] == "seeder"), dict[str, Any]())
         info = dict(
             template=item.template,
             version=item.version,
@@ -256,10 +241,11 @@ class SeedService(HistoricalSeeds):
             runtime_source=runtime["source"],
             created=datetime.now(UTC).isoformat(),
             include=include,
-            target=date.fromisoformat(spec["argv"][-1]).isoformat(),
+            target=date.fromisoformat(spec["argv"][-1]).isoformat() if spec else "",
+            **describe_scope(result, item.include),
             seeder=dict(spec, business_calendar=result["seeder_calendar"]),
             reason=reason,
-            count=len(tasks) - 1,
+            count=len(tasks) - bool(spec),
         )
         check_content(json.dumps(info))
         grant = secrets.token_urlsafe(32)

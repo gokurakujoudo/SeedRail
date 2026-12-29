@@ -2,6 +2,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TaskDag } from '../../src/grid/task_dag'
+import { InteractiveDag } from '../../src/grid/interactive_dag'
 import { layoutTasks, nodeHeight, nodeWidth } from '../../src/grid/dag_layout'
 import { type GridCell } from '../../src/grid/grid_order'
 
@@ -54,6 +55,49 @@ beforeEach(() => {
   }
 })
 afterEach(cleanup)
+
+it('opens upstream details only from the icon and keeps the selected instance and camera', () => {
+  const visit = vi.fn()
+  render(
+    <InteractiveDag
+      label="复核估值"
+      anchor={ledger.key}
+      nodes={[
+        { ...quotes, focusable: true, onOpen: visit },
+        { ...ledger, current: true, onOpen: visit },
+      ]}
+    />,
+  )
+  const upstream = button('market.quotes · 2026-12-11')
+  const original = readCamera()
+  const details = button('在新标签页打开任务详情 market.quotes · 2026-12-11')
+  expect(screen.getAllByRole('button', { name: /^在新标签页打开任务详情 / })).toHaveLength(1)
+  fireEvent.click(details)
+  expect(visit).toHaveBeenCalledOnce()
+  expect(readCamera()).toEqual(original)
+  expect(upstream.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(upstream, { detail: 1 })
+  expect(upstream.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.doubleClick(upstream)
+  fireEvent.click(details, { detail: 2 })
+  expect(visit).toHaveBeenCalledOnce()
+})
+
+it('pans from a reference detail icon without opening it and accepts the next keyboard click', () => {
+  const visit = vi.fn()
+  render(<InteractiveDag label="行情来源" nodes={[{ ...quotes, onOpen: visit }]} />)
+  const icon = button('在新标签页打开任务详情 market.quotes · 2026-12-11')
+  const capture = vi.fn()
+  Object.defineProperty(icon, 'setPointerCapture', { value: capture })
+  pointAt(icon, 'pointerdown', 20, 20)
+  expect(capture).toHaveBeenCalledWith(1)
+  pointAt(icon, 'pointermove', 34, 45)
+  pointAt(icon, 'pointerup', 34, 45)
+  fireEvent.click(icon, { detail: 1 })
+  expect(visit).not.toHaveBeenCalled()
+  fireEvent.click(icon, { detail: 0 })
+  expect(visit).toHaveBeenCalledOnce()
+})
 
 it('pans a small graph, keeps manual position through polling and restores the selected task', () => {
   const { viewport, view, capture } = openLedger()

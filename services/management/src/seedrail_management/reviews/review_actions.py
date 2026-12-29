@@ -13,7 +13,7 @@ from ..identity.folder_access import APPROVE, EDIT, folder_path, template_path
 from .folder_policy import read_principal, save_policy
 from .review_checks import queue_attempt
 from .review_comments import record_comment
-from .review_details import check_round, count_votes
+from .review_details import check_round, count_votes, has_skips
 from .review_inputs import ReviewInput
 from .review_rounds import merge_review, submit_review
 from .review_schema import append_event
@@ -108,8 +108,10 @@ def record_action(
                 raise ProtocolError("author_vote", 403)
             if action == "withdraw" and item.trial:
                 raise ProtocolError("unexpected_trial", 422)
-            if action == "approve" and review["checks"] not in ("passed", "partial"):
+            if action == "approve" and review["checks"] not in ("passed", "partial", "skipped"):
                 raise ProtocolError("checks_required")
+            if action == "approve" and has_skips(db, review) and not item.message.strip():
+                raise ProtocolError("approval_note_required", 422)
             if (
                 item.trial
                 and not db.execute(

@@ -70,6 +70,8 @@ it('blocks the skipped hour at a London clock change and requires the intended o
   const time = '2026-10-25 01:30:00'
   const london = (d: Date) =>
     d.toISOString() >= '2026-03-29T01:00:00Z' && d.toISOString() < '2026-10-25T01:00:00Z' ? -60 : 0
+  expect(localOptions('9999-12-31 23:30:00', () => 300)).toEqual([])
+  expect(localOptions('0001-01-01 00:30:00', () => -480)).toEqual([])
   expect(localOptions('2026-03-29 01:30:00', london)).toEqual([])
   expect(localOptions(time, london).map((x) => x.label)).toEqual(['UTC+01:00', 'UTC+00:00'])
   vi.spyOn(Date.prototype, 'getTimezoneOffset').mockImplementation(function (this: Date) {

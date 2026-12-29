@@ -66,6 +66,23 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('keeps the recovery list intact when inspecting NAV and applies a selection immediately', async () => {
+  await openReview()
+  await click('返回调整')
+  const visit = vi.fn()
+  vi.stubGlobal('open', () => ({ opener: null, location: { replace: visit } }))
+  const button = screen.getByRole('button', { name: /^publish.nav ·/ })
+  const confirm = () => screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement
+  fireEvent.doubleClick(button)
+  expect(visit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /^在新标签页打开任务详情 publish.nav ·/ }))
+  expect(visit).toHaveBeenCalledOnce()
+  expect(visit.mock.calls[0][0]).toContain('&run=9')
+  expect(confirm().disabled).toBe(false)
+  fireEvent.click(button, { detail: 1 })
+  expect(screen.getByRole('button', { name: '核对 1 项' })).toBeTruthy()
+})
+
 it('shows the exact successful input the NAV used before the same quote attempt was abolished', async () => {
   await openReview()
   expect(screen.getByText(/本次采用旧结果.*valuation.A.*v1 #1.*Success/)).toBeTruthy()
@@ -144,4 +161,47 @@ it('allows a deadline correction without losing selected consumers or looking up
   expect(requests[1].request_id).not.toBe(requests[0].request_id)
   expect(requests[1].minutes).toBe(90)
   expect(requests[1].items).toEqual(requests[0].items)
+})
+it('offers an hour from the local clock, validates priority and leaves zero as an explicit override', async () => {
+  const { data, handle } = await openReview()
+  await click('返回调整')
+  const priority = screen.getByLabelText('统一优先级')
+  fireEvent.change(priority, { target: { value: '10000' } })
+  expect(screen.getByRole('alert').textContent).toContain('9999')
+  fireEvent.change(priority, { target: { value: '0' } })
+  fireEvent.change(screen.getByLabelText('延期方式'), { target: { value: 'target' } })
+  const time = (screen.getByLabelText('目标时刻') as HTMLInputElement).value
+  expect(Math.abs(Date.parse(time.replace(' ', 'T')) - Date.now() - 3600000)).toBeLessThan(30000)
+  await click('核对 2 项')
+  data['cascades/run'] = { status: 'applied' }
+  await click('确认级联重跑')
+  await screen.findByText(/已生效/)
+  const [, opts] = handle.mock.calls.find(([p]) => p.endsWith('/run'))!
+  expect(JSON.parse(String(opts.body))).toMatchObject({
+    priority: 0,
+    target: new Date(time.replace(' ', 'T')).toISOString(),
+  })
+  await click('总览查看批次')
+})
+
+it('never interprets incomplete or exponential priority input as a default or an urgent repair', async () => {
+  await openReview()
+  await click('返回调整')
+  const priority = screen.getByLabelText('统一优先级')
+  const confirm = screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement
+  for (const value of ['9e3', '8e', '-', '0.2']) {
+    fireEvent.change(priority, { target: { value } })
+    expect(confirm.disabled).toBe(true)
+    expect(screen.getByRole('alert').textContent).toContain('9999')
+  }
+  fireEvent.change(priority, { target: { value: '' } })
+  expect(confirm.disabled).toBe(false)
+})
+
+it('stops before confirmation when adding minutes would produce an unsupported business year', async () => {
+  await openReview()
+  await click('返回调整')
+  fireEvent.change(screen.getByLabelText('延长分钟'), { target: { value: '5000000000' } })
+  expect((screen.getByRole('button', { name: '核对 2 项' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('alert').textContent).toContain('日期范围')
 })

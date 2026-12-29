@@ -81,13 +81,13 @@ def test_reconcile_historical_receipts(tmp_path):
                 response = await desk.post(path, json=invalid, headers=desk.admin)
                 assert response.status_code == 422 and response.json()["code"] == "inverted_window"
                 await send_action(desk, path, dict(guarded, selected=[friday["key"]]), desk.admin)
-                key = InstanceKey("pricing.UK.prices", date(2026, 2, 6))
+                key = InstanceKey('pricing("UK").prices', date(2026, 2, 6))
                 assert engine.tasks[key].spec.deadline == datetime(2026, 2, 6, 12, tzinfo=UTC)
                 assert engine.tasks[key].task_instance_version == 1
                 assert (
                     len(engine.versions[InstanceKey(key.task_instance_id, date(2026, 2, 9))]) == 1
                 )
-            competitor = InstanceKey("pricing.UK.prices", date(2026, 2, 10))
+            competitor = InstanceKey('pricing("UK").prices', date(2026, 2, 10))
             later = dict(first, day="2026-02-10", request_id="racing")
             result = await simulate_group("pricing", source, later["day"], later["parameters"])
             with patch(prefix + "run_preview", return_value=result):

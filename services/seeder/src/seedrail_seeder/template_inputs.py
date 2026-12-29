@@ -1,6 +1,6 @@
 """Load a task group once and bind typed request values without source interpolation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time
 from math import isfinite
 from pathlib import Path
@@ -15,6 +15,7 @@ from lclang.utils.calendar import (
 )
 from seedrail_contracts.seed_batches import ParameterValue
 
+from .group_references import CalendarContext, render_group
 from .template_declarations import GroupTemplate, read_group
 
 
@@ -26,6 +27,9 @@ class SeedRequest:
     :param as_of_date: Requested business date, including historical dates.
     :param parameters: Literal values supplied by the caller.
     :param resolver: Restricted source provider for a frozen preview.
+    :param template_id: Original filename stem in a managed preview.
+    :param task_names: Explicit subset for a manual submission, or all declared tasks.
+    :param context: Active calendars and their provenance for this request.
     :param output: Export destination, absent for preview.
     """
 
@@ -34,6 +38,9 @@ class SeedRequest:
     parameters: dict[str, ParameterValue]
     output: Path | None = None
     resolver: ConfigSourceResolver | None = None
+    template_id: str = ""
+    task_names: tuple[str, ...] | None = None
+    context: CalendarContext = field(default_factory=CalendarContext)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -54,6 +61,14 @@ class BoundTemplate:
     group: GroupTemplate
     values: dict[str, ParameterValue]
     calendars: dict[str, BDCalendar]
+
+    def without_calendar(self) -> BoundTemplate:
+        """Let each task frame use the calendar already resolved for the group.
+
+        :returns: A copy with the dynamic calendar declaration removed.
+        """
+        fields = tuple(f for f in self.config.expanded if f.name != "seeder.business_calendar")
+        return replace(self, config=replace(self.config, expanded=fields))
 
 
 def make_instant(day: date, clock: str) -> datetime:
@@ -101,6 +116,10 @@ HOST_NAMES = {
     "seeder",
     "next_seeder_date",
     "calendar_book",
+    "groups",
+    "status",
+    "at_least",
+    "exactly",
     "seed_next",
     "at_time",
     "duration",
@@ -121,17 +140,26 @@ async def bind_template(request: SeedRequest) -> BoundTemplate:
             f"Provide a business date for {request.template}. Received {request.as_of_date!r}."
         )
     config = await load_config(request.template, resolver=request.resolver)
+    group = await read_group(config, request.template_id or request.template.stem)
+    return bind_inputs(request, config, group)
+
+
+def bind_inputs(request: SeedRequest, config: Config, group: GroupTemplate) -> BoundTemplate:
+    """Apply the supplied values to declarations from the same snapshot.
+
+    :param request: Requested date and typed overrides.
+    :param config: Parsed single template.
+    :param group: Checked declarations from this configuration.
+    :returns: Frame inputs with the resolved schedule identity.
+    :raises ValueError: Reserved bindings or parameter values are invalid.
+    """
     names = {name.split(".")[0] for name in config.definitions}
     if conflicts := names & (HOST_NAMES - {"seeder"}):
         raise ValueError(f"Remove reserved bindings {sorted(conflicts)} from {request.template}.")
-    group = await read_group(config)
     values = resolve_parameters(group, names, request.parameters)
-    async with config.to_frame(preset={**values}) as frame:
-        group_id = await frame.get("task_group_id_template")
-    if not isinstance(group_id, str) or not group_id.strip():
-        raise ValueError(
-            f"Expected task_group_id_template to return a nonblank string in {request.template} for {request.as_of_date}. Received {group_id!r}."
-        )
+    group_id = render_group(
+        group.task_group_template_id, tuple(values[name] for name in group.identity_parameters)
+    )
     return BoundTemplate(
         task_group_id=group_id,
         request=request,
@@ -160,6 +188,9 @@ def resolve_parameters(
     values: dict[str, ParameterValue] = {}
     for name, definition in group.parameters.items():
         if not name.isidentifier() or name in names | HOST_NAMES | {
+            "task_group_template_id",
+            "identity_parameters",
+            "tasks",
             "parameters",
             "calendars",
             "calendar_tables",

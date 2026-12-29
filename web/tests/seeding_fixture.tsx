@@ -6,8 +6,14 @@ import { SessionGate } from '../src/session_gate'
 
 const template = { template: 'pricing', head: 'v2', version: 'v1', published: 1, official: 2 }
 export const friday = {
+  origin: 'friday',
+  runtime_source: 'run-a',
+  parameter_literals: {},
+  omitted: [],
+  calendar_sources: [],
+  parameters: { portfolio: 'UK', size: 2 },
   version: 'v1',
-  group: 'pricing.UK',
+  group: 'pricing("UK")',
   created: logTime,
   actor: 'Alice',
   target: '2026-02-09',
@@ -20,6 +26,7 @@ export const friday = {
   seeder: { argv: ['advance'], priority: 1, not_before: logTime, deadline: null, env: [] },
 }
 export const market = {
+  group: friday.group,
   series: 'uk',
   template: 'pricing',
   status: 'active',
@@ -29,6 +36,7 @@ export const market = {
     friday,
     {
       ...friday,
+      origin: 'thursday',
       created: '2026-02-05T08:00:00Z',
       day: '2026-02-05',
       actor: null,
@@ -51,6 +59,8 @@ export function openDesk(rights = profile.rights, groups = [market], link = '') 
   }
   net.data['seeders/fields'] = {
     enabled: true,
+    task_names: ['prices', 'publish', 'seeder'],
+    identity_parameters: ['portfolio'],
     parameters: {
       portfolio: { display_title: '组合', type: 'str' },
       source: { display_title: '行情源', type: 'str', default: 'exchange' },

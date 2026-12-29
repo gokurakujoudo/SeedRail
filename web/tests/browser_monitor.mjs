@@ -87,14 +87,28 @@ async function publishHoldings() {
   await cascade.getByRole('dialog', { name: '选择业务日期范围' }).waitFor()
   await page.keyboard.press('Escape')
   await button('预览影响').click()
+  const cards = cascade.locator('.dagNode b')
+  await cards.first().waitFor()
+  assert.ok(
+    await cards.evaluateAll((nodes) =>
+      nodes.every((n) => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight),
+    ),
+  )
+  assert.equal(await cascade.locator('.dagViewport').evaluate((el) => getComputedStyle(el).cursor), 'grab')
+  await cascade.getByLabel('统一优先级').fill('8100')
   await cascade.getByRole('combobox', { name: /^初态 / }).selectOption('paused')
   await button('核对 1 项').click()
   await button('确认级联重跑').click()
   await cascade.getByText(/已生效，请查看/).waitFor()
+  await button('总览查看批次').waitFor()
   await button('查看请求').click()
   await page.locator('.requestBatch').getByText('Paused', { exact: true }).waitFor()
   await button('执行 #1 · 查看实例').click()
   await page.locator('.detail').getByText('Paused', { exact: true }).first().waitFor()
+  await page.getByRole('link', { name: '总览', exact: true }).click()
+  await page.getByRole('button', { name: /级联重跑 1/ }).click()
+  await page.locator('.repairHeader').first().click()
+  await page.getByLabel('批次任务 DAG').getByText('优先级 8100').waitFor()
   await page.getByRole('link', { name: '任务', exact: true }).click()
   await button('新建临时任务').click()
   await fill('业务日期', '2026-02-09')

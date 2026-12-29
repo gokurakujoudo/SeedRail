@@ -6,6 +6,7 @@ import { analyzeTemplate } from '../../src/config/lcl_analysis'
 import type { ConfigDesk } from '../../src/config/use_config_desk'
 
 vi.mock('../../src/config/lcl_language', () => ({
+  getAnalysis: (model) => analyzeTemplate(model.getValue()),
   createLclModel: (api, source, refresh) => {
     refresh(analyzeTemplate(source).keys)
     return api.editor.createModel(source)
@@ -23,7 +24,7 @@ const draft = [
   'tasks.主行情.priority:9999',
 ].join('\n')
 
-function openDraft(mine = true) {
+function openDraft(mine = true, upstream?: () => Promise<unknown>) {
   const callConfig = vi.fn()
   const editText = vi.fn()
   const opened = { template: 'pricing', version: 'a', stamp: 'first', branch: 'HK', source: draft, owner: 'Alice' }
@@ -31,9 +32,19 @@ function openDraft(mine = true) {
   let cursor: (e: unknown) => void
   let scroll: (e: unknown) => void
   let change: () => void
-  let source = draft,
+  let source = upstream ? draft + '\ntasks.backup.depends: groups.market(desk).missing' : draft,
     seq = 1
+  if (upstream)
+    Object.assign(desk, {
+      text: source,
+      catalog: {
+        files: [{ template: 'market', published: 'v2' }],
+        versions: [{ template: 'market', version: 'v2', official: 2 }],
+      },
+      readVersion: upstream,
+    })
   const model = {
+    isDisposed: vi.fn(() => false),
     getValue: () => source,
     getVersionId: () => seq,
     dispose: vi.fn(),
@@ -41,6 +52,7 @@ function openDraft(mine = true) {
   }
   const control = {
     getModel: () => model,
+    updateOptions: vi.fn(),
     focus: vi.fn(),
     dispose: vi.fn(),
     getVisibleRanges: () => [{ startLineNumber: 8 }],
@@ -57,11 +69,18 @@ function openDraft(mine = true) {
       change()
     }),
   }
-  vi.stubGlobal('monaco', { editor: { create: () => control, createModel: () => model } })
-  render(<SourcePanel desk={desk} />)
+  const markers = vi.fn()
+  vi.stubGlobal('monaco', {
+    MarkerSeverity: { Warning: 4 },
+    editor: { create: () => control, createModel: () => model, setModelMarkers: markers },
+  })
+  const { rerender } = render(<SourcePanel desk={desk} />)
   return {
+    setBusy: (busy: boolean) => rerender(<SourcePanel desk={{ ...desk, busy }} />),
     callConfig,
     control,
+    model,
+    markers,
     editText,
     move: (lineNumber: number) => act(() => cursor({ position: { lineNumber } })),
     scrollDown: () => act(() => scroll({ scrollTopChanged: true })),
@@ -76,6 +95,72 @@ const click = (name: string | RegExp) => fireEvent.click(button(name))
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+it('keeps the navigation and undo model alive while a preview temporarily locks the source', async () => {
+  const { control, model, setBusy } = openDraft()
+  await screen.findByText('主行情')
+  click(/^backup/)
+  setBusy(true)
+  expect(control.dispose).not.toHaveBeenCalled()
+  expect(control.updateOptions).toHaveBeenLastCalledWith({ readOnly: true })
+  setBusy(false)
+  expect(control.updateOptions).toHaveBeenLastCalledWith({ readOnly: false })
+  expect(model.dispose).not.toHaveBeenCalled()
+  expect(button(/^backup/).getAttribute('aria-current')).toBe('location')
+})
+
+it('marks stale upstream names in the current draft without turning warnings into errors', async () => {
+  const upstream = vi.fn(async () => ({ source: 'tasks.daily.argv: ["ingest"]' }))
+  const { markers, model } = openDraft(true, upstream)
+  await waitFor(() =>
+    expect(markers).toHaveBeenCalledWith(
+      model,
+      'seedrail-references',
+      expect.arrayContaining([
+        expect.objectContaining({
+          message: expect.stringContaining('no task named missing'),
+          severity: 4,
+          source: 'SeedRail',
+        }),
+      ]),
+    ),
+  )
+  expect(upstream).toHaveBeenCalledOnce()
+})
+
+it.each(['edited', 'disposed', 'closed'])(
+  'drops a late warning when the market draft has been %s',
+  async (condition) => {
+    let resolve!: (item: unknown) => void
+    const load = vi.fn(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    )
+    const { markers, model, revise } = openDraft(true, load)
+    await waitFor(() => expect(load).toHaveBeenCalledOnce())
+    markers.mockClear()
+    if (condition === 'edited') revise()
+    if (condition === 'disposed') model.isDisposed.mockReturnValue(true)
+    if (condition === 'closed') cleanup()
+    await act(async () => {
+      resolve({ source: 'tasks.daily.argv: ["ingest"]' })
+    })
+    expect(markers).not.toHaveBeenCalled()
+  },
+)
+
+it('resolves the price section against the current text while outline updates are pending', async () => {
+  const { control } = openDraft()
+  await screen.findByText('主行情')
+  control.executeEdits('insert', [{ text: '# London\n' + draft }])
+  click(/^主行情/)
+  expect(control.setPosition).toHaveBeenLastCalledWith({ lineNumber: 7, column: 1 })
+  control.executeEdits('replace', [{ text: 'seeder.enabled: False' }])
+  click(/^主行情/)
+  expect(control.setPosition).toHaveBeenCalledTimes(1)
 })
 
 it('jumps to a single heading per setup section and follows individual pricing tasks', async () => {

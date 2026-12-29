@@ -118,16 +118,16 @@ def replay_close(path):
             ("market_close", "carry_close", "publish_prices"),
             ("fund_nav", "carry_nav", "publish_nav"),
         ]:
-            task = engine.tasks[InstanceKey(f"{group}.UK.{carry}", monday)]
+            task = engine.tasks[InstanceKey(f'{group}("UK").{carry}', monday)]
             assert engine.executions[task.attempts[0]].inputs[0].key == InstanceKey(
-                f"{group}.UK.{publish}", friday
+                f'{group}("UK").{publish}', friday
             )
         custody = engine.tasks[
-            InstanceKey("fund_nav.UK.custody_positions", START.date() + timedelta(days=7))
+            InstanceKey('fund_nav("UK").custody_positions', START.date() + timedelta(days=7))
         ]
         prior, retry = [engine.executions[n] for n in custody.attempts]
         assert retry.dispatched_at - prior.finished_at == timedelta(minutes=5)
-        choice = engine.tasks[InstanceKey("market_close.UK.choose_quotes", friday)]
+        choice = engine.tasks[InstanceKey('market_close("UK").choose_quotes', friday)]
         assert any(
             f.key.task_instance_id.endswith("backup_quotes") and f.state == TaskState.SUCCESS
             for f in engine.executions[choice.attempts[0]].inputs

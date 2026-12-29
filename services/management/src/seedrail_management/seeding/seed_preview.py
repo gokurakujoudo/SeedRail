@@ -11,6 +11,7 @@ from seedrail_contracts.rpc_messages import SeedDocument
 from seedrail_contracts.rpc_transport import ProtocolError, send_message
 from seedrail_contracts.seed_batches import parse_batch
 
+from ..config.calendar_sources import read_calendars, verify_calendars
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import DeskIdentity, template_path
@@ -43,6 +44,8 @@ async def inspect_successor(
     if not row:
         raise ProtocolError("unknown_execution", 404)
     info = json.loads(row[0])
+    if info["runtime_source"] != source:
+        raise ProtocolError("runtime_changed")
     user.require_access("read_formal", tuple(info["scope"]))
     template = info["template"]
     target = info["target"]
@@ -59,6 +62,8 @@ async def inspect_successor(
         user.require_access("read_formal", tuple(detail["scope"]))
         result.update(status=saved[1], reason=detail["reason"], official=detail["official"])
         if saved[1] != "skipped":
+            if detail["runtime_source"] != source:
+                raise ProtocolError("runtime_changed")
             try:
                 receipt = (
                     await send_message(delivery.client, delivery.peer, "management/seeds/" + child)
@@ -90,11 +95,13 @@ async def inspect_successor(
         run_preview,
         template=template,
         source=check_source(active["source"]),
+        publications=read_calendars(db),
         day=target,
         parameters=info["parameters"],
     )
     if active != read_publication(db, template) or path != template_path(db, template):
         raise ProtocolError("main_changed")
+    verify_calendars(db, [report])
     if "error" in report:
         return dict(result, status="invalid_expression")
     if report.get("enabled", True):
@@ -135,6 +142,7 @@ async def inspect_successor(
             or path != template_path(db, template)
         ):
             raise ProtocolError("forecast_changed")
+        verify_calendars(db, [report])
         result.update(
             status="existing_seeder" if changes["keep"] else "planned",
             group=group,

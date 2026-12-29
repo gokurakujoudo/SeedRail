@@ -1,27 +1,45 @@
 import React, { useState } from 'react'
 import { notifyTabs } from '../desk_client'
 import { LineComparison } from './line_comparison'
+import { ImpactPanel } from './impact_panel'
 import type { ConfigDesk } from './use_config_desk'
 
 export function PublicationControl({ desk: d }: { desk: ConfigDesk }) {
   const file = d.file!,
     graph = d.graph!
   const active = graph.main.find((v) => v.version === file.published)
-  const [pending, setPending] = useState<{ target: string; title: string; source: string; before: string }>()
+  const [pending, setPending] = useState<{
+    target: string
+    title: string
+    source: string
+    before: string
+    head: string
+    sequence?: number
+    published?: string | null
+    template: string
+  }>()
+  const changed =
+    pending &&
+    (pending.template !== file.template ||
+      pending.head !== file.head ||
+      pending.sequence !== file.sequence ||
+      pending.published !== file.published)
   async function chooseVersion(target: string) {
     const next = graph.main.find((v) => v.version === target)
     const before = active ? (await d.readVersion(active)).source : ''
     const source = next ? (await d.readVersion(next)).source : ''
     const title = (active ? 'v' + active.official : '未激活') + ' → ' + (next ? 'v' + next.official : '停用')
-    setPending({ target, title, source, before })
+    const { head, sequence, published, template } = file
+    setPending({ target, title, source, before, head, sequence, published, template })
   }
   async function publishVersion() {
-    const version = pending!.target
+    if (!pending || changed) return
+    const version = pending.target
     await d.callConfig('publish', {
-      template: file.template,
-      head: file.head,
+      template: pending.template,
+      head: pending.head,
       version,
-      sequence: file.sequence,
+      sequence: pending.sequence,
       active: !!version,
       request_id: crypto.randomUUID(),
     })
@@ -83,10 +101,15 @@ export function PublicationControl({ desk: d }: { desk: ConfigDesk }) {
               <LineComparison original={pending.before} source={pending.source} />
             </div>
             <div className="buttons">
+              {changed ? (
+                <p role="alert">主线或激活版本已变化，请取消后重新选择。</p>
+              ) : (
+                <ImpactPanel desk={d} template={pending.template} source={pending.source} auto />
+              )}
               <button autoFocus disabled={d.busy} onClick={() => setPending(undefined)}>
                 取消
               </button>
-              <button className="primary" disabled={d.busy} onClick={() => d.runAction(publishVersion)}>
+              <button className="primary" disabled={d.busy || changed} onClick={() => d.runAction(publishVersion)}>
                 确认切换
               </button>
             </div>

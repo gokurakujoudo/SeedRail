@@ -5,6 +5,22 @@ import { makeNetwork, profile, observed, taskRow, workerRow, fridayKey, initialR
 import { SessionGate } from '../src/session_gate'
 import { changeView } from '../src/desk_client'
 
+it('explains why an external price correction satisfies only the allowed success conditions', async () => {
+  const data = startDesk('tasks')
+  data['instances/detail'] = {
+    ...taskRow,
+    state: 'WaitDependency',
+    dependencies: {
+      rule: 'ALL',
+      children: ['SuccessGroup', 'Success', 'ManuallySucceeded'].map((required) => ({ target: fridayKey, required })),
+    },
+    decision: { verdict: 'IMPOSSIBLE', evidence: [{ key: fridayKey, state: 'ManuallySucceeded' }] },
+  }
+  await screen.findByRole('button', { name: /要求 成功组.*ManuallySucceeded.*已满足/ })
+  expect(screen.getByRole('button', { name: /仅 Success.*自然成功.*ManuallySucceeded.*未满足/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /仅 ManuallySucceeded.*人工成功.*ManuallySucceeded.*已满足/ })).toBeTruthy()
+})
+
 it('tracks an idle stdout stream and a missing Friday result separately', async () => {
   const data = startDesk('tasks')
   const waiting = {

@@ -70,7 +70,7 @@ def test_reconcile_november_prices(tmp_path):
             assert updated["status"] == "registered" and updated["batch"] != receipt["batch"]
             assert len(engine.tasks) == 25 and len(engine.executions) == 30
             for day in expected:
-                key = InstanceKey("pricing.UK.prices", day)
+                key = InstanceKey('pricing("UK").prices', day)
                 task = engine.tasks[key]
                 assert task.task_instance_version == int(day.weekday() == 0)
                 assert task.phase == "Paused" and task.source.as_of_date == day

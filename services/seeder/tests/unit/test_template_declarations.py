@@ -22,8 +22,8 @@ def test_discover_market_tasks(tmp_path):
     assert bound.values == {"source": "exchange", "portfolio": "A"}
     first = asyncio.run(preview_seed(request))
     tasks = {task.task_id: task for task in first.tasks}
-    assert tasks["prices"].key.task_instance_id == "pricing.A.prices"
-    assert tasks["seeder"].key.task_instance_id == "seeder.pricing.A"
+    assert tasks["prices"].key.task_instance_id == 'pricing("A").prices'
+    assert tasks["seeder"].key.task_instance_id == 'pricing("A").seeder'
     assert tasks["prices"].expected_exit_codes is None and tasks["seeder"].expected_exit_codes == (
         0,
     )
@@ -77,11 +77,11 @@ tasks.prices.priority: limit
         ("prices.expected_exit_codes: [0]", "tasks.prices.expected_exit_codes"),
         ('tasks.vendor: "load"', "tasks.vendor"),
         (
-            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.argv: ["load"]\ntasks.vendor.business_calendar: calendars.ALL_DAYS',
+            'tasks.vendor.argv: ["load"]\ntasks.vendor.business_calendar: calendars.ALL_DAYS',
             "vendor.*business_calendar",
         ),
         (
-            'tasks.vendor.task_instance_id_template: f"{task_id}"\ntasks.vendor.priority: 2',
+            "tasks.vendor.priority: 2",
             "vendor.*argv",
         ),
         ('task_group_id: "backup"', "task_group_id"),
@@ -116,7 +116,6 @@ def test_reject_old_collections(tmp_path, legacy):
     text = (
         """__LCL_VERSION__: 1
 task_group_template_id: "close"
-task_group_id_template: f"{task_group_template_id}"
 """
         + legacy
         + "\n"
@@ -135,100 +134,78 @@ def test_seed_without_parameters(tmp_path):
     """
     text = """__LCL_VERSION__: 1
 task_group_template_id: "close"
-task_group_id_template: f"{task_group_template_id}"
-tasks.balance.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.balance.argv: ["reconcile"]
 seeder.business_calendar: calendars.ALL_WEEKDAYS
 seeder.argv: seed_next(next_seeder_date)
 seeder.not_before: at_time(as_of_date, "18:00+00:00")
 """
     batch = asyncio.run(preview_seed(make_request(tmp_path, text)))
-    assert batch.parameters == () and batch.tasks[0].key.task_instance_id == "close.balance"
+    assert batch.parameters == () and batch.tasks[0].key.task_instance_id == "close().balance"
 
 
-def test_select_different_identity_parameters(tmp_path):
-    """Allow two tasks to choose different identity dimensions from one parameter set.
+def test_order_identity_parameters(tmp_path):
+    """Use the identity list even if fields were declared in the opposite order.
 
-    :param tmp_path: Private template workspace.
+    :param tmp_path: Private pricing configuration.
     :returns: None.
-    :raises AssertionError: Either identity comes from an implicit group expression.
+    :raises AssertionError: The vendor dimension is lost, swapped or not escaped.
     """
-    text = ROLLOVER.replace("{task_group_id}.{task_id}", "{task_group_id}.{source}")
-    request = make_request(tmp_path, text, portfolio="A", source="vendor")
+    text = ROLLOVER.replace('["portfolio"]', '["source", "portfolio"]')
+    request = make_request(tmp_path, text, portfolio="A, B", source='feed"5')
     batch = asyncio.run(preview_seed(request))
+    assert batch.task_group_id == r'pricing("feed\"5", "A, B")'
     assert {t.task_id: t.key.task_instance_id for t in batch.tasks} == {
-        "prices": "pricing.A.vendor",
-        "seeder": "seeder.pricing.A",
+        "prices": r'pricing("feed\"5", "A, B").prices',
+        "seeder": r'pricing("feed\"5", "A, B").seeder',
     }
 
 
-@pytest.mark.parametrize("group_fallback", [False, True])
-def test_require_every_id_template(tmp_path, group_fallback):
-    """Reject a missing ID expression on the second task even with a group fallback.
+@pytest.mark.parametrize(
+    "line",
+    [
+        'task_group_id_template: "price"',
+        'tasks.prices.task_instance_id_template: "old"',
+        'task_instance_id_template: "prices"',
+    ],
+)
+def test_refuse_custom_identifiers(tmp_path, line):
+    """Require generated identifiers for new templates.
 
-    :param tmp_path: Private template workspace.
-    :param group_fallback: Whether the file still contains a legacy root expression.
+    :param tmp_path: Private configuration directory.
+    :param line: A deprecated ID override.
     :returns: None.
-    :raises AssertionError: A task borrows the group or another task's expression.
+    :raises AssertionError: A generated task ID can still be overwritten.
     """
-    path = "tasks.prices.task_instance_id_template"
-    text = "\n".join(line for line in ROLLOVER.splitlines() if not line.startswith(path)) + "\n"
-    if group_fallback:
-        text += 'task_instance_id_template: f"{task_group_id}.{task_id}"\n'
-    request = make_request(tmp_path, text, portfolio="A")
-    with pytest.raises(ValueError, match="tasks.*task_instance_id_template"):
-        asyncio.run(preview_seed(request))
+    with pytest.raises(ValueError, match="identity_parameters"):
+        asyncio.run(preview_seed(make_request(tmp_path, PRICING + line, portfolio="A")))
 
 
-@pytest.mark.parametrize("expression", ["42", '"   "', "None"])
+@pytest.mark.parametrize("value", ['["missing"]', '["portfolio","portfolio"]', "[42]"])
+def test_validate_identity_fields(tmp_path, value):
+    """Identify unknown and duplicate identity dimensions before rendering.
+
+    :param tmp_path: Isolated group directory.
+    :param value: Invalid identity definition.
+    :returns: None.
+    :raises AssertionError: The configuration was accepted.
+    """
+    with pytest.raises(ValueError, match="identity_parameters"):
+        asyncio.run(
+            preview_seed(
+                make_request(tmp_path, PRICING.replace('["portfolio"]', value), portfolio="UK")
+            )
+        )
+
+
+@pytest.mark.parametrize("expression", ["42", '"   "', "None", '"pr" + "icing"'])
 def test_reject_invalid_group_id(tmp_path, expression):
-    """Keep invalid group identities out of the exported pricing batch.
+    """Only accept stable nonblank template identifiers.
 
     :param tmp_path: Private group directory.
-    :param expression: A non-string or blank lclang result.
+    :param expression: A dynamic or blank identifier.
     :returns: None.
-    :raises AssertionError: An invalid rendered group name is exported.
+    :raises AssertionError: An invalid group ID is exported.
     """
-    text = PRICING.replace('f"{task_group_template_id}.{portfolio}"', expression)
-    request = make_request(tmp_path, text, portfolio="A")
-    with pytest.raises(ValueError, match="task_group_id_template.*nonblank"):
-        asyncio.run(preview_seed(request))
-
-
-@pytest.mark.parametrize("field", ["task_group_template_id", "task_group_id_template"])
-def test_require_group_identity(tmp_path, field):
-    """Require both the template name and the expression identifying a group run.
-
-    :param tmp_path: Private group directory.
-    :param field: Omitted declaration.
-    :returns: None.
-    :raises AssertionError: The missing identity is inferred from the filename.
-    """
-    text = "\n".join(line for line in PRICING.splitlines() if not line.startswith(field + ":"))
-    request = make_request(tmp_path, text, portfolio="A")
-    with pytest.raises(ValueError, match=field):
-        asyncio.run(preview_seed(request))
-
-
-def test_render_group_once_per_request(tmp_path):
-    """Use typed defaults and the portfolio without prefixing independent IDs.
-
-    :param tmp_path: Isolated group file.
-    :returns: None.
-    :raises AssertionError: Template and group identities collapse or leak into all keys.
-    """
-    text = ROLLOVER.replace(
-        'f"{task_group_template_id}.{portfolio}"',
-        'f"{task_group_template_id}.{portfolio}.{source}"',
-    )
-    text = text.replace(
-        'tasks.prices.task_instance_id_template: f"{task_group_id}.{task_id}"',
-        'tasks.prices.task_instance_id_template: f"market.{portfolio}"',
-    )
-    batch = asyncio.run(preview_seed(make_request(tmp_path, text, portfolio="A")))
-    assert batch.task_group_template_id == "pricing"
-    assert batch.task_group_id == "pricing.A.exchange"
-    assert {spec.key.task_instance_id for spec in batch.tasks} == {
-        "market.A",
-        "seeder.pricing.A.exchange",
-    }
+    text = PRICING.replace('"pricing"', expression)
+    with pytest.raises(ValueError, match="task_group_template_id"):
+        asyncio.run(preview_seed(make_request(tmp_path, text, portfolio="A")))

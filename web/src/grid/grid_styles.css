@@ -139,7 +139,7 @@
   background: #deefe8;
   box-shadow: inset 0 -3px var(--pine);
 }
-.detail .controls:empty {
+.detail .executionControls:empty {
   display: none;
 }
 .matrixSplit .detail h2 {
@@ -154,7 +154,7 @@
   padding: var(--space-2) var(--space-3);
   min-height: var(--control-height);
 }
-.matrixSplit .controls {
+.matrixSplit .executionControls {
   margin: var(--space-2) 0;
   padding: 0;
 }

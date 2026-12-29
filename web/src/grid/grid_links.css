@@ -2,37 +2,38 @@
   --upstream: #1d63c8;
   --downstream: #a43985;
 }
-.matrix :is(.matrixCell, .stateSwatch) {
+:is(.matrix, .dagStage) :is(.matrixCell, .stateSwatch) {
   --state-color: #96a6b3;
 }
-.matrix [data-state='Interrupted'] {
+:is(.matrix, .dagStage) [data-state='Interrupted'] {
   --state-color: #7a60b1;
 }
-.matrix [data-state='ManuallySucceeded'] {
+:is(.matrix, .dagStage) [data-state='ManuallySucceeded'] {
   --state-color: #008575;
 }
-.matrix [data-state='Success'] {
+:is(.matrix, .dagStage) [data-state='Success'] {
   --state-color: #199367;
 }
-.matrix [data-state='Running'] {
+:is(.matrix, .dagStage) [data-state='Running'] {
   --state-color: #1c63be;
 }
-.matrix :is([data-state='Ready'], [data-state='WaitTime'], [data-state='WaitDependency']) {
+:is(.matrix, .dagStage) :is([data-state='Ready'], [data-state='WaitTime'], [data-state='WaitDependency']) {
   --state-color: #5dbce3;
 }
-.matrix [data-state='Paused'] {
+:is(.matrix, .dagStage) [data-state='Paused'] {
   --state-color: #f1ca3e;
 }
-.matrix [data-state='Failure'] {
+:is(.matrix, .dagStage) [data-state='Failure'] {
   --state-color: #de4545;
 }
-.matrix [data-state='Error'] {
+:is(.matrix, .dagStage) [data-state='Error'] {
   --state-color: #951c32;
 }
-.matrix [data-state='Overdue'] {
+:is(.matrix, .dagStage) [data-state='Overdue'] {
   --state-color: #e48222;
 }
-.matrix :is([data-state='Initialized'], [data-state='Cancelled'], [data-state='Skipped'], [data-state='Abolished']) {
+:is(.matrix, .dagStage)
+  :is([data-state='Initialized'], [data-state='Cancelled'], [data-state='Skipped'], [data-state='Abolished']) {
   --state-color: #cdd5d9;
 }
 .stateSwatch {

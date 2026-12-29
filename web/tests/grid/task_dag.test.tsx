@@ -35,11 +35,15 @@ afterEach(cleanup)
 
 it('shows the frozen task name and the local state update in a compact layer', () => {
   const update = '2026-12-14T09:30:01Z'
-  const feed = { ...backup, task_id: 'official_market_close', state_changed_at: update }
+  const feed = { ...backup, state: 'ManuallySucceeded', task_id: 'official_market_close', state_changed_at: update }
   render(<TaskDag cells={[feed, choose]} selected={choose} onClose={vi.fn()} />)
   const card = screen.getByRole('button', { name: 'prices.UK.backup 2026-12-14 Success' })
   expect(card.textContent).toContain('official_market_close')
   expect(card.textContent).toContain('prices.UK')
+  expect(card.textContent).toContain('Success')
+  expect(card.title).not.toContain('ManuallySucceeded')
+  expect(card.querySelector('[data-state]')?.getAttribute('data-state')).toBe('Success')
+  expect(feed.state).toBe('ManuallySucceeded')
   expect(card.querySelector('time')!.dateTime).toBe(update)
   expect(card.querySelector('time')!.textContent).toContain(new Date(update).toTimeString().slice(0, 8))
   const [a, b] = layoutTasks([feed, choose]).nodes

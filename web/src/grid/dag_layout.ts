@@ -6,9 +6,11 @@ export const nodeHeight = 64
 const layerGap = 48
 const padding = 32
 
+export type GraphVertex = Pick<GridCell, 'key' | 'parents' | 'candidate_parents' | 'evidence_parents'>
+
 type TaskNode = {
   id: string
-  cell: GridCell
+  cell: GraphVertex
   inputs: TaskEdge[]
   outputs: TaskEdge[]
   column: number
@@ -79,7 +81,7 @@ function assignColumns(nodes: TaskNode[]) {
   }
 }
 
-function placeRoutes(nodes: TaskNode[], edges: TaskEdge[]) {
+function placeRoutes(nodes: TaskNode[], edges: TaskEdge[], nodeWidth: number, nodeHeight: number) {
   assignColumns(nodes)
   const density = nodes.reduce((max, n) => Math.max(max, n.inputs.length, n.outputs.length), 0)
   const columnStep = nodeWidth + Math.max(layerGap, Math.min(88, density * 8))
@@ -162,7 +164,7 @@ function bendSpan(x: number, y: number, xx: number, yy: number) {
   return ` C${x + reach} ${y} ${xx - reach} ${yy} ${xx} ${yy}`
 }
 
-export function layoutTasks(cells: GridCell[]) {
+export function layoutTasks(cells: GraphVertex[], width = nodeWidth, height = nodeHeight) {
   const nodes: TaskNode[] = cells.map((cell) => ({
     id: getId(cell.key),
     cell,
@@ -186,6 +188,6 @@ export function layoutTasks(cells: GridCell[]) {
       edges.push(edge)
     }
   }
-  const size = placeRoutes(nodes, edges)
-  return { nodes, edges, lookup, ...size }
+  const size = placeRoutes(nodes, edges, width, height)
+  return { nodes, edges, lookup, ...size, cardWidth: width, cardHeight: height }
 }

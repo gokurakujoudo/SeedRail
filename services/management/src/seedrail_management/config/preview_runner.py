@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,33 @@ from typing import Any
 from seedrail_contracts.rpc_transport import ProtocolError
 
 from .config_rules import check_content
+
+
+def preserve_defaults(result: dict[str, Any]) -> None:
+    """Keep numeric identity defaults exact when a browser decodes the JSON response.
+
+    :param result: Parameter declarations from a template check, preview or Seed form.
+    :returns: None. Numeric fields gain their original text alongside the typed value.
+    :raises KeyError: A parameter declaration has no default entry.
+    """
+    for field in result.get("parameters", {}).values():
+        if type(field["default"]) in (int, float):
+            field["default_literal"] = json.dumps(field["default"])
+
+
+@lru_cache(maxsize=16)
+def read_schema(template: str, source: str) -> dict[str, Any]:
+    """Reuse the input form of an identical immutable, authorized snapshot.
+
+    :param template: Active template identifier.
+    :param source: Exact source text checked by the caller.
+    :returns: Read-only declarations, with numeric literals preserved.
+    :raises ProtocolError: The snapshot could not be evaluated safely.
+    """
+    result = run_preview(template=template, source=source)
+    preserve_defaults(result)
+    return result
+
 
 BOOT = """import sys
 sys.path[:0]=sys.argv[1:]
@@ -67,7 +95,11 @@ def run_preview(**request: Any) -> dict[str, Any]:
         if len(response.stdout) > 8 * 1024 * 1024:
             raise ProtocolError("preview_too_large", 413)
         result: dict[str, Any] = json.loads(response.stdout)
-        if "error" in result and result["error"] != "invalid_expression":
+        if "error" in result and result["error"] not in (
+            "invalid_expression",
+            "identity_changed",
+            "upstream_unavailable",
+        ):
             raise ProtocolError(result["error"], 422)
         check_content(json.dumps(result, ensure_ascii=False))
         return result

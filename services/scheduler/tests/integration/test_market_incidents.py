@@ -10,8 +10,8 @@ from seedrail_scheduler.domain.execution_records import TaskControl, WorkerSnaps
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 START = datetime(2026, 11, 27, 7, 20, tzinfo=UTC)
-CUSTODY = InstanceKey("fund_nav.UK.custody_positions", START.date())
-SHADOW = InstanceKey("fund_nav.UK.shadow_positions", START.date())
+CUSTODY = InstanceKey('fund_nav("UK").custody_positions', START.date())
+SHADOW = InstanceKey('fund_nav("UK").shadow_positions', START.date())
 MARKET = WorkerSnapshot("market", 2, managed=True)
 
 

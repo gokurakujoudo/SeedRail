@@ -28,6 +28,7 @@ export function localOptions(input: string, offsetAt = (date: Date) => date.getT
   const offsets = new Set([-1, 0, 1].map((day) => offsetAt(new Date(wall + day * 86400000))))
   return [...offsets].flatMap((offset) => {
     const at = new Date(wall + offset * 60000)
+    if (at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) return []
     return offsetAt(at) === offset ? [{ value: at.toISOString(), label: describeOffset(offset) }] : []
   })
 }

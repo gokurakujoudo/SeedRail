@@ -7,6 +7,7 @@ from seedrail_contracts.control_actions import ControlAction
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import SUCCESS_GROUP, TaskState
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
+from seedrail_scheduler.runtime.manual_runs import get_priority
 
 from .worker_sessions import WorkerSessions
 
@@ -223,7 +224,7 @@ class RuntimeViews:
             retry_at=task.retry_at,
             deadline=latest.deadline_override or spec.deadline,
             tags=sorted(spec.tags),
-            priority=spec.priority,
+            priority=get_priority(self.engine, task),
             timeout=spec.timeout,
             expected_exit_codes=spec.expected_exit_codes,
             actions=actions,

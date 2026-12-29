@@ -52,6 +52,18 @@ class VersionScheduler(RecoveryScheduler):
             for req in (*self._pending, *self._waiting)
         )
 
+    def list_pending_batches(self) -> tuple[SeedBatch, ...]:
+        """Expose daily submissions still queued or waiting for old commands to stop.
+
+        :returns: An immutable snapshot without direct events or mutable requests.
+        """
+        return tuple(
+            batch
+            for request in (*self._pending, *self._waiting)
+            for batch in (request.days or (request.source,))
+            if batch is not None
+        )
+
     def list_reserved_seeders(self) -> set[InstanceKey]:
         """Find continuations accepted for delivery but not yet in the live graph.
 

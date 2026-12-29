@@ -16,11 +16,15 @@ from ..reviews.review_actions import apply_review
 from ..reviews.review_checks import ReviewChecks
 from ..reviews.review_details import check_round, describe_review
 from ..reviews.review_inputs import REVIEW_ACTIONS, ReviewInput
-from .config_models import ConfigRequest
+from .calendar_sources import read_calendars
+from .calendar_visibility import restrict_calendars
+from .config_models import ConfigRequest, PreviewRequest
 from .config_rules import check_content, check_name, check_source
 from .folder_store import FOLDER_ACTIONS
+from .impact_cache import ImpactCache
 from .library_access import check_target, filter_catalog
-from .preview_runner import run_preview
+from .preview_runner import preserve_defaults, run_preview
+from .template_impact import ImpactReader, inspect_impact
 from .template_store import TemplateStore
 
 EDIT_ACTIONS = ("import", "create_template", "save", "save_as", "delete", *FOLDER_ACTIONS)
@@ -40,9 +44,12 @@ class ConfigService:
         self.library = TemplateStore(store)
         self.sessions = sessions
         self.checks = ReviewChecks(store.db)
+        self.impact_reader: ImpactReader | None = None
+        self.impact_cache = ImpactCache()
         for action in (
             *REVIEW_ACTIONS,
             "status",
+            "impact",
             "read",
             "check",
             "preview",
@@ -78,8 +85,10 @@ class ConfigService:
                 self.verify_user(request, user)
                 response = await self.handle_review(user, action, change)
                 self.verify_user(request, user)
+                restrict_calendars(self.library.db, user, response)
                 return response
-            item = ConfigRequest.model_validate(fields)
+            schema = PreviewRequest if action == "preview" else ConfigRequest
+            item = schema.model_validate(fields)
             check_content(item.model_dump_json())
             self.verify_user(request, user)
             return await self.dispatch_action(request, user, action, item)
@@ -153,6 +162,12 @@ class ConfigService:
         library = self.library
         if action == "status":
             return filter_catalog(library.db, user, library.list_versions())
+        if action == "impact":
+            report = await inspect_impact(
+                library.db, user, item, self.impact_reader, self.impact_cache
+            )
+            self.verify_user(request, user)
+            return report
         if action == "receipt":
             receipt = library.read_receipt(owner, item.request_id or "", user=user)
             if not receipt:
@@ -164,6 +179,7 @@ class ConfigService:
                 template=item.template,
                 source=check_source(item.source or ""),
                 header_only=True,
+                filename=item.filename,
             )
             self.verify_user(request, user)
             item = ConfigRequest.model_validate(
@@ -193,17 +209,29 @@ class ConfigService:
             run_preview,
             template=item.template,
             source=source,
+            publications=read_calendars(library.db),
             day=str(item.day) if action == "preview" else "",
             parameters=item.parameters,
+            expressions=item.expressions if isinstance(item, PreviewRequest) else {},
         )
         self.verify_user(request, user)
         check_target(library.db, user, action, item)
         library.read_version(item.model_copy(update={"stamp": row["stamp"]}))
+        restrict_calendars(library.db, user, result)
+        preserve_defaults(result)
+        if "preview" in result:
+            result["parameter_json"] = json.dumps(
+                result["preview"]["parameters"], ensure_ascii=False
+            )
         with library.db:
             library.store.write_event(
                 owner,
                 "config_" + action,
-                "verified" if result["enabled"] else "disabled",
+                "unverified"
+                if "error" in result
+                else "verified"
+                if result["enabled"]
+                else "disabled",
                 context=f"{item.template}/{item.version}/{row['stamp']}",
             )
         return result

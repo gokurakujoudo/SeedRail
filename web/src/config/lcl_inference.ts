@@ -1,4 +1,5 @@
 import { nativeCatalog } from './lcl_catalog'
+import { readInterpolations } from './interpolation_fields'
 import {
   bindArguments,
   describeParameters,
@@ -112,15 +113,11 @@ export function inferFields(
       return findSymbol(path, types)
     }
     if (!next) {
-      if (/^(?:f|fr|rf)["']/i.test(word)) {
-        for (const match of word.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
-          if (match[1])
-            inferChild(
-              scanLine(match[1], head.line).map((t) => ({ ...t, start: head.start + match.index + 1 + t.start })),
-            )
-        }
+      for (const field of readInterpolations(word)) {
+        inferChild(scanLine(field.text, head.line).map((t) => ({ ...t, start: head.start + field.start + t.start })))
       }
       if (head.type) return head.type
+      if (/^tasks\.[^.]+$/.test(word)) return 'Dependency'
       if (scope.local.has(word)) return scope.local.get(word)!
       if (definitions.has(word) || types.has(word)) return resolveType(word, depth + 1)
       const item = getSymbol(word)
@@ -131,6 +128,11 @@ export function inferFields(
       if (conditional.length !== 3) return 'unknown'
       inferChild(conditional[1])
       return joinTypes([inferChild(conditional[0]), inferChild(conditional[2])])
+    }
+    if (/^tasks\.[^.]+$/.test(word) || ['at_least', 'exactly'].includes(word)) return 'Dependency'
+    if (word.startsWith('groups.') || word === 'groups') {
+      if (tail === 'business_calendar') return 'BDCalendar'
+      return tokens.some((token) => ['.', '?.'].includes(token.text)) ? 'Dependency' : 'GroupReference'
     }
     if (word === 'not') {
       inferChild(tokens.slice(1))

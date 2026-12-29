@@ -1,0 +1,64 @@
+.repairScroll .repairHeader {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  padding: var(--space-3);
+  font-weight: 500;
+  background: white;
+  font-variant-numeric: tabular-nums;
+}
+.repairHeader b {
+  min-width: 8em;
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.repairHeader time,
+.repairDetails small {
+  color: var(--sub);
+}
+.repairScroll .repairHeader[aria-expanded='true'],
+.repairScroll .repairHeader:hover {
+  background: #e7f5ed;
+  color: var(--pine);
+}
+.repairDetails {
+  display: grid;
+  grid-template-columns: minmax(220px, 32%) 1fr;
+  height: clamp(250px, 42vh, 600px);
+  border-bottom: 1px solid var(--line);
+}
+.repairDetails > div:first-child {
+  overflow: auto;
+}
+.repairDetails > div:first-child button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+  width: 100%;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.repairDetails strong,
+.repairDetails small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .repairDetails {
+    height: auto;
+    grid-template-columns: 1fr;
+    grid-template-rows: 125px 260px;
+  }
+}

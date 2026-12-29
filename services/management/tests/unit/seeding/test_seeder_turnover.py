@@ -19,7 +19,7 @@ from seedrail_scheduler.domain.execution_records import (
 )
 from unit.seeding.test_seed_service import open_prices
 
-FRIDAY = InstanceKey("seeder.pricing.UK", date(2026, 2, 6))
+FRIDAY = InstanceKey('pricing("UK").seeder', date(2026, 2, 6))
 
 
 def test_recheck_corrected_rollover(tmp_path):
@@ -155,7 +155,7 @@ def test_protect_deferred_rollover(tmp_path):
                 first, request_id="rebalance", parameters=dict(portfolio="UK", source="vendor")
             )
             preview = await send_action(desk, "seeders/run", change, desk.admin)
-            prices = InstanceKey("pricing.UK.prices", FRIDAY.as_of_date)
+            prices = InstanceKey('pricing("UK").prices', FRIDAY.as_of_date)
             engine.commit_inputs(
                 datetime.now(UTC),
                 WorkerSnapshot("backup", 1),

@@ -9,6 +9,8 @@ export const logTime = '2026-02-09T09:00:00Z'
 export const profile = {
   principal: 'Alice',
   csrf: 's77',
+  tab: 'pricing-document',
+  channel: 'pricing-account',
   rights: ['task_execute', 'one_off_task_execute', 'audit', 'task_group_config_edit', 'task_group_config_approval'],
   expires_at: Date.now() / 1000 + 3200,
   must_change: false,
@@ -68,9 +70,11 @@ export const receipt = {
   execution: initialRun,
 }
 export function makeNetwork() {
+  sessionStorage.clear()
   const data: Record<string, unknown> = {
     'one-off-folders': { '': 'Task Group Root' },
     session: profile,
+    'session/accounts': { accounts: [] },
     'session/login': profile,
     'session/activity': profile,
     'session/logout': {},
@@ -108,7 +112,7 @@ export function makeNetwork() {
   const handle = vi.fn(async (path: string, opts: RequestInit) => {
     const addr = new URL(path, 'http://desk'),
       key = addr.pathname.slice(4)
-    let row = data[key]
+    let row = key === 'session/bind' ? (data[key] ?? data.session) : data[key]
     if (key === 'operations' && opts.method === 'POST') row = data.control ?? receipt
     if (!row && key.endsWith('/logs'))
       row = {

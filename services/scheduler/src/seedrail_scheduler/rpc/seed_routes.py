@@ -8,6 +8,8 @@ from fastapi import Request
 from seedrail_contracts.dependency_order import iterate_targets
 from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.seed_batches import parse_batch
+from seedrail_contracts.seed_graph import SeedGraph
+from seedrail_contracts.task_definitions import InstanceKey
 from seedrail_scheduler.domain.execution_records import TaskInstance
 from seedrail_scheduler.runtime.seed_decisions import decide_revision
 
@@ -17,6 +19,42 @@ from .runtime_access import RuntimeAccess
 
 class SeedRoutes(GridQueries):
     """Handle runtime facts and registration for the Management service."""
+
+    async def inspect_graph(self, query: SeedGraph) -> dict[str, object]:
+        """Join candidate tasks to their visible first neighbours in one observation.
+
+        :param query: Active template's dependencies and authorized read roots.
+        :returns: Selectable local keys and read-only parents or registered children.
+        """
+        access = RuntimeAccess(self, json.dumps(dict(task_view=query.grants, read_temporary=[])))
+        local = {InstanceKey(f"{query.group}.{name}", query.day): name for name in query.parents}
+        edges: dict[InstanceKey, set[InstanceKey]] = {key: set() for key in local}
+        restricted = False
+        for key, name in local.items():
+            for parent in query.parents[name]:
+                if parent in local or access.permits_key(parent):
+                    edges[key].add(parent)
+                    edges.setdefault(parent, set())
+                else:
+                    restricted = True
+            # Use the proposed edges for local tasks, even when replacing an old version.
+            for child in sorted(self.engine.graph.downstream.get(key, ())):
+                if child not in local and access.permits_key(child):
+                    edges.setdefault(child, set()).add(key)
+        return self.stamp_view(
+            items=[
+                dict(
+                    key=key,
+                    name=local.get(key),
+                    parents=sorted(parents),
+                    version=self.engine.tasks[key].task_instance_version
+                    if key in self.engine.tasks and access.permits_key(key)
+                    else None,
+                )
+                for key, parents in edges.items()
+            ],
+            restricted=restricted,
+        )
 
     def observe_seeder(self, task: TaskInstance) -> str:
         """Bind replacement approval to the attempt and its current dispatch.

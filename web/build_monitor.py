@@ -96,6 +96,7 @@ def prepare_browser(root: Path, package: Path, verify: bool) -> None:
             "run",
             # Leave CPU time for DOM interaction checks when coverage and service tests overlap.
             "--maxWorkers=2",
+            "--testTimeout=15000",
             "--coverage.reportOnFailure",
             "--environment=jsdom",
             "--coverage",

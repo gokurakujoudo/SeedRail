@@ -75,6 +75,11 @@
 .monaco-editor .outlineTarget {
   background: #fbe8aa80;
 }
+.codeSurface .monaco-editor .view-lines .definitionLink {
+  cursor: pointer;
+  background-color: #c6e7f9;
+  box-shadow: inset 0 -1px #1675a3;
+}
 .configLine .formatNotice {
   color: #895516;
   max-width: 42ch;

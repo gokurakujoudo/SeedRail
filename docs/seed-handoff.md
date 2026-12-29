@@ -1,4 +1,4 @@
-# SeedRail 0.0.12 · 从任务模板到 Scheduler
+# SeedRail 0.0.13 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -22,7 +22,7 @@ Seeder 需要 Python 3.14 和 lclang 1.1.4。Scheduler 无需安装 lclang。开
 ```text
 __LCL_VERSION__: 1
 task_group_template_id: "pricing"
-task_group_id_template: f"{task_group_template_id}.{portfolio}"
+identity_parameters: ["portfolio"]
 
 parameters.portfolio.display_title: "投资组合"
 parameters.portfolio.type: "str"
@@ -30,7 +30,6 @@ parameters.source.display_title: "行情源"
 parameters.source.type: "str"
 parameters.source.default: "exchange"
 
-tasks.prices.task_instance_id_template: f"{task_group_id}.{task_id}"
 tasks.prices.argv: ["import", source, portfolio, f"{as_of_date}"]
 tasks.prices.not_before: at_time(as_of_date, "09:00+08:00")
 tasks.prices.deadline: at_time(as_of_date, "10:00+08:00")
@@ -46,9 +45,13 @@ seeder.argv: seed_next(next_seeder_date)
 
 顶层 `enabled` 默认为 `True`。将它设为布尔常量 `False` 后，Seeder 的 `seed` 命令检查组头，报告该组已禁用并以 0 退出。文件须能解析，但无需解析引用、提供组参数或求值任务。此时不会写出 Seed，原有同名文件保持不变。不要把旧文件当成本次产物。已有任务和下游记录不会改变。只暂停某一天的接续时，取消该日的 Seeder 任务实例即可。
 
-组模板必须声明固定的 `task_group_template_id` 和表达式 `task_group_id_template`。Seeder 校验参数后，按组模板标识和参数求值一次，得到 `task_group_id`。本例传入组合 A 后，组模板 ID 为 `pricing`，组 ID 为 `pricing.A`。Seed 文件会保存这两个值。
+`task_group_template_id` 是全库唯一的常量。首次导入省略它时沿用原文件名的主干，后续支线、主线和预览使用入库时确定的名字。`identity_parameters` 按顺序声明哪些参数区分编排。用 LCL 字面量表示每个身份值，例如 `pricing("A")`。没有身份参数时为 `pricing()`。同样显示为 1 的文本、整数、浮点数分别生成 `pricing("1")`、`pricing(1)`、`pricing(1.0)`。
 
-每个启用的组必须包含至少一项普通任务和唯一的 `seeder`。普通任务必须有自己的 `task_instance_id_template` 和 `argv`。模板顶层的辅助表达式不能读取 `as_of_date`、`business_calendar` 或 `next_seeder_date`。可定义函数 `next_date: (cal, d) -> cal.next_bd(d)`，再在普通任务字段传入日历和日期。
+每个启用的组至少有一项普通任务和唯一的 `seeder`。普通任务必须定义 `argv`。模板顶层不能读取 `as_of_date`、`business_calendar` 或 `next_seeder_date`。可定义函数 `previous: (cal, d) -> cal.prev_bd(d)`，在任务字段中传入日历和业务日。影响 Seeder 日历的参数都要列入身份列表，间接引用和条件分支也会检查。
+
+一次登记中，系统以 Seeder 的身份参数和业务日期求出组日历。普通任务读取 `seeder.business_calendar` 时复用这个结果。通过别名或函数间接读取运行参数也不能改变日历。手工登记页面保留数值参数默认值的原始精度。已禁用的激活版本在列表中标为“模板已禁用”，不能手工登记。自动接续写入跳过记录前会复核父执行和激活版本。
+
+只登记普通任务且从未建立接续时，Seeder 页显示“未建立接续”。从正式任务跳转到 Seeder 页，会按原运行库、业务日、组、模板版本和登记标识查找那一次记录。没有匹配记录时，页面不会改选另一条参数相同的记录。离线导入没有对应的管理端登记历史，可以从实例原值预填新的手工登记表。
 
 | 参数声明 | 含义 |
 | --- | --- |
@@ -56,21 +59,36 @@ seeder.argv: seed_next(next_seeder_date)
 | `parameters.<name>.type` | 必填。每个参数单独指定 `"str"`、`"bool"`、`"int"` 或 `"float"`。 |
 | `parameters.<name>.default` | 可选，类型须匹配。省略时运行请求必须提供值。允许 `0`、`False` 或空字符串作为相应类型的默认值。 |
 
-保留 `parameters.default`，禁止设置公共类型或公共默认值。固定命令可以完全省略参数声明。表达式直接使用参数名，例如 `source` 和 `portfolio`，运行时传值优先于各自的默认值。
+参数名 `default` 为保留字。禁止设置公共类型或公共默认值。固定命令可以完全省略参数声明。表达式直接使用参数名，例如 `source` 和 `portfolio`，运行时传值优先于各自的默认值。
 
-每个任务的 `tasks.<name>.task_instance_id_template` 独立决定哪些参数参与 ID。任务 ID 必须跨日稳定，不能引用 `as_of_date`，日期由逻辑键单独保存。即使两个任务使用相同的表达式，也要分别声明。本例生成 `pricing.A.prices` 和 `seeder.pricing.A`。逻辑键始终是 `(task_instance_id, as_of_date)`。任务 ID 表达式若省略组 ID，Scheduler 不会替它补上前缀。此例切换 portfolio 会产生不同逻辑任务。同一日期把 source 从 exchange 改为 backup 会改变命令，产生新版本。普通任务未引用的参数变化不会单独触发换版。Seeder 按组 ID 和业务日期识别，手工确认覆盖会新建版本。
+任务 ID 由组 ID 和名称组成，例如 `pricing("A").prices` 和 `pricing("A").seeder`。逻辑键为 `(task_instance_id, as_of_date)`。切换 portfolio 会创建独立编排。在同一业务日把 source 改成 backup，仍指向同一个任务。定义有变化时按[换版规则](historical-seeds.md)处理，已有接续保留自己的参数。
 
 - 命令行用 `-o parameters.<name> VALUE` 传参。对同一键传值多次时，lclang 采用最后一个值。值优先解析为 JSON 标量，普通文本保持字符串。数字形态的字符串需保留 JSON 双引号。不要把凭据直接写入参数，它们会出现在 Seed 文件中。
 - 普通任务直接在表达式中引用日历。使用 LCL 原生对象，例如 `calendars.ALL_WEEKDAYS`（周一至周五）、`calendars.ALL_DAYS`（每天）或 `calendars.ALL_WEEKDAYS.minus(calendars.MONDAYS)`（周二至周五）。表达式不要加引号。休市日可以作为请求日期，具体取哪一天由表达式确定。
 - [配置编辑器](config-editor.md)只接受原生日历和衍生表达式。独立 CLI 还支持具名日期表，例如 `calendar_tables: {"bonds":{"2026-12-17":"BusinessDay","2026-12-18":"Holiday"}}`，任务中用 `calendar_book["bonds"]` 引用。日期表每天都要标明类型，缺失或越界会报错。旧版的日期表字段 `calendars` 会遮住 LCL 同名命名空间，请将它改为 `calendar_tables`。旧模板中的 `"weekdays"`、`"all_days"` 分别改成不带引号的 `calendars.ALL_WEEKDAYS`、`calendars.ALL_DAYS`。
 - `at_time` 合并日期和带偏移的时刻，导出统一使用 UTC。`duration` 接受 timedelta 的参数。任务字段还支持 `initial_state`、`tags`、`priority`、`env` 和 `cwd`。默认初态为 Initialized，可指定 Paused。省略、None 或空列表形式的期待退出码都会显示为 `null`，允许任意及时正常退出。
-- `depends` 叶节点指定 `task_instance_id`、`as_of_date` 和可选的 `required` 条件。组合节点使用 `rule`、`children`，计数条件再给出 `n`。支持 ALL、ANY、AT_LEAST_N、EXACTLY_N。例如周一估值依赖上个工作日行情，可写为下方表达式。
+- 本组用 `tasks.任务名`，跨组用 `groups.组名(身份值).任务名`。有空格或连字符时可写 `groups["market-close"](portfolio).prices`。用 `&` 表示全部满足，`|` 表示任一满足。以下估值任务等候本组持仓和上一行情工作日的价格。
 
 ```text
-tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_of_date":calendars.ALL_WEEKDAYS.prev_bd(as_of_date), "required":"SuccessGroup"}
+quotes: groups.pricing(portfolio)
+tasks.valuation.depends: ( \
+    tasks.positions \
+    & quotes.prices( \
+        as_of_date=quotes.seeder.business_calendar.prev_bd(as_of_date), \
+        required=status.Success \
+    ) \
+)
 ```
 
-省略 `required` 时接受 Success、ManuallySucceeded 或 Skipped。填写 `"SuccessGroup"` 时只接受前两种。只认命令自然成功可填 `"Success"`。失败组 `"FailureGroup"` 包括 Failure、Error、Overdue 和 Abolished。只认其中两种可填 `["Failure", "Error"]`。列表中的单项必须是具体终态，同一条件命中一次。Cancelled 单列，Interrupted 仍待业务处理。
+省略 `required` 时接受自然成功、人工成功或跳过。`status.Success` 匹配前两种，精确条件为 `status.Success.Natural` 和 `status.Success.Manual`。`status.Failure` 包括 `.ExitCode`、`.Error`、`.Overdue` 和 `.Abolished`。`status.Cancelled`、`status.Skipped` 单列，Interrupted 等待业务结论。`required=[status.Success, status.Skipped]` 与默认条件等价。单项同时匹配父子状态只算一次。
+
+`at_least(2, tasks.a, tasks.b, tasks.c)` 在两项满足时放行，`exactly(2, tasks.a, tasks.b, tasks.c)` 等三项结果确定后判断。不同条件碰巧指向同一业务日同一实例时分别计数，派发证据保留声明顺序。
+
+省略日期即同一业务日。按本组或指定日历推算，可把示例中的 `quotes.seeder.business_calendar` 换成 `seeder.business_calendar` 或 `calendars.ALL_WEEKDAYS`。引用其他组的日历需要 Management，预览会展示使用的激活版本与日期。只有身份值参与上游日历求值。离线 CLI 可以算出完整键时仍可导出，需要读取上游激活日历时保留原输出文件并提示改用 Management。Scheduler 只读取已经确定的依赖键。
+
+模拟遇到不可用的上游日历时，仍会检查可以独立求值的条件和同组依赖。例如函数返回“取价完成且昨日行情已发布”，昨日行情日期算不出来时，仍会检查取价任务有没有反过来等待当前任务。只有日历缺失允许按配置 PR 流程说明并跳过。已知的环、错误的状态选择和无效的任务引用参数仍须修正。
+
+例如上游激活版把 `pricing().close` 改为 `pricing("UK").close` 后，旧模板中的 `groups.pricing().close` 仍指向原键。编辑器会核对可见激活版的身份列表，外组依赖在模拟中列出供核实。若日期表达式要读取该组日历，参数的数量与类型必须匹配激活版，求不出日期时整批拒绝。
 
 ## 三个日历如何配合
 
@@ -85,7 +103,7 @@ tasks.valuation.depends: {"task_instance_id":f"pricing.{portfolio}.prices", "as_
 ## Seeder 任务管理
 
 1. 由持有 `task_group_config_approval` 的用户进入 **配置 → 模板文件 → 生效主线**，激活已导入的 main v1。作者提交 PR 时默认选择合并后立即激活新版本，取消勾选则保留原激活版本。初始未发布、已停用或 `enabled: False` 的模板不能手工 Seed。
-2. 持有 `task_execute` 的用户点 **手工 Seed**，选择模板、日期并用参数表填写键值或 LCL 表达式。按模板 ID 和填入默认值后的完整参数归组。相同有效值只追加历史。点 **指定日期重跑** 会锁定这组参数，默认只补普通任务。重跑请求携带原编排的 `series`，若新版模板改变了有效参数则拒绝提交。勾选下一日 Seeder 时，额外登记该业务日负责接续的实例。
+2. 持有 `task_execute` 的用户点 **手工 Seed**，选择模板、日期和参数。单日默认全选，允许只选 Seeder 或任意普通任务。日期段只补普通任务。**指定日期重跑** 传入编排标识 `series` 和历史记录 `origin`，服务端从该记录读取全部参数。改变行情源等运行参数请走手工 Seed。各次登记单独保存参数，页面按身份归组。
 3. 以周五为例，Seeder 按 `business_calendar.next_bd(as_of_date)` 算出下周一，绑定为 `next_seeder_date`。命令只能写 `seed_next(next_seeder_date)`。必填的 `not_before` 使用带偏移的时间，按当地日期最多提前 30 天。接续命令由平台提供，固定以 0 为成功，不允许替换工作目录或环境。
 4. Worker 执行接续命令时，凭仅限该实例和目标日的授权请求本机 Management。服务重新读取当前激活版本，用已确定的参数求值并向 Scheduler 提交。模板未激活或已禁用时，命令退出码为 3，Scheduler 将本次执行记为 Skipped，历史说明原因。其他业务程序的退出码 3 仍按各自策略处理。
 5. 仅当同一 `task_group_id + as_of_date` 已有 Seeder 且手工选择生成接续时需要确认。确认后旧活动执行取消，已派发时先等停止回报，再创建新版本。自动接续保留已有 Seeder 并记录原因，仍然登记当日普通任务。补上周五不会取消未来周二的 Seeder，需要取消时从该日记录打开任务实例单独操作。

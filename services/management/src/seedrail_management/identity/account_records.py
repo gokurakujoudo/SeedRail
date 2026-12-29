@@ -25,7 +25,7 @@ class AccountRecords:
         self.store = store
         self.db = store.db
         self.config = config
-        self.cookie = f"seedrail_{config.port}"
+        self.cookie_prefix = f"seedrail_{config.port}_"
 
     def set_password(
         self, name: str, password: str, *, reset: bool = True, previous: str | None = None

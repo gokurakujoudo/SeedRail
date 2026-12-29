@@ -1,6 +1,6 @@
 """Build bounded business-day grids from committed Scheduler facts."""
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterator
 from datetime import date
 from typing import Any
@@ -10,7 +10,8 @@ from seedrail_contracts.rpc_transport import ProtocolError
 from seedrail_contracts.task_definitions import InstanceKey
 from seedrail_scheduler.domain.execution_records import DependencyEvidence, TaskInstance
 
-from .grid_origins import read_origins
+from .grid_origins import read_origins, read_registrations
+from .grid_parts import GridPart, add_forecasts, select_cells
 from .grid_scope import GridScope, parse_expansions
 from .grid_status import read_cell_status
 from .grid_window import center_window, find_handoffs
@@ -136,6 +137,9 @@ class GridQueries(RuntimeViews):
         center: date | None = None,
         center_id: str = "",
         projection: GridProjection | None = None,
+        before: date | None = None,
+        before_id: str = "",
+        part: GridPart = "all",
     ) -> dict[str, object]:
         """Trace current dependencies and recorded dispatches in one observation.
 
@@ -149,6 +153,9 @@ class GridQueries(RuntimeViews):
         :param center: Optional business date chosen from a task instance.
         :param center_id: Task whose frozen calendar supplies the default limits.
         :param projection: Internal second read with authorized projected candidates.
+        :param before: Business day of the last registered cell on the previous group page.
+        :param before_id: Tie breaker within that business day, exclusive.
+        :param part: Current tasks, history and receipts, forecast changes or the entire grid.
         :returns: Each cell's visible parents, the current and recorded subsets,
             and up to 50 authorized input facts from the same revision.
         :raises ProtocolError: The selection is ambiguous or outside the supported limits.
@@ -159,10 +166,13 @@ class GridQueries(RuntimeViews):
             or bool(center) != bool(center_id)
             or not 1 <= limit <= 2000
             or (group and steps)
+            or bool(before) != bool(before_id)
+            or (anchor and before)
             or (start and end and start > end)
         ):
             raise ProtocolError("invalid_range", 422)
         reader = RuntimeAccess(self, access)
+        reader.load_owners()
         if center and not start and not end:
             start, end = center_window(reader, center, center_id, group, anchor)
         tasks = self.engine.tasks
@@ -182,6 +192,17 @@ class GridQueries(RuntimeViews):
             key=lambda k: (k.as_of_date, k.task_instance_id),
             reverse=True,
         )
+        counts = Counter(tasks[key].state for key in seeds)
+        if before:
+            seeds = [k for k in seeds if (k.as_of_date, k.task_instance_id) < (before, before_id)]
+        next_page = None
+        if group and len(seeds) > limit:
+            cursor = seeds[limit - 1]
+            next_page = dict(day=cursor.as_of_date, task=cursor.task_instance_id)
+        base = GridScope(reader, seeds, limit)
+        if anchor and base.roots:
+            base.trace_links(steps)
+        scope = base
         planned: dict[InstanceKey, set[InstanceKey]] = {}
         if projection:
             if (
@@ -192,21 +213,16 @@ class GridQueries(RuntimeViews):
             planned = {
                 row.key: set(row.parents) for row in projection.candidates if row.key not in tasks
             }
-            seeds.extend(
+            roots = [
                 k
                 for k in planned
                 if (not anchor or k.task_instance_id == anchor)
                 and (not start or k.as_of_date >= start)
                 and (not end or k.as_of_date <= end)
-            )
-        scope = GridScope(reader, seeds, limit)
-        scope.add_projections(planned)
-        if anchor and scope.roots:
-            scope.trace_links(steps)
-        cells = [
-            self.read_cell(scope, key, bool(anchor))
-            for key in sorted(scope.chosen - planned.keys())
-        ]
+            ]
+            scope = add_forecasts(base, planned, roots, anchor, steps)
+        selected = select_cells(base, scope, part, center)
+        cells = [self.read_cell(scope, key, bool(anchor)) for key in sorted(selected)]
         forecasts = [
             dict(
                 key=key,
@@ -221,13 +237,23 @@ class GridQueries(RuntimeViews):
         ]
         return self.stamp_view(
             items=cells,
-            _origins=read_origins(scope),
+            _origins=read_origins(scope, selected) if selected else {},
+            _registrations=read_registrations(scope, group, start, end)
+            if part in ("all", "history")
+            else {},
+            registered_total=counts.total() if group else len(scope.chosen) - len(forecasts),
+            registered_counts=dict(counts) if group else {},
+            next_page=next_page,
             _predictions=forecasts,
             truncated=scope.truncated,
             total=len(cells),
             range_start=start,
             range_end=end,
             handoffs=find_handoffs(scope, group, anchor, start, end)
-            if end and not projection and not scope.truncated
+            if part in ("all", "plan")
+            and end
+            and not projection
+            and not scope.truncated
+            and not before
             else [],
         )

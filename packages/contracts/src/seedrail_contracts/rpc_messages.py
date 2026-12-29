@@ -95,7 +95,7 @@ class WorkerPulse(WireRecord):
     """
 
     protocol: Literal[1] = 1
-    release: Literal["0.0.12"] = "0.0.12"
+    release: Literal["0.0.13"] = "0.0.13"
     store_id: str
     boot: int
     session: str = ""

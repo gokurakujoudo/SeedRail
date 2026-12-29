@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
+from ..config.calendar_sources import read_calendars
 from ..config.preview_runner import run_preview
 from .review_schema import current_time
 
@@ -22,9 +23,12 @@ BLOCKING_ERRORS = {
 }
 
 
-def compare_sample(pair: sqlite3.Row, sample: dict[str, Any]) -> dict[str, Any]:
+def compare_sample(
+    pair: sqlite3.Row, sample: dict[str, Any], publications: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     """Evaluate each side independently so a broken main can still be corrected.
 
+    :param publications: Consistent active calendars for both sides of this round.
     :param pair: Frozen template and two sources.
     :param sample: Day and explicit inputs, empty for a disabled group.
     :returns: Both outcomes without subprocess exception text.
@@ -35,8 +39,15 @@ def compare_sample(pair: sqlite3.Row, sample: dict[str, Any]) -> dict[str, Any]:
             report = run_preview(
                 template=pair["template"],
                 source=pair[side],
-                **{k: v for k, v in sample.items() if k != "title"},
+                publications=publications,
+                **{k: v for k, v in sample.items() if k not in {"title", "skip_reason"}},
             )
+            if (
+                report.get("error") == "upstream_unavailable"
+                and side == "after"
+                and sample.get("skip_reason", "").strip()
+            ):
+                report["skipped"] = True
             if not sample and report["enabled"]:
                 report = dict(error="date_required")
         except ProtocolError as exc:
@@ -53,10 +64,17 @@ def classify_results(results: list[dict[str, Any]]) -> str:
     :param results: At least one paired outcome.
     :returns: Candidate status. Main failures are informational.
     """
-    errors = [r["after"]["error"] for r in results if "error" in r["after"]]
-    if len(errors) == len(results) or BLOCKING_ERRORS.intersection(errors):
+    checked = [r["after"] for r in results if not r["after"].get("skipped")]
+    errors = [r["error"] for r in checked if "error" in r]
+    if (
+        (errors and len(errors) == len(checked))
+        or BLOCKING_ERRORS.intersection(errors)
+        or "upstream_unavailable" in errors
+    ):
         return "failed"
-    return "partial" if errors else "passed"
+    if errors:
+        return "partial"
+    return "skipped" if len(checked) != len(results) else "passed"
 
 
 def queue_attempt(db: sqlite3.Connection, pr: int, revision: int) -> None:
@@ -69,7 +87,7 @@ def queue_attempt(db: sqlite3.Connection, pr: int, revision: int) -> None:
     :raises sqlite3.Error: The attempt could not be queued.
     """
     db.execute(
-        "INSERT INTO review_checks(pr,revision,started,checker) VALUES(?,?,?,'0.0.12')",
+        "INSERT INTO review_checks(pr,revision,started,checker) VALUES(?,?,?,'0.0.13')",
         (pr, revision, current_time()),
     )
 
@@ -121,8 +139,10 @@ class ReviewChecks:
             for row in rows:
                 pair = load_pair(self.db, row["pr"], row["revision"])
                 inputs: list[dict[str, Any]] = json.loads(pair["samples"]) or [{}]
+                publications = read_calendars(self.db)
                 results = [
-                    await asyncio.to_thread(compare_sample, pair, sample) for sample in inputs
+                    await asyncio.to_thread(compare_sample, pair, sample, publications)
+                    for sample in inputs
                 ]
                 with self.db:
                     self.db.execute(
@@ -152,8 +172,10 @@ class ReviewChecks:
             raise ProtocolError("date_required", 422)
         pair = load_pair(self.db, pr, revision)
         reports: list[dict[str, Any]] = []
+        publications = read_calendars(self.db)
         for sample in samples:
-            result = await asyncio.to_thread(compare_sample, pair, sample)
+            sample = {k: v for k, v in sample.items() if k != "skip_reason"}
+            result = await asyncio.to_thread(compare_sample, pair, sample, publications)
             trial = uuid4().hex
             with self.db:
                 self.db.execute(

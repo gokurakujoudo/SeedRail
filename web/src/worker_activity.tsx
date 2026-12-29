@@ -7,6 +7,7 @@ import {
   type ViewPage,
   type WorkerRecord,
   SessionContext,
+  readRoute,
   sendRequest,
   openTask,
   showOutcome,
@@ -62,7 +63,7 @@ function StopProgress({ receipt }: { receipt: DeskReceipt }) {
 
 export function WorkerList() {
   const session = useContext(SessionContext)
-  const [name, select] = useState(''),
+  const [name, select] = useState(() => readRoute().host || ''),
     [offset, page] = useState(0)
   const [notice, report] = useState<string | DeskReceipt>(''),
     [busy, lock] = useState(false)

@@ -46,7 +46,11 @@ async def exercise_drop(wire, runtime, host):
     assert wire.worker.lease is None
     assert runtime.executions[1].outcome == "Success"
     count = len(runtime.executions)
-    await wire.worker.run_cycle()
+    # The database commit can take longer than the first backoff on a busy machine.
+    with patch("seedrail_worker.rpc.worker_service.time") as clock:
+        clock.monotonic.return_value = wire.worker.retry - 0.001
+        await wire.worker.run_cycle()
+        assert wire.worker.lease is None and wire.worker.store.read_inventory("")[1]
     wire.worker.retry = 0
     await wire.worker.run_cycle()
     assert not wire.worker.store.read_inventory("")[1]

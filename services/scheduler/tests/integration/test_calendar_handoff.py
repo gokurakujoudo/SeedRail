@@ -92,8 +92,8 @@ def test_settle_two_dates_on_tuesday():
         assert not frame.rejected
         for job in frame.dispatches:
             dispatches[job.key] = frame.at
-    assert scheduler.tasks[InstanceKey("group_1.B", monday)].state == TaskState.SKIPPED
-    assert InstanceKey("group_1.B", monday) not in dispatches
-    assert dispatches[InstanceKey("group_1.B", friday)] == datetime(2026, 12, 18, 10, tzinfo=zone)
+    assert scheduler.tasks[InstanceKey("group_1().B", monday)].state == TaskState.SKIPPED
+    assert InstanceKey("group_1().B", monday) not in dispatches
+    assert dispatches[InstanceKey("group_1().B", friday)] == datetime(2026, 12, 18, 10, tzinfo=zone)
     for day in (friday, monday):
-        assert dispatches[InstanceKey("group_1.A", day)] == datetime(2026, 12, 22, 9, tzinfo=zone)
+        assert dispatches[InstanceKey("group_1().A", day)] == datetime(2026, 12, 22, 9, tzinfo=zone)

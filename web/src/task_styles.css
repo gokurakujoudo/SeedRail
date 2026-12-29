@@ -120,12 +120,12 @@
   margin-block: var(--space-1);
   padding-left: var(--space-3);
 }
-.controls {
+.executionControls {
   margin-top: var(--space-3);
   padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--line);
 }
-.controls:has(.buttons:empty):not(:has(p)) {
+.executionControls:has(.buttons:empty):not(:has(p)) {
   display: none;
 }
 .runs {

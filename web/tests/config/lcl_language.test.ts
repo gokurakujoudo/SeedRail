@@ -3,9 +3,9 @@ import { expect, it, vi } from 'vitest'
 import { createLclModel } from '../../src/config/lcl_language'
 
 const group = `task_group_template_id: "pricing"
-task_group_id_template: "london"
+identity_parameters: ["组合"]
 seeder.argv: seed_next(next_seeder_date)
-tasks.prices.task_instance_id_template: f"pricing.{组合}"
+tasks.prices.expected_exit_codes: [0]
 tasks.prices.argv: ["prices", 组合]
 parameters.组合.type: "str"
 prior: parse_ymd("20261218")
@@ -100,12 +100,12 @@ it('keeps calendar hints, member completions, parameter types and read-only fiel
   expect(desk.inspectWord(3, 6)).toContain('接续日期')
   expect(desk.inspectWord(7, 1)).toContain('prior · date')
   expect(desk.inspectWord(7, 15)).toContain('解析 YYYYMMDD')
-  expect(desk.inspectWord(2, 28)).toContain('str')
+  expect(desk.inspectWord(2, 24)).toContain('str')
   expect(desk.inspectWord(8, 4)).toBeUndefined()
   expect(desk.inspectWord(11, 4)).toBeUndefined()
   expect(desk.inspectWord(5, 20)).toBeUndefined()
   expect(labels('# no changes')).toEqual([])
-  expect(labels('task_')).toContain('task_group_id_template')
+  expect(labels('task_')).toContain('identity_parameters')
   expect(labels('tasks.')).toContain('prices')
   expect(labels('tasks.prices.')).toContain('expected_exit_codes')
   expect(labels('parameters.组合.')).toContain('display_title')
@@ -172,6 +172,31 @@ it('renders comments, LCL literals, field names and f-string placeholders with i
   desk.getSuggestions('seeder.priority: 0')
   expect(desk.inspectWord(11, 3)).toContain('3000')
   expect(desk.inspectWord(11, 3)).toContain('9999')
+  desk.closeDesk()
+})
+
+it('distinguishes dependency argument names from dates, comparisons and values inside formatted strings', () => {
+  const desk = createDesk()
+  for (const line of [
+    'tasks.nav.depends: tasks.prices(as_of_date=previous_day(calendars.ALL_WEEKDAYS, as_of_date))',
+    '    as_of_date = previous_day(calendars.ALL_WEEKDAYS, as_of_date),',
+    'tasks.nav.argv: [f"{format_date(as_of_date = as_of_date)}"]',
+  ]) {
+    desk.getSuggestions(line)
+    const label = line.indexOf('as_of_date')
+    const value = line.lastIndexOf('as_of_date')
+    expect(desk.inspectWord(11, label + 2)).toBeUndefined()
+    expect(desk.inspectWord(11, value + 2)).toContain('业务日期')
+    expect(desk.tokenizeLine(line)).toContainEqual([label, 'argument.name'])
+    expect(desk.tokenizeLine(line)).toContainEqual([value, 'predefined'])
+  }
+  const check = 'tasks.nav.skip_when: as_of_date == prior'
+  desk.getSuggestions(check)
+  expect(desk.inspectWord(11, check.indexOf('as_of_date') + 2)).toContain('业务日期')
+  const binding = 'tasks.prices.argv: [render(组合=组合)]'
+  desk.getSuggestions(binding)
+  expect(desk.inspectWord(11, binding.indexOf('组合') + 1)).toBeUndefined()
+  expect(desk.inspectWord(11, binding.lastIndexOf('组合') + 1)).toContain('str')
   desk.closeDesk()
 })
 

@@ -1,5 +1,7 @@
 import type * as Monaco from 'monaco-editor'
 import { analyzeTemplate } from './lcl_analysis'
+import { readInterpolations } from './interpolation_fields'
+import { completeLinks, describeGroup } from './reference_links'
 import {
   fieldCatalog,
   getField,
@@ -94,10 +96,9 @@ function readHoverToken(line: string, column: number) {
   const target = column - 1
   const token = scanLine(line).find((t) => t.start <= target && target < t.start + t.text.length)
   if (token && /^(?:f|fr|rf)["']/i.test(token.text)) {
-    for (const match of token.text.matchAll(/\{\{|\}\}|\{([^{}]+)\}/g)) {
-      if (!match[1]) continue
-      const offset = token.start + match.index + 1
-      const inner = scanLine(match[1]).find(
+    for (const field of readInterpolations(token.text)) {
+      const offset = token.start + field.start
+      const inner = scanLine(field.text).find(
         (t) => offset + t.start <= target && target < offset + t.start + t.text.length,
       )
       if (inner) return { ...inner, start: offset + inner.start }
@@ -106,7 +107,7 @@ function readHoverToken(line: string, column: number) {
   return token
 }
 
-function getAnalysis(model: LclModel) {
+export function getAnalysis(model: LclModel) {
   return results.get(model) ?? analyzeTemplate(model.getValue())
 }
 
@@ -117,6 +118,7 @@ function registerLanguage(api: MonacoApi) {
     inherit: true,
     rules: [
       { token: 'attribute.name', foreground: '1A4E77' },
+      { token: 'argument.name', foreground: '81521E' },
       { token: 'task.name', foreground: '1A4E77', fontStyle: 'bold' },
       { token: 'string', foreground: '006A4C' },
       { token: 'type', foreground: '71439D', fontStyle: 'bold' },
@@ -151,6 +153,13 @@ function registerLanguage(api: MonacoApi) {
     getInitialState: () => tokenState,
     tokenize: (line) => ({ endState: tokenState, tokens: highlightLine(line) }),
   })
+  languages.registerSignatureHelpProvider?.('lcl', {
+    signatureHelpTriggerCharacters: ['(', ','],
+    provideSignatureHelp(model, position) {
+      const prefix = model.getLineContent(position.lineNumber).slice(0, position.column - 1)
+      return describeGroup(model, readPrefix(model, position.lineNumber, prefix))
+    },
+  })
   languages.registerCompletionItemProvider('lcl', {
     triggerCharacters: ['.', ':', '{', '"'],
     provideCompletionItems(model, position) {
@@ -163,35 +172,40 @@ function registerLanguage(api: MonacoApi) {
         startColumn: word.startColumn,
         endColumn: word.endColumn,
       }
-      const options = getSuggestions(readPrefix(model, position.lineNumber, prefix), getAnalysis(model).types)
-      const kinds = languages.CompletionItemKind
-      const suggestions = Array.from(options, ([label, item], index) => {
-        const callable = item.args !== undefined || item.type.startsWith('callable(')
-        const suffix =
-          callable && line[position.column - 1] !== '('
-            ? item.args === '' || item.type.startsWith('callable()')
-              ? '()'
-              : '($0)'
-            : ''
-        return {
-          label,
-          range,
-          insertText: label + suffix,
-          insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
-          sortText: String(index).padStart(5, '0'),
-          kind: callable ? kinds.Function : item.type === 'keyword' ? kinds.Keyword : kinds.Field,
-          detail: item.args !== undefined ? `${label}(${item.args}) → ${item.type}` : item.type,
-          documentation: item.description,
-        }
-      })
-      return { suggestions }
+      const fullPrefix = readPrefix(model, position.lineNumber, prefix)
+      const options = getSuggestions(fullPrefix, getAnalysis(model).types)
+      const pending = completeLinks(model, fullPrefix, options)
+      function buildSuggestions() {
+        const kinds = languages.CompletionItemKind
+        const suggestions = Array.from(options, ([label, item], index) => {
+          const callable = item.args !== undefined || item.type.startsWith('callable(')
+          const suffix =
+            callable && line[position.column - 1] !== '('
+              ? item.args === '' || item.type.startsWith('callable()')
+                ? '()'
+                : '($0)'
+              : ''
+          return {
+            label,
+            range,
+            insertText: label + suffix,
+            insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
+            sortText: String(index).padStart(5, '0'),
+            kind: callable ? kinds.Function : item.type === 'keyword' ? kinds.Keyword : kinds.Field,
+            detail: item.args !== undefined ? `${label}(${item.args}) → ${item.type}` : item.type,
+            documentation: item.description,
+          }
+        })
+        return { suggestions }
+      }
+      return pending ? pending.then(buildSuggestions) : buildSuggestions()
     },
   })
   languages.registerHoverProvider('lcl', {
     provideHover(model, position) {
       const line = model.getLineContent(position.lineNumber)
       const token = readHoverToken(line, position.column)
-      if (!token || token.scope === 'comment') return
+      if (!token || token.scope === 'comment' || token.scope === 'argument.name') return
       const { types, hints } = getAnalysis(model)
       const name = token.text
       const field = getField(name)
@@ -246,9 +260,10 @@ export function createLclModel(api: MonacoApi, source: string, publish?: (keys: 
   }
   refreshDiagnostics()
   let timer: number
-  const change = model.onDidChangeContent(() => {
+  const change = model.onDidChangeContent((event) => {
     results.delete(model)
     window.clearTimeout(timer)
+    if (event?.isFlush) return refreshDiagnostics()
     timer = window.setTimeout(refreshDiagnostics, 200)
   })
   model.onWillDispose(() => {

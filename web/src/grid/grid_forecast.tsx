@@ -1,6 +1,7 @@
 import React from 'react'
 import { showTime, type TaskKey } from '../desk_client'
 import { getId, orderRows, type GridCell } from './grid_order'
+import { showGridState } from './grid_status'
 import { collectLinks } from './grid_links'
 import { placeCells, placeItems } from './grid_geometry'
 
@@ -127,7 +128,7 @@ export function ForecastTip({ forecast }: { forecast: GridForecast }) {
       {projected && <small>按激活模板推算，来源 Seeder 尚未登记</small>}
       {blocked && (
         <div className="tipRelation">
-          原计划 · {reasons[blocked] || '接续中断'}（{blocked}）
+          原计划 · {reasons[blocked] || '接续中断'}（{showGridState(blocked)}）
           {blocked_by && getId(blocked_by) !== getId(seeder) && (
             <small>
               中断源 · {blocked_by.task_instance_id} · {blocked_by.as_of_date}

@@ -58,27 +58,27 @@ def test_complete_market_cycle():
             )
     assert len(evidence) == 40
     assert (
-        InstanceKey("market_close.UK.publish_prices", FRIDAY)
-        in evidence[InstanceKey("market_close.UK.carry_close", MONDAY)]
+        InstanceKey('market_close("UK").publish_prices', FRIDAY)
+        in evidence[InstanceKey('market_close("UK").carry_close', MONDAY)]
     )
     assert (
-        InstanceKey("fund_nav.UK.publish_nav", FRIDAY)
-        in evidence[InstanceKey("fund_nav.UK.carry_nav", MONDAY)]
+        InstanceKey('fund_nav("UK").publish_nav', FRIDAY)
+        in evidence[InstanceKey('fund_nav("UK").carry_nav', MONDAY)]
     )
     for day in (FRIDAY, MONDAY):
         assert (
-            InstanceKey("market_close.UK.backup_quotes", day)
-            in evidence[InstanceKey("market_close.UK.choose_quotes", day)]
+            InstanceKey('market_close("UK").backup_quotes', day)
+            in evidence[InstanceKey('market_close("UK").choose_quotes', day)]
         )
         assert (
-            InstanceKey("fund_nav.UK.universe", day)
-            in evidence[InstanceKey("market_close.UK.publish_prices", day)]
+            InstanceKey('fund_nav("UK").universe', day)
+            in evidence[InstanceKey('market_close("UK").publish_prices', day)]
         )
         assert (
-            InstanceKey("market_close.UK.publish_prices", day)
-            in evidence[InstanceKey("fund_nav.UK.mark_positions", day)]
+            InstanceKey('market_close("UK").publish_prices', day)
+            in evidence[InstanceKey('fund_nav("UK").mark_positions', day)]
         )
         assert (
-            InstanceKey("fund_nav.UK.publish_nav", day)
-            in evidence[InstanceKey("market_close.UK.archive_prices", day)]
+            InstanceKey('fund_nav("UK").publish_nav', day)
+            in evidence[InstanceKey('market_close("UK").archive_prices', day)]
         )

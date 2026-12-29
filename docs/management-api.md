@@ -1,10 +1,10 @@
-# SeedRail 0.0.12 · Management 本机 API
+# SeedRail 0.0.13 · Management 本机 API
 
 操作员可以查询等待原因、预览并提交独立的临时任务、查看执行历史、读取获授权的日志，并对逻辑任务实例执行人工操作。Management 停机时，Scheduler 和 Worker 仍可继续工作。需要账号登录和操作页面时，请按[Web 监控台](web-monitor.md)构建带静态资源的 Management 安装包。下文的源码安装只提供 API。单文件版本、模拟和支线编辑见[配置编辑器](config-editor.md)。[配置 PR](config-reviews.md) 支持行评论、正式检查、共享情景、审批与合并。主线生效版本在配置页管理，任务详情和跨日查询见[运行监控](runtime-grid.md)。
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.12 另建目录，Scheduler 运行库格式为 5，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.13 另建目录，Scheduler 运行库格式为 5，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 
@@ -97,6 +97,16 @@ Invoke-RestMethod -Headers $headers -Uri "$api/operations/$($action.request_id)"
 | `/executions/{id}/logs` | 指定 `stream=stdout` 或 `stderr`。从字节 `offset` 起读，`limit` 默认 65536，最大 262144。逐块解码 Base64 的 `data` 后按 `next_offset` 续读，拼接字节再解码文本。Worker 尚无记录时，在途执行返回 `409 awaiting_worker_record`，已结束的执行返回 `404 worker_record_missing`，后者无需轮询 |
 | `/operations/{request_id}` | 仅查询本人的请求。保留原始回执，另给出目标执行的最新事实。`can_reconfirm` 表示原目录的当前授权是否允许重新确认未受理的请求 |
 | `/audit` | 按 `principal`、`request_id`、`task_instance_id`、`as_of_date`、`execution_id`、`execution_number` 过滤。倒序最多 100 条，用上一页最小 `seq` 作为 `before` 继续查询 |
+
+`GET /grid` 省略 `part` 或传 `part=all` 时返回完整结果。需要先显示已读数据时，用同一组筛选和分页参数并行查询三部分。
+
+| 参数 | 返回内容 |
+| --- | --- |
+| `part=current` | 中心日的全部实例，加上其他日期仍有活动执行的实例。无中心日时使用本页起点中最新的业务日 |
+| `part=history` | 其余已登记的实例，以及本页全部登记批次 `batches` 和完整性提示 `batches_incomplete` |
+| `part=plan` | `forecasts` 和 `forecasts_truncated`。若预计依赖会补充已登记实例或改变其连线，`items` 会一并返回相关实例 |
+
+只合并 `source` 和 `revision` 相同的响应。先按任务实例 ID 和业务日合并当前和历史的 `items`，再用计划返回的 `items` 补充或更新同一逻辑键。预计格单独显示。`total` 是本次响应的已登记格数，分批读取时不能累加。任务组分页以 `registered_total` 和 `next_page` 为准。未指定截止日且未指定中心实例时，或使用 `before` 翻页时，可省略计划请求。
 
 Management 将授权时的 Scheduler 运行库标识传入日志请求。中途换库时返回 `409 runtime_changed`，不会通过相同的执行编号访问新库。日志暂时没有新字节时 `ended=false`。若 `ended=true` 且 `complete=false`，现有字节已经读完，但日志不完整。未派发、Worker 尚无记录、文件缺失、偏移越界和原 Worker 失联会返回不同错误。审计记录获准读取的流和范围，不复制日志正文。
 

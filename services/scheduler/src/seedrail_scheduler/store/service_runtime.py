@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from time import perf_counter_ns
 
 from seedrail_contracts.historical_seeds import HistoricalWindow
 from seedrail_contracts.management_messages import OperatorCommand
@@ -15,6 +16,7 @@ from seedrail_scheduler.domain.execution_records import (
     SchedulerEvent,
     TaskExecution,
 )
+from seedrail_scheduler.runtime.manual_runs import get_priority
 from seedrail_scheduler.runtime.scheduler_core import StepScheduler
 
 from .frame_records import save_frame
@@ -47,6 +49,21 @@ class ServiceRuntime(SQLiteScheduler):
         :returns: Last committed revision.
         """
         return self._revision
+
+    def count_pending(self, at: datetime) -> dict[str, int]:
+        """Inspect live wakeups and reservations without consuming an event.
+
+        :param at: Observation instant used only to classify due timers.
+        :returns: Effective timer and pending stop counts.
+        """
+        totals = dict(due=0, future=0)
+        for when, events in self._events.items():
+            totals["due" if when <= at else "future"] += sum(
+                self._check_event_liveness(event, when) for event in events
+            )
+        booked = (self.executions[eid] for slots in self._slots.values() for eid in slots)
+        totals["stopping"] = sum(bool(a.stop_reason or a.key in self.switching) for a in booked)
+        return totals
 
     def register_store(self, pulse: WorkerPulse) -> None:
         """Prevent a replacement directory or an older boot from taking ownership.
@@ -109,11 +126,14 @@ class ServiceRuntime(SQLiteScheduler):
                     )
             target = self.tasks.get(operation.get_key()) if operation else None
             previous = target.state if target else None
+            previous_priority = get_priority(self, target) if target else None
             StepScheduler.post_events(self, at, *decode_inputs(payload))
             self._db.execute(
                 "INSERT INTO runtime_log VALUES(?,'inputs',?,?)", (rev, at.isoformat(), payload)
             )
+            start = perf_counter_ns()
             frame = StepScheduler.step_frame(self)
+            stop = perf_counter_ns()
             self._db.execute(
                 "INSERT INTO runtime_log VALUES(?,'frame',?,?)",
                 (rev + 1, at.isoformat(), encode_frame(frame)),
@@ -127,9 +147,11 @@ class ServiceRuntime(SQLiteScheduler):
                     self.executions,
                     rev + 1,
                     previous,
-                    target.spec.priority if target else None,
+                    previous_priority,
+                    self.priority_overrides,
                 )
             self._revision += 1
+        self.overview.observe_frame(frame, rev + 1, (start, stop))
 
     def submit_batch(
         self, submission: str, batch: SeedBatch, at: datetime | None = None

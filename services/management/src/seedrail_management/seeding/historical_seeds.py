@@ -14,12 +14,14 @@ from fastapi import Request
 from seedrail_contracts.historical_seeds import HistoricalRequest
 from seedrail_contracts.rpc_transport import ProtocolError, send_message
 from seedrail_contracts.seed_batches import SeedBatch, collect_fields
-from seedrail_contracts.seed_series import identify_series
 
+from ..config.calendar_sources import read_calendars, verify_calendars
+from ..config.calendar_visibility import restrict_calendars
 from ..config.config_rules import check_source
 from ..config.preview_runner import run_preview
 from ..identity.folder_access import EXECUTE, template_path
 from .history_selection import prepare_selection
+from .registration_scope import bind_origin, check_series, describe_scope, select_names
 from .seed_delivery import build_document
 from .seed_inputs import HistorySelection
 from .seed_registry import read_publication
@@ -63,6 +65,7 @@ class HistoricalSeeds(SeedViews):
                     user.require_access(EXECUTE, tuple(json.loads(row["info"])["scope"]))
                 saved = next((r for r in prior if r["status"] != "unchanged"), prior[0])
                 return dict(status=saved["status"], series=saved["series"], batch=batch)
+            item = bind_origin(self.db, item, scope)
             version = read_publication(self.db, item.template)
             if not version or version["version"] != item.version:
                 raise ProtocolError("main_changed")
@@ -72,11 +75,19 @@ class HistoricalSeeds(SeedViews):
                 source=check_source(version["source"]),
                 parameters=item.parameters,
                 expressions=item.expressions,
+                publications=read_calendars(self.db),
+                task_names=select_names(item),
+                include_seeder=item.include,
                 day=str(item.day),
                 history_end=str(item.end or ""),
             )
             if "error" in result or not result.get("enabled", True):
-                raise ProtocolError("invalid_group_preview", 422)
+                raise ProtocolError(
+                    result["error"]
+                    if result.get("error") in ("upstream_unavailable", "identity_changed")
+                    else "invalid_group_preview",
+                    422,
+                )
             reports = result.get("days", [result])
             if not reports:
                 raise ProtocolError("empty_window", 422)
@@ -94,6 +105,8 @@ class HistoricalSeeds(SeedViews):
             envelope = HistoricalRequest(
                 days=tuple(days),
                 grants=tuple(sorted(user.allowed_folders(EXECUTE))),
+                downstream_grants=tuple(sorted(user.allowed_folders("task_view"))),
+                omitted_names=tuple(records[days[0].seed_id]["info"]["omitted"]),
                 deadline=item.deadline.astimezone(UTC) if item.deadline else None,
                 confirmation=item.confirmation,
                 selected=item.selected,
@@ -102,7 +115,24 @@ class HistoricalSeeds(SeedViews):
             self.config.verify_user(request, user)
             if version != read_publication(self.db, item.template):
                 raise ProtocolError("main_changed")
+            verify_calendars(self.db, reports)
             if not item.confirmation:
+                review["days"] = [
+                    {
+                        k: r["info"][k]
+                        for k in (
+                            "day",
+                            "group",
+                            "target",
+                            "calendar_sources",
+                            "warnings",
+                            "omitted",
+                        )
+                    }
+                    for r in records.values()
+                ]
+                for summary in review["days"]:
+                    restrict_calendars(self.db, user, summary)
                 return review
             if review["confirmation"] != item.confirmation:
                 raise ProtocolError("history_changed")
@@ -135,12 +165,10 @@ class HistoricalSeeds(SeedViews):
         preview = report["preview"]
         day = preview["date"]
         inputs = item.model_dump_json(exclude={"selected", "confirmation"})
-        identity = [batch, inputs, scope, day, publication["sequence"]]
+        identity = [batch, inputs, scope, day, publication["sequence"], report["calendar_sources"]]
         key = sha256(json.dumps(identity).encode()).hexdigest()
-        series = identify_series(item.template, preview["parameters"])
-        if item.series and series != item.series:
-            raise ProtocolError("series_changed")
-        link = next(t for t in preview["tasks"] if t["task_id"] == "seeder")
+        series = check_series(item, preview)
+        link = next((t for t in preview["tasks"] if t["task_id"] == "seeder"), dict[str, Any]())
         if item.include and item.deadline:
             link = dict(link, deadline=item.deadline.astimezone(UTC).isoformat())
         grant = secrets.token_urlsafe(32)
@@ -158,7 +186,8 @@ class HistoricalSeeds(SeedViews):
             parent_execution=None,
             created=datetime.now(UTC).isoformat(),
             include=item.include,
-            target=date.fromisoformat(link["argv"][-1]).isoformat(),
+            target=date.fromisoformat(link["argv"][-1]).isoformat() if link else "",
+            **describe_scope(report, item.include),
             seeder=dict(link, business_calendar=report["seeder_calendar"]),
             reason="historical",
             batch=batch,

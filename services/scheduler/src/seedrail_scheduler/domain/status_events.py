@@ -67,7 +67,11 @@ class StatusEvent:
 
 
 def record_execution(
-    events: list[StatusEvent], execution: TaskExecution, before: TaskState | None, reason: str
+    events: list[StatusEvent],
+    execution: TaskExecution,
+    before: TaskState | None,
+    reason: str,
+    superseded: bool = False,
 ) -> None:
     """Capture creation and each real transition of a single execution.
 
@@ -75,13 +79,14 @@ def record_execution(
     :param execution: Execution after the change.
     :param before: Previous state, or None at allocation.
     :param reason: Why the scheduler updated the execution.
+    :param superseded: Whether a definition replacement caused this stop.
     :returns: None. Repeated evaluations of an unchanged state emit nothing.
     """
     if execution.state != before:
         events.append(
             StatusEvent(
                 HookTopic.EXECUTION_CREATED if before is None else HookTopic.EXECUTION_CHANGED,
-                "created" if before is None else "status_changed",
+                "created" if before is None else "superseded" if superseded else "status_changed",
                 execution.key,
                 execution.task_instance_version,
                 execution.execution_id,
@@ -160,7 +165,7 @@ def record_completion(
     """
     eid = completed.execution_id
     reason = completed.error or reason or f"Execution {eid} ended in {completed.outcome}."
-    record_execution(events, completed, previous.state, reason)
+    record_execution(events, completed, previous.state, reason, superseded)
     if completed.outcome in (TaskState.FAILURE, TaskState.ERROR) and not superseded:
         events.append(
             StatusEvent(

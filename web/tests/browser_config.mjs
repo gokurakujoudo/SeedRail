@@ -1,6 +1,7 @@
 import { verifyHeader } from './compact_headers.mjs'
+import { inspectSearch, inspectVariableLinks } from './config/editor_tools.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
-import { inspectComparison, inspectFormatting } from './config/editor_journey.mjs'
+import { inspectComparison, inspectFormatting, inspectLinkedFiles, linkQuotes } from './config/editor_journey.mjs'
 import assert from 'node:assert/strict'
 import { inspectReviewLinks } from './config/version_graph.mjs'
 import { chromium } from 'playwright-core'
@@ -103,6 +104,8 @@ try {
   await alice.getByLabel('当前版本').selectOption({ label: '伦敦' })
   await alice.getByText('编辑模式', { exact: true }).waitFor()
   await inspectLanguage(alice)
+  await inspectSearch(alice)
+  await inspectVariableLinks(alice)
   await inspectFormatting(alice)
   for (const page of [bob, reader]) {
     await button(page, '打开 pricing.lclcfg').click()
@@ -139,7 +142,7 @@ try {
   await alice.getByLabel('模拟业务日').fill('2026-02-09')
   await alice.getByLabel(/Portfolio/).fill('A')
   await button(alice, '运行模拟').click()
-  await alice.getByText(/pricing.A.*模拟任务/).waitFor()
+  await alice.getByText(/pricing\("A"\).*模拟任务/).waitFor()
   await button(bob, '另存为新支线').click()
   await bob.getByLabel('新支线名').fill('纽约')
   await button(bob, '确认另存为新支线').click()
@@ -171,7 +174,7 @@ try {
   await button(admin, '导入模板').click()
   assert.equal(await admin.getByLabel('正式版本号').count(), 0)
   await admin.getByLabel('任务组模板文件').setInputFiles({
-    name: 'original.lclcfg',
+    name: 'quotes.lclcfg',
     mimeType: 'text/plain',
     buffer: Buffer.from('__LCL_VERSION__: 1\ntask_group_template_id: "quotes"\nenabled: False\n'),
   })
@@ -183,13 +186,7 @@ try {
   await admin.getByLabel('新支线名').fill('开市准备')
   await button(admin, '确认从 main 新建支线').click()
   await admin.getByText('已保存支线 · 开市准备').waitFor()
-  await admin.waitForFunction(() =>
-    window.monaco.editor.getModels().some((m) => m.getValue().includes('enabled: False')),
-  )
-  await admin.evaluate(() => {
-    const model = window.monaco.editor.getModels()[0]
-    model.setValue(model.getValue().replace('enabled: False', 'enabled: True'))
-  })
+  await linkQuotes(admin)
   await button(admin, '覆盖保存').click()
   await admin.getByText('已保存支线 · 开市准备').waitFor()
   await button(admin, '版本与比较').click()
@@ -239,6 +236,7 @@ try {
   bob.once('dialog', (dialog) => dialog.accept())
   await button(bob, '合并 PR').click()
   await bob.getByText('已合并', { exact: true }).waitFor()
+  await inspectLinkedFiles(admin)
   await button(alice, '刷新评审').click()
   await alice.getByText('已合并', { exact: true }).waitFor()
   await button(alice, '返回模板').click()

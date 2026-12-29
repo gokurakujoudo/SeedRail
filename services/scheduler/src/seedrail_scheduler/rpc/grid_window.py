@@ -99,7 +99,7 @@ def find_handoffs(
         for day in sorted(days, reverse=True):
             if start and stop < start:
                 break
-            key = InstanceKey("seeder." + name, day)
+            key = InstanceKey(name + ".seeder", day)
             task = reader.engine.tasks.get(key)
             if not task:
                 # A manual backfill can omit its Seeder. The earlier handoff still owns it.

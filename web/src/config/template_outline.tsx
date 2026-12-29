@@ -4,7 +4,7 @@ import type { SourceToken } from './lcl_scanner'
 import './outline_styles.css'
 
 const groups = ['组定义', '参数', '中间变量', 'Seeder']
-const metadata = new Set(['__LCL_VERSION__', 'task_group_template_id', 'task_group_id_template', 'enabled'])
+const metadata = new Set(['__LCL_VERSION__', 'task_group_template_id', 'identity_parameters', 'enabled'])
 
 function indexKeys(keys: SourceToken[]) {
   const sections = new Map<string, SourceToken>()

@@ -42,7 +42,11 @@ class AccessStore:
         PRAGMA application_id=1397902669;
         CREATE TABLE IF NOT EXISTS principals(name TEXT PRIMARY KEY,digest TEXT UNIQUE,rights TEXT);
         CREATE TABLE IF NOT EXISTS accounts(name TEXT PRIMARY KEY,password TEXT,enabled INTEGER DEFAULT 1,reset INTEGER DEFAULT 1);
-        CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY,principal TEXT,created REAL,active REAL,csrf TEXT);
+        CREATE TABLE IF NOT EXISTS sessions(digest TEXT PRIMARY KEY,principal TEXT,created REAL,active REAL);
+        CREATE TABLE IF NOT EXISTS session_tabs(tab TEXT PRIMARY KEY,digest TEXT,csrf TEXT);
+        CREATE INDEX IF NOT EXISTS session_links ON session_tabs(digest);
+        CREATE TRIGGER IF NOT EXISTS revoke_tabs AFTER DELETE ON sessions
+          BEGIN DELETE FROM session_tabs WHERE digest=OLD.digest; END;
         CREATE TABLE IF NOT EXISTS login_failures(name TEXT,at REAL);
         CREATE TABLE IF NOT EXISTS preview_claims(owner TEXT,preview TEXT,request_id TEXT, PRIMARY KEY(owner,preview));
         CREATE TABLE IF NOT EXISTS previews(id TEXT PRIMARY KEY,owner TEXT,payload TEXT);

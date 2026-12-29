@@ -1,12 +1,14 @@
 """Read one group's parameter declarations and index its task fields by dotted name."""
 
+from pathlib import Path
 from typing import Literal
 
 from lclang.config import Config
 from lclang.lang import to_source
+from lclang.lang.ast import LclConstant
 from lclang.lang.runtime import analyze_dependencies
 from pydantic import BaseModel, ConfigDict, Field
-from seedrail_contracts.seed_batches import ParameterValue
+from seedrail_contracts.seed_batches import DuplicateInstanceKey, ParameterValue
 
 
 class ParameterSpec(BaseModel):
@@ -27,6 +29,7 @@ class GroupTemplate(BaseModel):
     """Describe the group owned by a single configuration file.
 
     :param task_group_template_id: Stable name of this template across group requests.
+    :param identity_parameters: Ordered dimensions of the group identity.
     :param tasks: Task names mapped to their local field names in declaration order.
     :param parameters: Named and individually typed scalar inputs.
     :param seeder: Fields for the unique continuation task.
@@ -35,6 +38,7 @@ class GroupTemplate(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     task_group_template_id: str = Field(pattern=r"\S")
+    identity_parameters: list[str]
     tasks: dict[str, tuple[str, ...]] = Field(min_length=1)
     parameters: dict[str, ParameterSpec]
     seeder: tuple[str, ...]
@@ -46,6 +50,7 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
 
     :param config: The loaded configuration, including declaration history.
     :returns: Parameter and task fields keyed by their section names.
+    :raises DuplicateInstanceKey: Two commands declare the same task name.
     :raises ValueError: A section has an invalid shape, uses shared defaults or
         repeats a group identity or field.
     """
@@ -58,17 +63,21 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
                     f"Declare {path} once as seeder.<field> in {config.root_origin.name}."
                 )
             continue
-        if root != "tasks" or path.endswith(".task_instance_id_template"):
+        if root != "tasks":
             for reference in analyze_dependencies(declaration.expression):
                 if reference.name in {"business_calendar", "as_of_date", "next_seeder_date"}:
                     raise ValueError(
                         f"{path} in {config.root_origin.name} cannot read {reference.name} outside a task field that accepts dates. "
                         "Pass dates and calendars as function arguments, for example (cal, d) -> cal.next_bd(d)."
                     )
-        if path == "task_instance_id_template":
+        if path in {"task_instance_id_template", "task_group_id_template"} or path.endswith(
+            ".task_instance_id_template"
+        ):
             raise ValueError(
-                f"Move the task ID expression to tasks.<name>.task_instance_id_template for each task in {config.root_origin.name}."
+                f"Remove {path} from {config.root_origin.name}. Declare identity_parameters to identify the group."
             )
+        if root == "tasks" and path.endswith(".argv") and len(config.history[path]) > 1:
+            raise DuplicateInstanceKey(f"Declare {path} only once in {config.root_origin.name}.")
         if len(config.history[path]) > 1:
             raise ValueError(
                 f"Declare {path} only once in {config.root_origin.name}. Each file defines one task group."
@@ -93,18 +102,14 @@ def index_sections(config: Config) -> tuple[dict[str, list[str]], dict[str, list
                 "to schedule an ordinary task."
             )
         sections[root].setdefault(name, []).append(field)
-    for task, fields in sections["tasks"].items():
-        if "task_instance_id_template" not in fields:
-            raise ValueError(
-                f"Define tasks.{task}.task_instance_id_template in {config.root_origin.name}. Each task needs its own ID expression."
-            )
     return sections["parameters"], sections["tasks"]
 
 
-async def read_group(config: Config) -> GroupTemplate:
+async def read_group(config: Config, fallback: str = "") -> GroupTemplate:
     """Evaluate metadata while leaving task policies for their own calendar frames.
 
     :param config: Parsed group file with dotted declarations.
+    :param fallback: Original file stem when previewing a managed snapshot.
     :returns: Validated parameter metadata and an index of task sections.
     :raises ValueError: Declarations, parameter types or group metadata are invalid.
     :raises Exception: lclang cannot resolve a group or parameter expression.
@@ -128,6 +133,9 @@ async def read_group(config: Config) -> GroupTemplate:
         raise ValueError(
             f"Set seeder.argv to seed_next(next_seeder_date) in {config.root_origin.name}. The Seeder calendar selects the next date."
         )
+    template_field = config.definitions.get("task_group_template_id")
+    if template_field and not isinstance(template_field.expression, LclConstant):
+        raise ValueError(f"Use a constant task_group_template_id in {config.root_origin.name}.")
     declarations: dict[str, dict[str, object]] = {}
     async with config.to_frame() as frame:
         for name, fields in parameters.items():
@@ -135,9 +143,14 @@ async def read_group(config: Config) -> GroupTemplate:
             for field in fields:
                 details[field] = await frame.get(f"parameters.{name}.{field}")
             declarations[name] = details
-        return GroupTemplate.model_validate(
+        group = GroupTemplate.model_validate(
             {
-                "task_group_template_id": await frame.get("task_group_template_id"),
+                "task_group_template_id": await frame.get("task_group_template_id")
+                if template_field
+                else fallback or Path(str(config.root_origin.name)).stem,
+                "identity_parameters": await frame.get("identity_parameters")
+                if "identity_parameters" in config.definitions
+                else [],
                 "seeder": tuple(k[7:] for k in config.definitions if k.startswith("seeder.")),
                 "tasks": {name: tuple(fields) for name, fields in tasks.items()},
                 "parameters": declarations,
@@ -146,3 +159,43 @@ async def read_group(config: Config) -> GroupTemplate:
                 else {},
             }
         )
+
+    names = group.identity_parameters
+    if len(set(names)) != len(names) or set(names) - group.parameters.keys():
+        raise ValueError(
+            f"Check identity_parameters in {group.task_group_template_id}: "
+            f"{names!r} must list distinct declared parameters."
+        )
+    verify_calendar(config, group)
+    return group
+
+
+def verify_calendar(config: Config, group: GroupTemplate) -> None:
+    """Trace the complete calendar expression, including unused conditional branches.
+
+    :param config: Loaded definitions with their AST dependencies.
+    :param group: Declared identity and runtime bindings.
+    :returns: None.
+    :raises ValueError: A runtime parameter could change the business calendar.
+    """
+    runtime = group.parameters.keys() - set(group.identity_parameters)
+    paths: list[tuple[str, ...]] = [("seeder.business_calendar",)]
+    seen: set[str] = set()
+    while paths:
+        path = paths.pop()
+        name = path[-1]
+        if name in runtime:
+            raise ValueError(
+                f"Calendar in {group.task_group_template_id} depends on a runtime parameter: "
+                f"{' -> '.join(path)}. Declare {name} in identity_parameters."
+            )
+        if name in config.definitions and name not in seen:
+            seen.add(name)
+            expression = config.definitions[name].expression
+            for dep in analyze_dependencies(expression, scoped_names=config.definitions.keys()):
+                # A method call such as rules.calendar.minus(...) refers to
+                # the longest defined prefix, not every rule in the namespace.
+                target = str(dep.name)
+                while "." in target and target not in config.definitions:
+                    target = target.rpartition(".")[0]
+                paths.append((*path, target))

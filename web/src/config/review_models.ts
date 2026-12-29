@@ -29,15 +29,31 @@ export type FolderPolicy = {
   impact: { template: string; reviews: number[] }[]
 }
 export type BusinessSample = {
+  skip_reason?: string
   title?: string
   expressions?: Record<string, string>
   day: string
   parameters: Record<string, unknown>
 }
-export type CaseInput = { title: string; day: string; values: { key: string; mode: string; value: string }[] }
+export type CaseInput = {
+  skip_reason?: string
+  title: string
+  day: string
+  values: { key: string; mode: string; value: string }[]
+}
 export type ReviewSide = {
   enabled?: boolean
   error?: string
+  skipped?: boolean
+  unavailable?: { template: string; task: string; reason: 'missing' | 'inactive' | 'disabled' | 'restricted' }[]
+  groups?: string[]
+  calendar_sources?: {
+    group: string
+    restricted?: boolean
+    official?: number
+    version?: string
+    targets?: { task: string; target: string; day: string }[]
+  }[]
   parameter?: string
   parameters?: Record<string, unknown>
   warnings?: { task: string; target: string; day: string }[]
@@ -90,6 +106,9 @@ const messages: Record<string, string> = {
   merged: '已合并',
   closed: '已关闭',
   pending: '检查中',
+  skipped: '含跳过项，批准需说明',
+  upstream_unavailable: '上游日历不可用',
+  approval_note_required: '请填写批准跳过的理由',
   passed: '检查通过',
   failed: '检查失败',
   partial: '部分失败，合并需备注',
@@ -122,6 +141,7 @@ export function describeStatus(code: string) {
 }
 export function copySample(sample: Partial<BusinessSample> = {}): CaseInput {
   return {
+    skip_reason: sample.skip_reason,
     title: sample.title ?? '',
     day: sample.day ?? '',
     values: [
@@ -136,7 +156,7 @@ export function copySample(sample: Partial<BusinessSample> = {}): CaseInput {
 }
 
 export function parseSamples(rows: CaseInput[]): BusinessSample[] {
-  return rows.map(({ title, day, values }) => {
+  return rows.map(({ title, day, values, skip_reason }) => {
     if (!isDate(day)) throw Error('请选择运行日期。')
     const parameters: Record<string, unknown> = Object.create(null)
     const expressions: Record<string, string> = Object.create(null)
@@ -151,13 +171,17 @@ export function parseSamples(rows: CaseInput[]): BusinessSample[] {
       else {
         const n = Number(value)
         if (value === 'true' || value === 'false') parameters[key] = value === 'true'
-        else if (value.trim() && Number.isFinite(n)) parameters[key] = n
-        else throw Error(key + ' 需要数字、true 或 false。')
+        else if (value.trim() && Number.isFinite(n)) {
+          // Keep decimal spelling, signed zero and large integer identities intact through JSON.
+          if (Number.isSafeInteger(n) && !/[.eE]/.test(value) && !Object.is(n, -0)) parameters[key] = n
+          else expressions[key] = value.trim()
+        } else throw Error(key + ' 需要数字、true 或 false。')
       }
     }
     return {
       day,
       parameters,
+      ...(skip_reason?.trim() ? { skip_reason: skip_reason.trim() } : {}),
       ...(title.trim() ? { title: title.trim() } : {}),
       ...(Object.keys(expressions).length ? { expressions } : {}),
     }

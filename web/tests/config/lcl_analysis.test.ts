@@ -3,8 +3,8 @@ import { analyzeTemplate } from '../../src/config/lcl_analysis'
 
 const pricing = `__LCL_VERSION__: 1
 task_group_template_id: "pricing"
-task_group_id_template: f"{task_group_template_id}.{fund}"
-tasks.close.task_instance_id_template: f"{task_group_id}.{task_id}"
+identity_parameters: ["fund"]
+tasks.close.timeout: duration(minutes=5)
 seeder.argv: seed_next(next_seeder_date)
 tasks.close.argv: ["import", fund, to_ymd(prior)]
 tasks.close.expected_exit_codes: [0, 2]
@@ -27,7 +27,7 @@ it('flags a repeated helper even when the group is disabled and keeps the first 
   expect(duplicate[0]).toMatchObject({ startLineNumber: 4, startColumn: 3, endColumn: 5, first: { line: 3, start: 0 } })
   expect(duplicate[0].message).toContain('line 3')
   expect(readErrors(pricing.replace('"pricing"', 'f"{fund}"'))).toContain('fixed')
-  expect(readErrors(pricing + '\ntasks.new.task_instance_id_template: "new"\ntasks.new.argv: ["publish"]')).toBe('')
+  expect(readErrors(pricing + '\ntasks.new.argv: ["publish"]')).toBe('')
 })
 
 it('bounds stable numeric priorities on business tasks and automatic handoffs', () => {
@@ -69,7 +69,7 @@ it('infers date, calendar, command and runtime input types across forward refere
     desk_calendar: 'BDCalendar',
     'tasks.close.argv': 'list[str]',
     'tasks.close.retry_delay': 'timedelta',
-    'tasks.close.task_instance_id_template': 'str',
+    identity_parameters: 'list[str]',
     'tasks.close.not_before': 'datetime',
     'tasks.close.expected_exit_codes': 'list[int]',
     'tasks.close.retries': 'int',
@@ -78,12 +78,12 @@ it('infers date, calendar, command and runtime input types across forward refere
 
 it('treats the first-day comparison as a condition, not the type of the dependency', () => {
   const field = 'tasks.close.depends'
-  const previous = '{"task_instance_id":"nav","as_of_date":prior}'
+  const previous = 'groups.nav(fund).close(as_of_date=prior)'
   const source = pricing + '\n' + field + ': ' + previous + ' if as_of_date > prior else None'
   const report = analyzeTemplate(source)
   expect(report.issues).toEqual([])
-  expect(report.types.get(field)).toBe('dict[str, str | date] | None')
-  expect(readErrors(source.replace('else None', 'else False'))).toContain('dict[str, str | date] | bool')
+  expect(report.types.get(field)).toBe('Dependency | None')
+  expect(readErrors(source.replace('else None', 'else False'))).toContain('Dependency | bool')
   expect(readErrors(source.replace('else None', 'else ' + previous))).toBe('')
   expect(readErrors(source.replace('else None', 'else None if count else None'))).toBe('')
 })
@@ -142,7 +142,7 @@ it('accepts disabled historical templates with incomplete task bodies while stil
   expect(readErrors(disabled + '\nbad: ]')).toContain('closing bracket')
   expect(readErrors(disabled.replace('"prices"', '""'))).toContain('fixed')
   expect(readErrors(disabled.replace('False', '1'))).toContain('literal')
-  expect(readErrors('enabled: false')).toContain('task_group_template_id')
+  expect(readErrors('enabled: false')).toEqual('')
 })
 
 it('keeps continuation lines, Unicode names, escaped strings and nested expressions in scope', () => {
@@ -153,7 +153,7 @@ tasks.close.tags: ["closing", \\ # desk
  "europe"]
 tasks.close.cwd: "C:\\\\desk#2"
 tasks.close.env: {"FUND":fund}
-tasks.close.depends: {"rule":"ALL", "children":[{"task_instance_id":"pricing", "as_of_date":prior}]}
+tasks.close.depends: groups["market-close"](fund).publish(as_of_date=prior,required=status.Success)
 tasks.close.initial_state: "Paused"
 tasks.close.priority: 0
 parameters.重试.type: 'float'
@@ -209,6 +209,12 @@ it.each([
   ['calendars: {}', 'calendars.ALL_WEEKDAYS'],
   ['business_calendar: calendars.MONDAYS', 'reserved'],
   ['task_instance_id_template: "dup"', 'tasks.<name>'],
+  ['tasks.close.depends: tasks.missing', 'local task name'],
+  ['tasks.close.depends: {"rule":"ALL"}', 'dependency dictionary'],
+  ['tasks.close.depends: tasks.close(required="Success")', 'status.Success'],
+  ['tasks.close.depends: tasks.close(required=status.Pending)', 'terminal child'],
+  ['tasks.close.depends: tasks.close(as_of_date="now")', 'date expression'],
+  ['task_group_id_template: "old"', 'identity_parameters'],
   ['__LCL_VERSION__: 2', 'first declaration'],
   ['tasks.new.argv: ["run", missing]', 'Unknown name'],
   ['seeder.other.argv: []', 'seeder.<field>'],

@@ -3,6 +3,7 @@
 import json
 from collections import ChainMap
 from dataclasses import replace
+from datetime import date
 from typing import Any
 
 from seedrail_contracts.dependency_order import iterate_targets
@@ -11,6 +12,7 @@ from seedrail_contracts.task_definitions import SUCCESS_GROUP, InstanceKey, Task
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
 from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskInstance
 
+from .repair_sources import observe_source
 from .runtime_views import RuntimeViews
 
 
@@ -28,6 +30,20 @@ class RuntimeAccess:
         self.engine = view.engine
         self.grants: dict[str, list[str]] = json.loads(access)
         self.cache: dict[InstanceKey, bool] = {}
+        self.temporary: set[InstanceKey] | None = None
+
+    def load_owners(self) -> None:
+        """Read temporary task identities once before scanning the runtime.
+
+        :returns: None. The cache belongs to this observation and principal.
+        :raises sqlite3.Error: The ownership journal could not be read.
+        """
+        self.temporary = {
+            InstanceKey(task, date.fromisoformat(day))
+            for task, day in self.engine.operations.db.execute(
+                "SELECT task, day FROM temporary_owners"
+            )
+        }
 
     def is_temporary_task(self, key: InstanceKey) -> bool:
         """Identify a private command once per observation.
@@ -35,6 +51,8 @@ class RuntimeAccess:
         :param key: Registered logical task.
         :returns: True when an operator created the task as a one-off command.
         """
+        if self.temporary is not None:
+            return key in self.temporary
         if key not in self.cache:
             self.cache[key] = self.engine.operations.find_owner(key) is not None
         return self.cache[key]
@@ -150,6 +168,7 @@ class RuntimeAccess:
             if task.historical
             else "seed"
         )
+        row["dispatch_priority"] = self.engine.priority_overrides.get(eid, spec.priority)
         priorities = dict(
             priority=spec.priority, registered_priority=task.get_registered_spec().priority
         )
@@ -158,17 +177,23 @@ class RuntimeAccess:
         else:
             hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
             row["restricted"] = row["restricted"] or hidden
+            submission = source.submission_id
+            if not (submission or "").startswith("desk."):
+                # Offline receipt names are private. Preserve numeric inputs for an exact new form.
+                submission = None
+                row["parameter_literals"] = {
+                    k: json.dumps(v) for k, v in source.parameters if type(v) in (int, float)
+                }
             row["definition"] = dict(
                 depends=None if row["restricted"] else spec.depends,
                 template=source.task_group_template_id,
                 group=source.task_group_id,
-                version=source.template
-                if (source.submission_id or "").startswith("desk.")
-                else "offline",
+                version=source.template if submission else "offline",
                 parameters=dict(source.parameters),
                 task_id=spec.task_id,
                 not_before=spec.not_before,
                 deadline=attempt.deadline_override or spec.deadline,
+                registered_deadline=spec.deadline,
                 timeout=spec.timeout,
                 **priorities,
                 tags=sorted(spec.tags),
@@ -179,9 +204,47 @@ class RuntimeAccess:
                 expected_exit_codes=spec.expected_exit_codes,
                 argv=None if spec.task_id == "seeder" else spec.argv,
                 scope=source.scope,
-                submission=source.submission_id if spec.task_id == "seeder" else None,
+                submission=submission,
             )
+            if self.permits_task(task, write=True) and set(source.scope).intersection(
+                self.grants["one_off_task_execute"]
+            ):
+                observation = observe_source(self.engine, eid, source.scope)
+                if observation:
+                    row["repair"], row["repair_blocked"] = observation
+                    row["repair_timeout"] = (
+                        spec.timeout.total_seconds() if spec.timeout is not None else None
+                    )
+        row["repair_links"] = self.list_repairs(
+            self.engine.versions[spec.key][0].attempts[0] if temporary else eid
+        )
         return row
+
+    def list_repairs(self, eid: int) -> list[dict[str, Any]]:
+        """Return linked attempt identities without copying command arguments.
+
+        :param eid: Selected formal attempt or first attempt of a one-off command.
+        :returns: Only references with detail access on the other side of the link.
+        """
+        links: list[dict[str, Any]] = []
+        for (linked,) in self.engine.operations.db.execute(
+            "SELECT formal_id FROM repair_links WHERE temporary_id=? "
+            "UNION ALL SELECT temporary_id FROM repair_links WHERE formal_id=?",
+            (eid, eid),
+        ):
+            attempt = self.engine.executions[linked]
+            task = self.engine.versions[attempt.key][attempt.task_instance_version]
+            if self.permits_task(task, True) and self.permits_key(attempt.key):
+                links.append(
+                    dict(
+                        key=attempt.key,
+                        execution_id=linked,
+                        execution_number=attempt.attempt,
+                        version=attempt.task_instance_version,
+                        state=attempt.state,
+                    )
+                )
+        return links
 
     def list_releases(self, task: TaskInstance) -> list[InstanceKey]:
         """Preview branches that the proposed correction would newly satisfy.

@@ -189,7 +189,11 @@ def merge_review(
         (item.template,),
     ).fetchall()
     for peer in peers:
+        # A new base requires fresh consent for calendar exceptions from both parties.
+        samples = json.loads(peer["samples"])
+        for sample in samples:
+            sample.pop("skip_reason", None)
         start_round(
-            db, peer["pr"], version, peer, peer["samples"], "main_changed", peer["activate"]
+            db, peer["pr"], version, peer, json.dumps(samples), "main_changed", peer["activate"]
         )
     return dict(pr=item.pr, revision=item.revision, version=version, official=official)

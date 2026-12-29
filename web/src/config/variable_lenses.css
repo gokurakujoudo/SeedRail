@@ -1,0 +1,67 @@
+.codeSurface .monaco-editor .variableLens {
+  pointer-events: auto;
+  z-index: 2;
+  font:
+    11px/17px system-ui,
+    sans-serif;
+}
+.codeSurface .monaco-editor .variableLens button {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  height: 17px;
+  min-height: 0;
+  padding: 0 4px;
+  gap: 4px;
+  border: 0;
+  border-radius: 2px;
+  font: inherit;
+  color: #536e66;
+  background: transparent;
+}
+.variableCount:not(:disabled)::before {
+  content: '';
+  border: 4px solid transparent;
+  border-left-color: currentColor;
+  margin-right: -3px;
+}
+.variableCount[aria-expanded='true']::before {
+  transform: rotate(90deg) translateX(2px);
+  margin-right: 0;
+}
+.variableLens .variableList {
+  max-height: 115px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #f3f8f6;
+  box-shadow: inset 2px 0 #a3c7ba;
+}
+.codeSurface .monaco-editor .variableLens .variableUse {
+  height: 23px;
+  width: 100%;
+  font:
+    12px/20px Consolas,
+    monospace;
+  text-align: left;
+  color: #284540;
+}
+.variableLens .variableUse span {
+  min-width: 7ch;
+  text-align: right;
+  margin-right: 6px;
+  color: #4a736b;
+}
+.variableLens .variableUse code {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+.variableLens .variableUse mark {
+  background: #c6e8de;
+  color: #004631;
+  font-weight: 700;
+}
+.codeSurface .monaco-editor .variableLens button:is(:hover, :focus-visible):not(:disabled) {
+  color: #004d39;
+  background: #deeee9;
+}

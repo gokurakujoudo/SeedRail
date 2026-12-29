@@ -1,6 +1,7 @@
 import type { IRange } from 'monaco-editor'
+import { readInterpolations } from './interpolation_fields'
 import { getField, hostNames, initialStates, nativeCatalog, scalarTypes } from './lcl_catalog'
-import { checkBinding, scanLine, SourceToken } from './lcl_scanner'
+import { checkBinding, isNamedArgument, scanLine, SourceToken } from './lcl_scanner'
 import { acceptsType, findSymbol } from './lcl_types'
 import { inferFields, type FieldDeclaration } from './lcl_inference'
 
@@ -26,7 +27,7 @@ function checkExpression(tokens: SourceToken[], report: ReportIssue) {
   if (/^(?:\.|\?\.|\?\?|->|[+*/%=&|^-]|and|or|if|else)$/.test(tail.text)) report(tail, 'Finish this LCL expression.')
 }
 
-function readDeclarations(source: string, report: ReportIssue) {
+export function readDeclarations(source: string, report: ReportIssue) {
   const declarations: FieldDeclaration[] = []
   const imports: SourceToken[] = []
   let pending: SourceToken[] = []
@@ -62,20 +63,20 @@ function readDeclarations(source: string, report: ReportIssue) {
   return { declarations, imports }
 }
 
-function readString(value: SourceToken[]) {
+export function readString(value: SourceToken[]) {
   if (value.length === 1) return /^(['"])([^'"\\]*)\1$/.exec(value[0].text)?.[2]
 }
 
 function checkPlaceholders(token: SourceToken, types: Map<string, string>, report: ReportIssue, section: string) {
   // Only simple replacement fields have unambiguous names without evaluating LCL.
-  for (const match of token.text.matchAll(/\{\{|\}\}|\{\s*([_\p{ID_Start}][\p{ID_Continue}]*)\s*\}/gu)) {
-    const name = match[1]
-    if (!name) continue
-    checkScope(section, name, token, report)
-    if (!types.has(name) && !nativeCatalog.has(name)) {
-      const start = token.start + match.index + match[0].indexOf(name)
-      report({ ...token, start, text: name }, 'Unknown name in this f-string. Check the parameter or helper name.')
-    }
+  for (const field of readInterpolations(token.text)) {
+    const name = field.text.trim()
+    if (!/^[_\p{ID_Start}][\p{ID_Continue}]*$/u.test(name)) continue
+    const start = token.start + field.start + field.text.indexOf(name)
+    const part = { ...token, start, text: name }
+    checkScope(section, name, part, report)
+    if (!types.has(name) && !nativeCatalog.has(name))
+      report(part, 'Unknown name in this f-string. Check the parameter or helper name.')
   }
 }
 
@@ -122,7 +123,10 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     )
   else if (['tasks', 'parameters'].includes(section) && (!field || !metadata))
     report(key, 'Unknown field. Use ' + section + '.<name>.<field>.')
-  if (path === 'task_instance_id_template') report(key, 'Use tasks.<name>.task_instance_id_template for each task.')
+  if (['task_group_id_template', 'task_instance_id_template'].includes(path) || field === 'task_instance_id_template')
+    report(key, 'Remove ' + path + '. Declare identity_parameters once. Task IDs are generated from tasks.<name>.')
+  if (inTask && field === 'depends' && first.text === '{')
+    report(first, 'Use tasks.load or groups.prices(portfolio).load instead of a dependency dictionary.')
   if (section === 'calendars' || section === 'calendar_tables')
     report(key, 'Use calendars.ALL_WEEKDAYS or a derived calendar directly in task expressions.')
   if (path === 'enabled' && (value.length !== 1 || !['true', 'false'].includes(first.text.toLowerCase())))
@@ -145,15 +149,25 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
     report(first, 'Provide a command in ' + path + '.')
   const scoped = value.some((token) => ['for', 'as', '->'].includes(token.text))
   for (const [index, token] of value.entries()) {
+    if (token.text.startsWith('status.') && !nativeCatalog.has(token.text))
+      report(token, 'Choose status.Success, status.Failure, a terminal child, status.Cancelled or status.Skipped.')
     if (
-      field === 'task_instance_id_template' &&
-      /\bas_of_date\b/.test(token.text) &&
-      (token.scope === 'identifier' || /^(?:f|fr|rf)["']/i.test(token.text))
+      field === 'depends' &&
+      ['required', 'as_of_date'].includes(token.text) &&
+      isNamedArgument(value, index) &&
+      value[index + 2]?.scope === 'string'
     )
-      report(token, 'Keep the task ID stable. Use as_of_date in scheduling fields only.')
+      report(
+        value[index + 2],
+        token.text === 'required'
+          ? 'Use status.Success or a list of status selectors.'
+          : 'Use a date expression for as_of_date.',
+      )
+    if (isNamedArgument(value, index)) continue
     if (!scoped && /^(?:f|fr|rf)["']/i.test(token.text)) checkPlaceholders(token, types, report, section)
     const [parent, member] = token.text.split('.')
-    if (!scoped && value[index - 1]?.text !== '.') checkScope(section, parent, token, report)
+    const accessed = ['.', '?.'].includes(value[index - 1]?.text)
+    if (!scoped && !accessed) checkScope(section, parent, token, report)
     const receiver = types.get(parent) ?? nativeCatalog.get(parent)?.type
     if (member && (parent === 'calendars' || receiver === 'BDCalendar') && !findSymbol(token.text, types))
       report(token, 'Unknown calendar member. Try calendars.ALL_WEEKDAYS or choose a calendar from completion.')
@@ -162,8 +176,7 @@ function validateField({ key, value }: FieldDeclaration, types: Map<string, stri
       !receiver &&
       token.scope === 'identifier' &&
       !member &&
-      value[index - 1]?.text !== '.' &&
-      value[index + 1]?.text !== '=' &&
+      !accessed &&
       !['env', 'use_calendar_manager', 'read_text_file', 'use_file_system_hardcoded_calendar_loader'].includes(parent)
     )
       report(
@@ -226,15 +239,32 @@ export function analyzeTemplate(source: string) {
   const hints = inferFields(definitions, types, report)
 
   const origin = { line: 1, start: 0, text: ' ', scope: '' }
-  if (!definitions.has('task_group_template_id')) report(origin, 'Declare task_group_template_id as a string.')
   if (!disabled) {
     for (const token of imports) report(token, 'Keep the template in one file. Remove external imports.')
-    if (!definitions.has('task_group_id_template')) report(origin, 'Define task_group_id_template for the group.')
+    const identity = definitions.get('identity_parameters')
+    const seen = new Set<string>()
+    if (identity?.value[0].text === '[') {
+      for (const token of identity.value) {
+        const name = readString([token])
+        if (name === undefined) continue
+        if (!sections.has('parameters.' + name))
+          report(token, 'Declare parameters.' + name + '.type before using it in identity_parameters.')
+        if (seen.has(name)) report(token, 'Use each identity parameter only once. Duplicate: ' + name + '.')
+        seen.add(name)
+      }
+    }
+    for (const { key, value } of definitions.values()) {
+      if (!key.text.endsWith('.depends')) continue
+      for (const token of value) {
+        if (/^tasks\.[^.]+$/.test(token.text) && !sections.has(token.text))
+          report(token, 'Check the local task name ' + token.text + '.')
+      }
+    }
     if (![...sections.keys()].some((key) => key.startsWith('tasks.'))) report(origin, 'Define at least one task.')
     for (const field of ['seeder.argv', 'seeder.not_before', 'seeder.business_calendar'])
       if (!definitions.has(field)) report(origin, 'Define ' + field + '.')
     for (const [prefix, token] of sections) {
-      const required = prefix.startsWith('tasks.') ? ['task_instance_id_template', 'argv'] : ['type']
+      const required = prefix.startsWith('tasks.') ? ['argv'] : ['type']
       for (const field of required) {
         const path = prefix + '.' + field
         if (!definitions.has(path)) report(token, 'Define ' + path + '.')
@@ -242,5 +272,5 @@ export function analyzeTemplate(source: string) {
     }
   }
   for (const row of definitions.values()) validateField(row, types, report)
-  return { issues, types, hints, keys: declarations.map((row) => row.key) }
+  return { issues, types, hints, definitions, disabled, keys: declarations.map((row) => row.key) }
 }

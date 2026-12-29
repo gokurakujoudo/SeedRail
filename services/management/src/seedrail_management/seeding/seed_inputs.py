@@ -20,6 +20,8 @@ class SeedSelection(WireRecord):
     include: bool = Field(default=True, strict=True)
     confirmation: str = ""
     series: str = ""
+    origin: str = ""
+    task_names: tuple[str, ...] | None = None
 
 
 class ContinuationRequest(WireRecord):

@@ -61,9 +61,9 @@ def test_reserve_queued_continuation(tmp_path):
 
             assert await request_prices("exchange", False) == "registered"
             day = date(2026, 2, 6)
-            eid = engine.tasks[InstanceKey("pricing.UK.prices", day)].active_id
+            eid = engine.tasks[InstanceKey('pricing("UK").prices', day)].active_id
             assert await request_prices("vendor", False) == "registered"
-            assert engine.tasks[InstanceKey("pricing.UK.prices", day)].active_id == eid
+            assert engine.tasks[InstanceKey('pricing("UK").prices', day)].active_id == eid
             body = make_change(
                 version=main["version"],
                 parameters=dict(portfolio="UK", source="vendor"),
@@ -79,13 +79,13 @@ def test_reserve_queued_continuation(tmp_path):
             assert receipt["status"] == "waiting"
             assert await request_prices("vendor", True) == "waiting"
             runtime = await desk.service.seed_service.delivery.read_runtime()
-            assert runtime["reserved"] == [["seeder.pricing.UK", "2026-02-06"]]
+            assert runtime["reserved"] == [['pricing("UK").seeder', "2026-02-06"]]
             assert await request_prices("vendor", True) == "rejected"
             engine.commit_inputs(datetime.now(UTC), ExecutionSuperseded(eid))
             group = (await desk.get("seeders")).json()["groups"][0]
             assert group["history"][0]["status"] == "rejected"
             assert group["status"] == "paused"
             assert group["link"]["instance"]["version"] == 0
-            assert len(engine.versions[InstanceKey("seeder.pricing.UK", day)]) == 1
+            assert len(engine.versions[InstanceKey('pricing("UK").seeder', day)]) == 1
 
     asyncio.run(run_scenario(tmp_path, switch_prices))

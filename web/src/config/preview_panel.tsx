@@ -1,5 +1,7 @@
 import { DateControl } from '../date_control'
 import React, { useState } from 'react'
+import { CalendarFeedback } from './calendar_feedback'
+import { describeStatus } from './review_models'
 import type { PreviewReport } from './config_client'
 
 export function PreviewPanel({
@@ -8,12 +10,13 @@ export function PreviewPanel({
   busy,
 }: {
   report: PreviewReport
-  simulateGroup: (day: string, parameters: Record<string, unknown>) => void
+  simulateGroup: (day: string, parameters: Record<string, unknown>, expressions?: Record<string, string>) => void
   busy: boolean
 }) {
   const [day, setDay] = useState('')
   const [values, setValues] = useState<Record<string, string>>({})
-  if (!report.enabled) return <p className="configPreview">已禁用，将跳过。仅检查组标识和停用标记。</p>
+  if (!report.error && report.enabled === false)
+    return <p className="configPreview">已禁用，将跳过。仅检查组标识和停用标记。</p>
   return (
     <section className="configPreview">
       <h3>
@@ -23,21 +26,24 @@ export function PreviewPanel({
         className="sampleForm"
         onSubmit={(e) => {
           e.preventDefault()
-          const params = Object.fromEntries(
-            Object.entries(report.parameters)
-              .filter(([name]) => Object.hasOwn(values, name))
-              .map(([name, arg]) => {
-                const text = values[name] ?? String(arg.default ?? '')
-                return [name, arg.type === 'str' ? text : arg.type === 'bool' ? text === 'true' : Number(text)]
-              }),
-          )
-          simulateGroup(day, params)
+          const params: Record<string, string | boolean> = Object.create(null)
+          const expressions: Record<string, string> = Object.create(null)
+          for (const [name, arg] of Object.entries(report.parameters ?? {})) {
+            if (!Object.hasOwn(values, name)) continue
+            const text = values[name]
+            if (arg.type === 'str') params[name] = text
+            else if (arg.type === 'bool') params[name] = text === 'true'
+            // Preserve signed zero and IDs larger than Number.MAX_SAFE_INTEGER.
+            else expressions[name] = arg.type === 'float' && /^-?[0-9]+$/.test(text) ? text + '.0' : text
+          }
+          if (Object.keys(expressions).length) simulateGroup(day, params, expressions)
+          else simulateGroup(day, params)
         }}
       >
         <DateControl title="模拟业务日" required value={day} onChange={setDay} />
-        {Object.entries(report.parameters).map(([name, arg]) => {
+        {Object.entries(report.parameters ?? {}).map(([name, arg]) => {
           const props = {
-            value: values[name] ?? String(arg.default ?? ''),
+            value: Object.hasOwn(values, name) ? values[name] : (arg.default_literal ?? String(arg.default ?? '')),
             onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
               setValues({ ...values, [name]: e.target.value }),
           }
@@ -54,8 +60,10 @@ export function PreviewPanel({
                 <input
                   {...props}
                   required={arg.default === null || arg.type !== 'str'}
-                  type={arg.type === 'str' ? 'text' : 'number'}
-                  step={arg.type === 'int' ? 1 : 'any'}
+                  type={arg.type === 'float' ? 'number' : 'text'}
+                  inputMode={arg.type === 'int' ? 'numeric' : undefined}
+                  pattern={arg.type === 'int' ? '-?[0-9]+' : undefined}
+                  step={arg.type === 'float' ? 'any' : undefined}
                 />
               )}
             </label>
@@ -65,12 +73,25 @@ export function PreviewPanel({
           运行模拟
         </button>
       </form>
+      {report.error && (
+        <p role="alert">
+          模拟未通过 · {describeStatus(report.error)}
+          {report.parameter ? ' · ' + report.parameter : ''}
+        </p>
+      )}
+      <CalendarFeedback report={report} />
       {report.preview && (
         <details open>
           <summary>
             {report.preview.group}　{report.preview.date} · {report.preview.tasks.length} 个模拟任务
           </summary>
-          <pre>{JSON.stringify(report.preview, null, 2)}</pre>
+          {report.parameter_json && (
+            <>
+              <small>实际参数</small>
+              <pre>{report.parameter_json}</pre>
+            </>
+          )}
+          <pre>{JSON.stringify(report.parameter_json ? report.preview.tasks : report.preview, null, 2)}</pre>
         </details>
       )}
     </section>

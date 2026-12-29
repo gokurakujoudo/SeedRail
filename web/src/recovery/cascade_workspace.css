@@ -44,11 +44,13 @@ dialog.cascadeDesk {
   font-weight: 400;
 }
 .cascadeDesk select,
+.cascadeDesk input[inputmode='numeric'],
 .cascadeDesk input[type='number'] {
   width: auto;
   margin: 0;
 }
-.cascadeDesk input[type='number'] {
+.cascadeDesk input[type='number'],
+.cascadeDesk input[inputmode='numeric'] {
   display: inline-block;
   width: 74px;
 }
@@ -56,8 +58,12 @@ dialog.cascadeDesk {
   margin-right: auto;
   color: var(--sub);
 }
-.cascadeStats {
+.cascadeDesk .cascadeStats {
+  justify-content: flex-start;
   color: var(--sub);
+}
+.cascadeStats span {
+  margin-left: auto;
 }
 .cascadeStats b {
   color: var(--pine);
@@ -69,15 +75,14 @@ dialog.cascadeDesk {
 .cascadeGraph {
   flex: 1 1 40%;
   position: relative;
-  min-height: 135px;
-  overflow: auto;
+  min-height: 160px;
+  height: auto;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: radial-gradient(#dce6e1 0.8px, transparent 1px) center/18px 18px #f8fbfa;
 }
-.cascadeGraph .dagNode:disabled {
-  pointer-events: auto;
-}
+
 .cascadeExpand {
   position: absolute;
   min-height: 20px;
@@ -93,6 +98,11 @@ dialog.cascadeDesk {
   border: 1px solid var(--line);
   min-height: 90px;
   overflow: auto;
+}
+.cascadeDesk:has(.cascadeGraph) .cascadeTable {
+  flex: 0 1 auto;
+  min-height: min(120px, 16dvh);
+  max-height: 38%;
 }
 .cascadeTable table {
   width: 100%;
