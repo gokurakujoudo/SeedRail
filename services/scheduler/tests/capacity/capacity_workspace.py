@@ -7,7 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 BASELINE = "86bc6a69c498a6efda4d529928646d9d8e23fcae"
-SUITES = ("baseline", "protocol", "worker", "mixed")
+SUITES = ("baseline", "protocol", "worker", "mixed", "views")
+VIEW_CASES = (
+    "tests/integration/test_grid_capacity.py",
+    "tests/integration/test_overview_capacity.py",
+)
 FOCUSED = {
     "rates": "test_native_rates",
     "bursts": "test_native_bursts",
@@ -76,6 +80,9 @@ def run_capacity(
         if name in FOCUSED:
             target = "worker"
         selector = f"::{FOCUSED[name]}" if name in FOCUSED else ""
+        targets = (
+            VIEW_CASES if name == "views" else (f"tests/capacity/test_{target}_load.py{selector}",)
+        )
         run_module(
             folder,
             "pytest",
@@ -83,5 +90,5 @@ def run_capacity(
             "tests/pyproject.toml",
             "-qs",
             "-x",
-            f"tests/capacity/test_{target}_load.py{selector}",
+            *targets,
         )

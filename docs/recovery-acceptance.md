@@ -118,9 +118,10 @@ Worker 在写入中途异常退出时，SQLite 可能需要在首次读取前回
 | F10 | [事件确认前退出](../services/scheduler/tests/integration/test_interrupted_frame.py)将实际收到的事件 ID 另存，再核对重启后重投的 ID。[订阅隔离](../services/scheduler/tests/unit/store/test_hook_delivery.py)和[实例、执行事件](../services/scheduler/tests/unit/domain/test_status_events.py)分别检查失败隔离和状态顺序。接收方应按来源库和事件 ID 去重。 |
 | F11 | [停派和同路径还原](../services/scheduler/tests/integration/test_maintenance_recovery.py)先交付已提交的周五命令，超时后重启仍停派。离线还原 Scheduler 和 Worker 后读回旧日志，明确恢复后周一估值才启动。[三服务启停](../services/scheduler/tests/integration/test_local_services.py)另核对端口冲突、重复启动、未清空或旧帧拒停和原停派状态。调换配置或进程记录后拒停，恢复原配置后长任务只执行一次。Worker 已接到停机请求但尚未退出时拒绝补启动。 |
 
-在项目根目录用以下入口复测。各服务的测试和配置会复制到 Python 临时目录。完整单元测试包括分支覆盖统计，完整集成测试包括上述独立进程。脚本演练验证本机进程和数据库边界，无法替运维核实真实外部系统的写入。
+在项目根目录用以下入口复测。各服务的测试和配置会复制到 Python 临时目录。单元测试包括分支覆盖统计。日常集成回放跨模块业务，恢复套件负责上述独立进程。预期被拒绝的启停命令在测试进程里运行相同的 CLI，核对非零退出码且没有尝试创建服务进程。正常启停保留独立解释器。脚本演练验证本机进程和数据库边界，无法替运维核实真实外部系统的写入。
 
 ```powershell
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite unit
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite integration
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite recovery
 ```

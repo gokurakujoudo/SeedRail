@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
+import time
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,6 +14,21 @@ from lclang.cli import CliContext, CliResult, ParameterDoc, cli
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 SUITES = ("unit", "integration", "quality", "web")
+RECOVERY_CASES = tuple(
+    f"tests/integration/test_{name}.py"
+    for name in (
+        "interrupted_frame",
+        "local_services",
+        "local_worker_identity",
+        "loopback_recovery",
+        "maintenance_recovery",
+        "receipt_boundaries",
+        "recovery_ownership",
+        "recovery_requests",
+        "recovery_timeline",
+        "scheduler_recovery",
+    )
+)
 
 
 def run_module(root: Path, module: str, *arguments: str) -> None:
@@ -30,12 +47,27 @@ def run_module(root: Path, module: str, *arguments: str) -> None:
     env.pop("PYTEST_ADDOPTS", None)
     env.pop("PYTEST_PLUGINS", None)
     env["COVERAGE_FILE"] = str(root / ".coverage")
-    subprocess.run(
-        [sys.executable, "-IB", "-m", module, *arguments],
-        cwd=root,
-        env=env,
-        check=True,
-    )
+    timed = module == "pytest" or (module == "coverage" and "pytest" in arguments)
+    report = root / "case-times.xml"
+    if timed:
+        arguments += (
+            "--durations=20",
+            "--durations-min=1",
+            "-o",
+            "junit_duration_report=total",
+            "--junitxml",
+            str(report),
+        )
+    try:
+        subprocess.run(
+            [sys.executable, "-IB", "-m", module, *arguments],
+            cwd=root,
+            env=env,
+            check=True,
+        )
+    finally:
+        if timed and report.is_file():
+            report_durations(report)
 
 
 def prepare_workspace(
@@ -126,6 +158,7 @@ def run_suite(suite: str, wheel: bool, match: str = "", component: str = "") -> 
     :raises subprocess.CalledProcessError: Installation, testing or coverage checks failed.
     :raises RuntimeError: The temporary workspace still exists after cleanup.
     """
+    started = time.perf_counter()
     with TemporaryDirectory(prefix=f"seedrail-{suite}-") as folder:
         root = Path(folder).resolve()
         print(f"Running {suite} in {root}", flush=True)
@@ -144,6 +177,25 @@ def run_suite(suite: str, wheel: bool, match: str = "", component: str = "") -> 
     if root.exists():
         raise RuntimeError(f"Could not remove the {suite} workspace at {root}.")
     print(f"Removed {root}", flush=True)
+    print(f"Suite {suite} elapsed: {time.perf_counter() - started:.3f}s", flush=True)
+
+
+def report_durations(report: Path) -> None:
+    """Rank cases by elapsed time across setup, call and teardown.
+
+    :param report: Temporary pytest JUnit report with total durations.
+    :returns: None. Print at most twenty cases, retaining parameter IDs.
+    :raises OSError: The report cannot be read.
+    :raises ElementTree.ParseError: The report contains malformed XML.
+    :raises ValueError: A case duration is not numeric.
+    """
+    totals: dict[str, float] = {}
+    for case in ElementTree.parse(report).iter("testcase"):
+        key = f"{case.get('classname')}::{case.get('name')}"
+        totals[key] = totals.get(key, 0.0) + float(case.attrib["time"])
+    print(f"Slowest cases from {len(totals)} (setup + call + teardown):")
+    for name, seconds in sorted(totals.items(), key=lambda pair: -pair[1])[:20]:
+        print(f"{seconds:9.3f}s  {name}")
 
 
 def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) -> None:
@@ -162,6 +214,14 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
     prepare_workspace(root, wheel, suite == "web", bool(match), component)
     config = "tests/pyproject.toml"
     args = ("-c", config, "-q", f"tests/{suite}")
+    if suite in ("integration", "recovery"):
+        sys.path.insert(0, str(SERVICE_ROOT / "tests"))
+        from capacity.capacity_workspace import VIEW_CASES
+
+        if suite == "recovery":
+            args = ("-c", config, "-q", *RECOVERY_CASES)
+        else:
+            args += tuple(f"--ignore={path}" for path in (*RECOVERY_CASES, *VIEW_CASES))
     if match:
         run_module(root, "pytest", *args, "-k", match)
     elif suite == "unit":
@@ -190,7 +250,7 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
             "suite",
             str,
             False,
-            "Choose unit, integration, quality, web, installation or capacity. Omit for the first four.",
+            "Choose unit, integration, quality, web, recovery, installation or capacity. Omit for the first four.",
         ),
         ParameterDoc(
             "wheel",
@@ -218,13 +278,13 @@ async def run_tests(context: CliContext) -> CliResult:
     if (
         unknown
         or (component and (suite != "web" or not match or component.startswith("-")))
-        or (suite is not None and suite not in (*SUITES, "capacity", "installation"))
+        or (suite is not None and suite not in (*SUITES, "recovery", "capacity", "installation"))
         or (suite in ("capacity", "installation") and wheel in (True, "true"))
         or (suite == "installation" and match)
         or wheel not in (True, False, "true", "false")
     ):
         return CliResult.fail(
-            f"Choose unit, integration, quality or web with optional -o wheel, capacity without wheels, or installation without flags. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
+            f"Choose unit, integration, recovery, quality or web with optional -o wheel, capacity without wheels, or installation without flags. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
         )
     if context.dryrun:
         return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")

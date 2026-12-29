@@ -24,6 +24,7 @@
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match rates
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match floor
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match mixed
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match views
 ~~~
 
 省略 `-o match` 运行全部正式测量。`smoke` 只做校准，`worker` 合并运行 `bursts`、`rates` 和低速对照 `floor`。标准输出中每个样本数组依次给出样本数、中位数、p95、p99 和最大值。

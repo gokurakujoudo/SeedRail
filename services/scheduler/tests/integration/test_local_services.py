@@ -5,7 +5,6 @@ import msvcrt
 import os
 import socket
 import sys
-import time
 from contextlib import ExitStack, contextmanager
 from functools import partial
 from pathlib import Path
@@ -13,66 +12,12 @@ from uuid import uuid4
 
 from rpc_examples import make_seed
 from scenarios.incident_hosts import PRICE_WRITER, SCHEDULER, WORKER, prepare_hosts
+from scenarios.local_commands import invoke_local
 from seedrail_contracts.seed_batches import encode_batch
 from seedrail_management.config.config_models import ManagementSettings
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 from seedrail_worker.windows_jobs import ProcessJob
 from service_hosts import await_condition
-
-BOOT = """
-import runpy,sys
-sys.path.insert(0,sys.argv.pop(1))
-script=sys.argv.pop(1)
-sys.argv[0]=script
-runpy.run_path(script,run_name="__main__")
-"""
-
-
-def invoke_local(job, root, action, *arguments, success=True):
-    """Invoke the installed command framework against one isolated deployment.
-
-    :param job: Windows Job containing only the test-owned process tree.
-    :param root: Service configuration and ownership directory.
-    :param action: Requested lifecycle operation.
-    :param arguments: Guard or preview arguments.
-    :param success: Expected exit status.
-    :returns: None.
-    """
-    out, err = root / "command.out", root / "command.err"
-    with open(os.devnull, "rb") as source, out.open("wb") as stdout, err.open("wb") as stderr:
-        handles = tuple(msvcrt.get_osfhandle(f.fileno()) for f in (source, stdout, stderr))
-        for handle in handles:
-            os.set_handle_inheritable(handle, True)
-        process = job.start_process(
-            (
-                sys.executable,
-                "-IB",
-                "-c",
-                BOOT,
-                str(Path("src").absolute()),
-                str(Path("tools/local_services.py").absolute()),
-                action,
-                "-o",
-                "root",
-                str(root),
-                *arguments,
-            ),
-            Path.cwd(),
-            dict(os.environ),
-            handles,
-        )
-    try:
-        deadline = time.monotonic() + 180
-        while (code := process.read_exit()) is None and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert code is not None and (code == 0) == success, (
-            action,
-            code,
-            out.read_bytes(),
-            err.read_bytes(),
-        )
-    finally:
-        process.close_handle()
 
 
 def request_shutdown(root, role):

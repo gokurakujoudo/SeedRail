@@ -56,11 +56,14 @@ $runner = 'services/scheduler/tests/run_tests.py'
 .\venv\Scripts\python.exe -IB $runner -o suite quality
 .\venv\Scripts\python.exe -IB $runner -o suite integration
 .\venv\Scripts\python.exe -IB $runner -o suite web
+.\venv\Scripts\python.exe -IB $runner -o suite recovery
 .\venv\Scripts\python.exe -IB $runner -o suite installation
 .\venv\Scripts\python.exe -IB $runner -o suite capacity
 ```
 
-省略 suite 顺序运行前四项。安装和压测必须显式选择。安装验证在四个空白 venv 中分别检查依赖，再创建第五个环境共装。持仓组按自然日接续到周六，行情和报告按工作日接续到周一。周五只登记报告组的 Seeder。演练核查报告的两路日志和真实输入，切回行情旧版，停派，离线复制整套目录，在原路径还原后核查授权和证据。测试自行创建账号和本地端口，运行结束清除环境。空白 venv 不等同于重装 Windows。
+省略 suite 顺序运行前四项。涉及崩溃、启停、派发和回执恢复时加跑 `recovery`。阶段验收依次运行全部七项。原有集成用例分布在日常集成、故障恢复和容量测量三处。只复测 Grid 和总览的性能时用 `-o suite capacity -o match views`。每次 pytest 运行都按准备、执行、清理的合计时间列出最慢的 20 项，参数化用例分开计时。Suite elapsed 还包括准备工作区和清理临时目录的时间。
+
+安装验证在四个空白 venv 中分别检查依赖，再创建第五个环境共装。持仓组按自然日接续到周六，行情和报告按工作日接续到周一。周五只登记报告组的 Seeder。演练核查报告的两路日志和真实输入，切回行情旧版，停派，离线复制整套目录，在原路径还原后核查授权和证据。测试自行创建账号和本地端口，运行结束清除环境。空白 venv 不等同于重装 Windows。
 
 [GitHub Actions](unit-coverage.md) 检查 Python 单元测试的语句及分支覆盖。其余本机实测结果、复测记录和未验证项随 PR 一起提供。
 

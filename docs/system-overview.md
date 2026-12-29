@@ -48,7 +48,7 @@ Scheduler 在 SQLite 事务提交后按通知顺序处理执行状态变化，�
 
 ~~~powershell
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite unit -o match overview
-.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite integration -o match measure_overview
+.\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match views
 ~~~
 
 性能用例对 36、300、600、900 个实例分别执行 0、1、4 名读者的对照。每组重复 20 次，同时提交同样的节点容量帧。帧耗时含排队和提交。内存峰值在独立轮次用 tracemalloc 采集，仅含该轮 Python 新分配。每轮核对派发与执行证据、计时队列、订阅游标和事件，遍历分页核对所有实例。
