@@ -1,0 +1,27 @@
+__LCL_VERSION__: 1
+task_group_template_id: "daily_reports"
+identity_parameters: ["portfolio"]
+
+parameters.portfolio.display_title: "Portfolio"
+parameters.portfolio.type: "str"
+parameters.portfolio.default: "UK"
+parameters.interpreter.display_title: "Worker Python executable"
+parameters.interpreter.type: "str"
+parameters.interpreter.default: "python.exe"
+
+# Only print test records. Pass a trusted absolute interpreter path on the Worker.
+demo: (name, book, day) -> [interpreter, "-IB", "-c", "import sys; print(*sys.argv[1:]); print('checked', file=sys.stderr)", name, book, f"{day}"]
+
+seeder.business_calendar: calendars.ALL_WEEKDAYS
+seeder.argv: seed_next(next_seeder_date)
+seeder.expected_exit_codes: [0]
+seeder.not_before: at_time(as_of_date, "18:00+00:00")
+seeder.initial_state: "Initialized" if as_of_date == parse_ymd("20260206") else "Paused"
+
+prices: groups.market_prices(portfolio)
+books: groups.custody_positions(portfolio)
+previous: (cal, d) -> cal.prev_bd(d)
+
+tasks.publish.argv: demo(task_id, portfolio, as_of_date)
+tasks.publish.expected_exit_codes: [0]
+tasks.publish.depends: prices.close(required=status.Success) & books.close(as_of_date=previous(calendars.ALL_WEEKDAYS, as_of_date), required=status.Success)

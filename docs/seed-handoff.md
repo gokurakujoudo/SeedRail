@@ -1,4 +1,4 @@
-# SeedRail 0.0.13 · 从任务模板到 Scheduler
+# SeedRail 0.0.14 · 从任务模板到 Scheduler
 
 已有运行中的 Scheduler 服务时，使用 [seedrail-seeder submit](local-rpc.md) 显式提交导出的文件。文件和 HTTP 提交使用相同的严格校验。下文保留进程内导入示例。
 
@@ -13,7 +13,7 @@
 .\venv\Scripts\python.exe -m pip install ./packages/contracts ./services/scheduler
 ```
 
-Seeder 需要 Python 3.14 和 lclang 1.1.4。Scheduler 无需安装 lclang。开发环境和测试命令见[调度说明](scheduler-runtime.md)。
+Seeder 需要 Python 3.14 和 lclang 1.1.4。Scheduler 的命令行入口也依赖 lclang 1.1.4，运行时不重新求值模板。开发环境和测试命令见[调度说明](scheduler-runtime.md)。
 
 ## 配置一个行情组
 

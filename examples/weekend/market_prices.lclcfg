@@ -1,0 +1,32 @@
+__LCL_VERSION__: 1
+task_group_template_id: "market_prices"
+identity_parameters: ["portfolio"]
+
+parameters.portfolio.display_title: "Portfolio"
+parameters.portfolio.type: "str"
+parameters.portfolio.default: "UK"
+parameters.interpreter.display_title: "Worker Python executable"
+parameters.interpreter.type: "str"
+parameters.interpreter.default: "python.exe"
+
+# Only print test records. Pass a trusted absolute interpreter path on the Worker.
+demo: (name, book, day) -> [interpreter, "-IB", "-c", "import sys; print(*sys.argv[1:]); print('checked', file=sys.stderr)", name, book, f"{day}"]
+
+seeder.business_calendar: calendars.ALL_WEEKDAYS
+seeder.argv: seed_next(next_seeder_date)
+seeder.expected_exit_codes: [0]
+seeder.not_before: at_time(as_of_date, "18:00+00:00")
+seeder.initial_state: "Initialized" if as_of_date == parse_ymd("20260206") else "Paused"
+
+tasks.primary.argv: demo(task_id, portfolio, as_of_date)
+tasks.primary.expected_exit_codes: [0]
+tasks.primary.priority: 3100
+tasks.primary.timeout: duration(minutes=2)
+
+tasks.standby.argv: demo(task_id, portfolio, as_of_date)
+tasks.standby.expected_exit_codes: [0]
+tasks.standby.initial_state: "Paused"
+
+tasks.close.argv: demo(task_id, portfolio, as_of_date)
+tasks.close.expected_exit_codes: [0]
+tasks.close.depends: tasks.primary(required=status.Success) | tasks.standby(required=status.Success)
