@@ -32,7 +32,10 @@ if boundary == "before":
     host._db.execute("CREATE TEMP TRIGGER lose_frame BEFORE INSERT ON hook_events BEGIN SELECT lose_power(); END")
 host.step_frame()
 if boundary == "callback":
-    host.hooks.deliver_pending(HookSubscription("alerts",lambda message: os._exit(73)))
+    def record_notice(message):
+        Path(sys.argv[2]).with_suffix(".seen").write_text(str(message.event_id))
+        os._exit(73)
+    host.hooks.deliver_pending(HookSubscription("alerts",record_notice))
 os._exit(72)
 """
 
@@ -65,3 +68,8 @@ def test_interrupt_price_batch(tmp_path, boundary, code):
         assert host.tasks[EXCHANGE].attempts == [1]
         host.hooks.deliver_pending(HookSubscription("alerts", messages.append), limit=1)
         assert messages[0].event_id == 1
+        if boundary == "callback":
+            assert int(db.with_suffix(".seen").read_text()) == messages[0].event_id
+            replayed = []
+            host.hooks.deliver_pending(HookSubscription("alerts", replayed.append), limit=1)
+            assert replayed[0].event_id == 2

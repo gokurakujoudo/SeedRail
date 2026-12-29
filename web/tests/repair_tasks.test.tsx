@@ -42,6 +42,33 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+it('waits for the second tab’s authorized folders before allowing a new preview', async () => {
+  const fetchData = net.handle.getMockImplementation()!
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  net.handle.mockImplementation(async (url, options) => {
+    if (url.endsWith('/one-off-folders')) await waiting
+    return fetchData(url, options)
+  })
+  showPage('page=new')
+  const preview = await screen.findByRole('button', { name: '预览命令' })
+  expect(preview.hasAttribute('disabled')).toBe(true)
+  expect(screen.queryByRole('option', { name: 'London' })).toBeNull()
+  release()
+  await screen.findByRole('option', { name: 'London' })
+  expect(preview.hasAttribute('disabled')).toBe(false)
+})
+
+it('cannot send a preview when the account has no authorized folder', async () => {
+  net.data['one-off-folders'] = {}
+  showPage('page=new')
+  await screen.findByText('没有可用的运行目录')
+  expect(screen.getByRole('button', { name: '预览命令' }).hasAttribute('disabled')).toBe(true)
+  expect(net.handle.mock.calls.some(([path]) => path.endsWith('/preview'))).toBe(false)
+})
+
 it('copies the pinned pricing version into its own folder without copying the original schedule', async () => {
   showPage()
   await click('以此创建临时任务')

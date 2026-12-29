@@ -254,6 +254,7 @@ it('reports an unavailable successor instead of presenting an old result', async
 
 it('follows the active or previous execution without changing the historical definition', async () => {
   const net = openGrid()
+  const definition = { task_id: 'seeder', expected_exit_codes: [0], parameters: {}, depends: null }
   net.data.executions = {
     ...observed,
     items: [
@@ -261,9 +262,9 @@ it('follows the active or previous execution without changing the historical def
         ...initialRun,
         inputs: [],
         manual_action: 'force_rerun',
-        definition: { task_id: 'seeder', expected_exit_codes: [0], parameters: {} },
+        definition,
       },
-      { ...initialRun, execution_id: 2, execution_number: 2, inputs: [], dispatched_at: logTime },
+      { ...initialRun, definition, execution_id: 2, execution_number: 2, inputs: [], dispatched_at: logTime },
     ],
   }
   await click(/活动执行/)

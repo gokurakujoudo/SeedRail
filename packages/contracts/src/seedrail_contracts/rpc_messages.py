@@ -34,12 +34,14 @@ class SchedulerSettings(ServiceAddress):
     """Configure a single Scheduler writer.
 
     :param management_token: Optional separate credential for Management.
+    :param maintenance_token: Optional credential for local dispatch maintenance.
     :param database: SQLite file.
     :param workers: Allowed identities and fixed endpoints.
     :param silence: Maximum heartbeat silence in seconds.
     """
 
     management_token: str | None = Field(default=None, min_length=16, repr=False)
+    maintenance_token: str | None = Field(default=None, min_length=16, repr=False)
     database: Path
     workers: dict[str, ServiceAddress]
     silence: float = Field(default=15, gt=0, allow_inf_nan=False)
@@ -49,13 +51,13 @@ class SchedulerSettings(ServiceAddress):
         """Keep Management operations isolated from publisher and Worker grants.
 
         :returns: Validated local settings.
-        :raises ValueError: Management shares a credential with a different role.
+        :raises ValueError: Management or maintenance shares another role's credential.
         """
-        if self.management_token in {
-            self.token,
-            *(worker.token for worker in self.workers.values()),
-        }:
+        services = {self.token, *(worker.token for worker in self.workers.values())}
+        if self.management_token in services:
             raise ValueError("Use a separate token for Management on this Scheduler.")
+        if self.maintenance_token and self.maintenance_token in {*services, self.management_token}:
+            raise ValueError("Use a separate token for Scheduler maintenance.")
         return self
 
 
@@ -92,10 +94,11 @@ class WorkerPulse(WireRecord):
     :param tags: Available routing labels.
     :param active: Source, execution and binding currently reserved.
     :param pending: Unacknowledged terminal or progress records.
+    :param unconfirmed: All pending bindings, including records beyond the first report page.
     """
 
     protocol: Literal[1] = 1
-    release: Literal["0.0.13"] = "0.0.13"
+    release: Literal["0.0.14"] = "0.0.14"
     store_id: str
     boot: int
     session: str = ""
@@ -103,6 +106,7 @@ class WorkerPulse(WireRecord):
     tags: frozenset[str]
     active: tuple[tuple[str, int, int], ...]
     pending: int
+    unconfirmed: tuple[tuple[str, int, int], ...] = ()
 
 
 class WorkerSession(WireRecord):

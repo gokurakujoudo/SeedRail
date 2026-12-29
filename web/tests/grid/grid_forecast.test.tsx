@@ -141,6 +141,42 @@ it('renders forecast-only dates without offering an instance action or promising
   expect(screen.queryByRole('tooltip')).toBeNull()
 })
 
+it('opens a plan from an unregistered task without treating Seeder creation as a dependency', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  const planned = { ...tomorrow, parents: [actual.key] }
+  const child = { ...tomorrow, key: { ...tomorrow.key, task_instance_id: 'report' }, parents: [tomorrow.key] }
+  const other = { ...actual, key: tomorrow.seeder }
+  const net = openGrid('anchor', [actual, other], [planned, child])
+  fireEvent.click(await screen.findByRole('button', { name: 'valuation.A 2026-02-10 待 Seed' }))
+  fireEvent.click(await screen.findByRole('button', { name: '计划推算' }))
+  const dialog = await screen.findByRole('dialog', { name: '任务 DAG' })
+  expect(dialog.textContent).toContain('计划推算')
+  expect(dialog.textContent).not.toMatch(/prices.A.seeder|派发依据/)
+  expect(dialog.querySelectorAll('.dagNode')).toHaveLength(3)
+  expect(dialog.querySelectorAll('path[stroke-dasharray]')).toHaveLength(2)
+  expect(net.handle.mock.calls.some(([url]) => url.includes('/dispatch?'))).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: '关闭任务 DAG' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('stops projection at a masked neighbor and omits parents outside the selected range', async () => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+  }
+  const masked = { ...actual, key: tomorrow.seeder, group: 'hidden', masked: true, candidate_parents: [actual.key] }
+  const absent = { ...taskKey, task_instance_id: 'unavailable' }
+  const plan = { ...tomorrow, parents: [masked.key, absent] }
+  openGrid('anchor', [actual, masked], [plan, { ...tomorrow, key: { ...taskKey, task_instance_id: 'other' } }])
+  fireEvent.click(await screen.findByRole('button', { name: 'valuation.A 2026-02-10 待 Seed' }))
+  fireEvent.click(await screen.findByRole('button', { name: '计划推算' }))
+  const dialog = await screen.findByRole('dialog', { name: '任务 DAG' })
+  expect(dialog.querySelectorAll('.dagNode')).toHaveLength(2)
+  expect(dialog.querySelectorAll('.dagNode:disabled')).toHaveLength(1)
+  expect(dialog.textContent).not.toMatch(/hidden|other|unavailable/)
+})
+
 it('distinguishes the predicted immediate Seeder from a failed or cancelled predecessor', async () => {
   const net = openGrid('anchor', [actual], [])
   const next = {

@@ -18,6 +18,62 @@ function showPage(hash = 'page=tasks') {
 
 const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }))
 
+const historicalLink = 'page=tasks&id=quotes&date=2026-02-06&source=run-a&run=44'
+const priceRun = { ...initialRun, key: fridayKey, execution_id: 44, execution_number: 3, state: 'Success', inputs: [] }
+const hiddenInstance = () => Response.json({ code: 'unknown_instance' }, { status: 404 })
+
+it.each(['hidden', 'limited'])('opens a permitted execution when the replacement is %s', async (scope) => {
+  const net = showPage(historicalLink)
+  net.data['instances/detail'] =
+    scope === 'hidden' ? hiddenInstance() : { ...taskRow, key: fridayKey, version: 1, limited: true }
+  net.data.executions = { ...observed, items: [priceRun, { ...priceRun, execution_id: 45, execution_number: 4 }] }
+  await screen.findByRole('button', { name: '复盘本次派发' })
+  expect(screen.getByText(/v0.*#3.*44/)).toBeTruthy()
+  expect(screen.getByText('Success', { selector: '.badge' })).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByRole('button', { name: '取消执行' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '级联重跑' })).toBeNull()
+  await screen.findByText('ABC')
+  expect(net.handle.mock.calls.filter(([p]) => p.includes('/logs')).every(([p]) => p.includes('/44/'))).toBe(true)
+  net.data.executions = { ...observed, items: [] }
+  await click('刷新视图')
+  await screen.findByText(/找不到指定执行/)
+  expect(screen.queryByText('ABC')).toBeNull()
+  expect(screen.queryByRole('button', { name: '复盘本次派发' })).toBeNull()
+})
+
+it('keeps a version receipt in the permitted folder when the current instance is hidden', async () => {
+  const net = showPage(historicalLink.replace('run=44', 'runVersion=0'))
+  net.data['instances/detail'] = hiddenInstance()
+  net.data.executions = { ...observed, items: [priceRun, { ...priceRun, execution_id: 45, execution_number: 4 }] }
+  await screen.findByText(/v0.*#4.*45/)
+  location.hash = historicalLink.replace('run=44', 'runVersion=1')
+  await screen.findByText(/找不到指定版本 v1/)
+  expect(screen.queryByRole('button', { name: '复盘本次派发' })).toBeNull()
+})
+
+it.each([
+  ['business date', { ...priceRun, key: { ...fridayKey, as_of_date: '2026-02-09' } }],
+  ['task name', { ...priceRun, key: { ...fridayKey, task_instance_id: 'other' } }],
+  ['execution', { ...priceRun, execution_id: 45 }],
+])('rejects a historical link with the wrong %s', async (_, run) => {
+  const net = showPage(historicalLink)
+  net.data['instances/detail'] = hiddenInstance()
+  net.data.executions = { ...observed, items: [run] }
+  await screen.findByText(/找不到指定执行/)
+  expect(screen.queryByRole('button', { name: '复盘本次派发' })).toBeNull()
+  expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
+})
+
+it('rejects a recycled execution ID from another runtime', async () => {
+  const net = showPage(historicalLink)
+  net.data['instances/detail'] = hiddenInstance()
+  net.data.executions = { ...observed, source: 'run-b', items: [priceRun] }
+  await screen.findByText(/运行库已更换/)
+  expect(screen.queryByRole('button', { name: '复盘本次派发' })).toBeNull()
+  expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
+})
+
 function replaceQuotes(net: ReturnType<typeof makeNetwork>) {
   net.data['instances/detail'] = { ...taskRow, key: fridayKey, version: 1, latest_id: 62, active_id: null }
   net.data.executions = {
@@ -46,11 +102,17 @@ it('opens the exact Friday execution used to release Monday valuation even after
 
 it('never falls back to the latest logs if an old execution or version is unavailable', async () => {
   const net = showPage('page=tasks&id=valuation.A&date=2026-02-09&source=run-a&run=499')
+  net.data['instances/detail'] = { ...taskRow, can_recover: true }
+  const cascadeDisabled = () => screen.getByRole('button', { name: '级联重跑' }).hasAttribute('disabled')
   await screen.findByText(/找不到指定执行/)
+  expect(cascadeDisabled()).toBe(true)
   expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
   location.hash = 'page=tasks&id=valuation.A&date=2026-02-09&source=run-a&runVersion=9'
   await screen.findByText(/找不到指定版本 v9/)
+  expect(cascadeDisabled()).toBe(true)
   expect(net.handle.mock.calls.some(([p]) => p.includes('/logs'))).toBe(false)
+  await click(/#2 · v0/)
+  await waitFor(() => expect(cascadeDisabled()).toBe(false))
 })
 
 it('keeps an operator receipt attached to the attempt it affected', async () => {

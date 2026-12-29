@@ -1,6 +1,8 @@
 """Exercise both HTTP servers over a fault-injecting transport."""
 
 from contextlib import AsyncExitStack
+from time import monotonic
+from unittest.mock import patch
 
 import httpx
 from rpc_examples import make_configs
@@ -49,6 +51,10 @@ async def run_scenario(root, scenario):
     settings, worker, operator = make_configs(root)
     wire = WireFaults()
     async with AsyncExitStack() as stack:
+        # These hosts have no background heartbeat. Only explicit scenario steps
+        # expire a lease, never wall time spent compiling a business calendar.
+        clock = stack.enter_context(patch("seedrail_scheduler.rpc.worker_sessions.time"))
+        clock.monotonic.return_value = monotonic()
         runtime = stack.enter_context(ServiceRuntime(settings.database))
         host = stack.enter_context(LocalWorker(worker.root, worker.name, worker.capacity))
         client = await stack.enter_async_context(

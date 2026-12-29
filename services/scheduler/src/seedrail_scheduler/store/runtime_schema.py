@@ -1,6 +1,7 @@
 """Create a versioned SQLite WAL database without resetting existing application data."""
 
 import sqlite3
+import time
 from pathlib import Path
 
 SCHEMA = """
@@ -55,9 +56,43 @@ CREATE TABLE operator_receipts (
 CREATE TABLE temporary_owners (
     task TEXT, day TEXT, principal TEXT NOT NULL, PRIMARY KEY(task,day));
 PRAGMA application_id=1397902412;
-PRAGMA user_version=5;
+PRAGMA user_version=6;
 COMMIT;
 """
+
+
+def read_schema_version(path: Path) -> tuple[sqlite3.Connection, int]:
+    """Reopen the initial connection after a transient SQLite recovery truncate failure.
+
+    A hard exit on Windows can leave SQLite unable to truncate a mapped file
+    on the next schema read. Never repeat application writes or schema setup.
+
+    :param path: Local runtime database under the Scheduler's ownership lock.
+    :returns: An open connection and the observed schema version.
+    :raises sqlite3.Error: The first read failed persistently or for another reason.
+    """
+    delays = iter((0.03, 0.08, 0.2, 0.5, 1.0))
+    db = sqlite3.connect(path, isolation_level=None)
+    while True:
+        try:
+            return db, db.execute("PRAGMA user_version").fetchone()[0]
+        except BaseException as error:
+            db.close()
+            delay = next(delays, None)
+            if (
+                isinstance(error, sqlite3.OperationalError)
+                and getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_IOERR_TRUNCATE
+                and delay is not None
+            ):
+                time.sleep(delay)
+                # A missing database on retry must never look like a fresh install.
+                db = sqlite3.connect(
+                    path.resolve().as_uri() + "?mode=rw", uri=True, isolation_level=None
+                )
+                continue
+            name = getattr(error, "sqlite_errorname", type(error).__name__)
+            error.add_note(f"Cannot read the Scheduler schema at {path}. Error: {name}.")
+            raise
 
 
 def open_database(path: Path) -> sqlite3.Connection:
@@ -68,11 +103,10 @@ def open_database(path: Path) -> sqlite3.Connection:
     :raises sqlite3.Error: SQLite cannot open the file or initialize the schema.
     :raises ValueError: The file has an unknown schema or cannot use WAL.
     """
-    db = sqlite3.connect(path, isolation_level=None)
+    db, version = read_schema_version(path)
     try:
-        version = db.execute("PRAGMA user_version").fetchone()[0]
         identity = db.execute("PRAGMA application_id").fetchone()[0]
-        if (identity, version) != (1397902412, 5) and (
+        if (identity, version) != (1397902412, 6) and (
             identity or version or db.execute("SELECT 1 FROM sqlite_master").fetchone()
         ):
             raise ValueError(

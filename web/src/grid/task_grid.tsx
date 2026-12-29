@@ -259,9 +259,12 @@ export function TaskGrid({ route: r }: { route: RouteState }) {
         )}
       </div>
       <GridInspector
-        key={focus}
+        key={JSON.stringify([focus, !!selected, plans.has(focus), data?.source, data?.access_stamp])}
+        cells={all}
+        truncated={data?.truncated || data?.forecasts_truncated}
         selected={selected}
         source={data?.source || r.source}
+        limit={r.limit || '600'}
         expand={dynamic ? r.expand : ''}
         onInspect={() => showCell(selected!.key, true)}
       />

@@ -8,6 +8,7 @@ export type GridCell = {
   group: string
   version: number
   attempts?: number | null
+  latest_id?: number | null
   total_attempts?: number | null
   state_changed_at?: string | null
   retry_at?: string | null

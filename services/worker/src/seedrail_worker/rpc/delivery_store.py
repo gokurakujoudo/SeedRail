@@ -82,6 +82,14 @@ class DeliveryStore:
         """
         health = self.host.read_health()
         with closing(open_store(self.root)) as db:
+            db.execute("BEGIN")
+            unconfirmed = tuple(
+                (row[0], row[1], row[2])
+                for row in db.execute(
+                    "SELECT source,eid,json_extract(request,'$.dispatch_seq') FROM executions "
+                    "WHERE revision>confirmed ORDER BY rowid"
+                )
+            )
             active = tuple(
                 (order.source, order.execution_id, order.dispatch_seq)
                 for row in db.execute("SELECT request FROM executions WHERE done=0")
@@ -100,7 +108,8 @@ class DeliveryStore:
             health=health,
             tags=self.settings.tags,
             active=active,
-            pending=len(records),
+            pending=len(unconfirmed),
+            unconfirmed=unconfirmed,
         ), records
 
     def confirm_reports(self, receipts: dict[str, int]) -> None:

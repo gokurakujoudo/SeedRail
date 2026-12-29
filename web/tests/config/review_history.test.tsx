@@ -21,8 +21,8 @@ const round = {
   cause: 'open',
   samples: [],
   checks: [
-    { attempt: 1, checker: '0.0.13', results: [approved] },
-    { attempt: 2, checker: '0.0.13', results: [approved] },
+    { attempt: 1, checker: '0.0.14', results: [approved] },
+    { attempt: 2, checker: '0.0.14', results: [approved] },
   ],
   events: [{ id: 11, action: 'approve', actor: 'Zoe', data: { trial: 'formal:1:0', message: '已确认收市', policy } }],
 }

@@ -27,29 +27,25 @@ class GridQueries(RuntimeViews):
         scope: GridScope,
         versions: list[TaskInstance],
         detail: bool = False,
-    ) -> Iterator[tuple[int | None, DependencyEvidence]]:
+    ) -> Iterator[tuple[int, DependencyEvidence]]:
         """Show only the dispatch evidence of the execution that owns the cell.
 
         :param scope: Access checks and displayed boundaries for this observation.
         :param versions: Selected versions of one visible logical task.
         :param detail: Whether the caller can inspect the current task's executions.
-        :yields: The consumer execution ID and its upstream fact. A missing ID
-            permits a link only, without execution details.
+        :yields: A consumer ID and input only when both endpoints allow details.
         """
         reader = scope.reader
         task = versions[-1]
         key = task.spec.key
         eid = task.attempts[-1]
         for fact in self.engine.executions[eid].inputs:
-            if reader.permits_key(fact.key) and reader.permits_key(
-                fact.key, fact.task_instance_version
+            if (
+                detail
+                and reader.permits_key(fact.key)
+                and reader.permits_evidence(fact.key, fact.task_instance_version)
             ):
-                yield eid if detail else None, fact
-            elif (
-                fact.key in scope.masked
-                and fact.task_instance_version == self.engine.tasks[fact.key].task_instance_version
-            ):
-                yield None, fact
+                yield eid, fact
             else:
                 scope.restricted.add(key)
 
@@ -77,19 +73,21 @@ class GridQueries(RuntimeViews):
         used: set[InstanceKey] = set()
         facts: deque[dict[str, Any]] = deque(maxlen=51)
         detail = key not in scope.masked and reader.permits_task(task, True)
+        # Announce restricted evidence even before dispatch, regardless of which source wins.
+        if incoming and (not detail or any(not reader.permits_evidence(p) for p in incoming)):
+            scope.restricted.add(key)
         versions = self.engine.versions[key]
         for eid, fact in self.iterate_inputs(scope, versions, detail):
             if dynamic and fact.key not in scope.parents[key]:
                 continue
             used.add(fact.key)
-            if eid is not None:
-                facts.append(
-                    dict(
-                        run=eid,
-                        execution_number=self.engine.executions[eid].attempt,
-                        input=self.describe_input(fact),
-                    )
+            facts.append(
+                dict(
+                    run=eid,
+                    execution_number=self.engine.executions[eid].attempt,
+                    input=self.describe_input(fact),
                 )
+            )
         cell: dict[str, Any] = dict(
             key=key,
             state=task.state,
@@ -114,6 +112,7 @@ class GridQueries(RuntimeViews):
             task_id=spec.task_id,
             version=task.task_instance_version,
             attempts=len(task.attempts) if detail else None,
+            latest_id=task.attempts[-1] if detail else None,
             not_before=spec.not_before,
             offset=offset,
             holiday=holiday,

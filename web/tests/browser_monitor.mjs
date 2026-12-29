@@ -56,6 +56,8 @@ async function releaseExecution(name, sequence, id) {
   await fill('操作原因', '核对持仓')
   await button('确认' + name).click()
   const execution = page.getByRole('button', { name: new RegExp('#' + sequence + ' · v0.*Success') })
+  // The Worker starts a real process tree. Wait for the terminal report separately from UI actions.
+  await execution.waitFor({ state: 'visible', timeout: 45000 })
   await execution.click()
   assert.equal(await execution.getAttribute('title'), '全局执行 ID：' + id)
   await page.locator('.logs pre').getByText('组合核对').waitFor()

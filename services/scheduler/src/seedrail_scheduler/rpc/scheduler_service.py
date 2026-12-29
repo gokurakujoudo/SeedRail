@@ -3,7 +3,7 @@
 from typing import Literal
 
 import httpx
-from fastapi import Request
+from fastapi import Depends, Request
 from seedrail_contracts.rpc_messages import (
     LogSlice,
     ReportBatch,
@@ -17,6 +17,7 @@ from seedrail_contracts.task_definitions import CLOSED_STATES
 from seedrail_scheduler.store.service_runtime import ServiceRuntime
 
 from .dispatch_driver import DispatchDriver
+from .maintenance_routes import MaintenanceRoutes
 from .management_routes import ManagementRoutes
 
 
@@ -37,6 +38,8 @@ class SchedulerService:
         self.config = config
         self.client = client
         self.app = make_server()
+        self.app.router.dependencies.append(Depends(self.verify_recovery))
+        MaintenanceRoutes(self.app, self.driver, config)
         self.management = ManagementRoutes(self.driver, config)
         self.management.router.get("/executions/{eid}/logs", response_model=None)(self.read_logs)
         self.app.include_router(self.management.router)
@@ -47,6 +50,17 @@ class SchedulerService:
         self.app.get("/v1/seeds/{submission_id}")(self.lookup_seed)
         self.app.get("/v1/executions/{eid}")(self.read_execution)
         self.app.get("/v1/executions/{eid}/logs", response_model=LogSlice)(self.read_logs)
+
+    async def verify_recovery(self) -> None:
+        """Check replay and withhold stale capacity between dispatch cycles.
+
+        :returns: None when the full journal is readable.
+        :raises sqlite3.Error: The previous rollback still cannot be read.
+        :raises ValueError: The saved decisions cannot be reproduced.
+        """
+        self.driver.engine.ensure_recovered()
+        for name in self.driver.find_silent_workers(self.config.silence):
+            self.driver.engine.revoke_capacity(name)
 
     def verify_worker(self, request: Request, name: str) -> None:
         """Authenticate against the configured endpoint, never a supplied URL.

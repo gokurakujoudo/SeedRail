@@ -8,7 +8,6 @@ import {
   openTask,
   RouteState,
   showText,
-  showEvidence,
   describeRequirement,
   describeObservation,
   showExecution,
@@ -19,13 +18,12 @@ import {
   useSnapshot,
   ViewPage,
 } from './desk_client'
-import { RepairLinks } from './repair_links'
-import { TaskDefinition, usePinnedRun } from './task_definition'
+import { usePinnedRun } from './task_definition'
 import { VersionComparison } from './version_comparison'
+import { ExecutionDetails } from './execution_details'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel } from './execution_panel'
 import { CascadeLauncher } from './recovery/cascade_workspace'
-import { ExecutionOutcome, ExecutionOutput } from './execution_outcome'
 import './execution_history.css'
 
 function DependencyList({
@@ -83,7 +81,7 @@ export function TaskDetail({
   }
   const args = new URLSearchParams(task)
   const current = useSnapshot<TaskRecord>('instances/detail?' + args, source)
-  const historyView = useSnapshot<ViewPage<ExecutionFact>>('executions?' + args, source)
+  const historyView = useSnapshot<ViewPage<ExecutionFact & { key: TaskKey }>>('executions?' + args, source)
   const t = current.error ? undefined : current.data
   const overview = !route.grid && route.overviewBack?.startsWith('page=overview&') ? route.overviewBack : ''
   React.useEffect(() => {
@@ -91,14 +89,23 @@ export function TaskDetail({
       changeView({ ...Object.fromEntries(new URLSearchParams(overview)), notice: 'changed' })
     }
   }, [t, route.seenVersion, overview])
-  const runs = historyView.error ? undefined : historyView.data?.items
+  // Replacing a task in another folder can leave only its earlier executions visible.
+  const hidden = current.error && 'code' in current.error && current.error.code === 'unknown_instance'
+  const archiveOnly = !!(route.run || route.runVersion) && (t?.limited || hidden)
+  const history = historyView.error ? undefined : historyView.data?.items
+  const runs = archiveOnly
+    ? history?.filter(
+        ({ key }) => key?.task_instance_id === task.task_instance_id && key.as_of_date === task.as_of_date,
+      )
+    : history
   const run = usePinnedRun(runs, route)
   const displayRun = (id: number) => {
     const match = runs?.find((item) => item.execution_id === id)
     const version = match && match.version !== t?.version ? 'v' + match.version + ' · ' : ''
     return version + showExecution(match?.execution_number)
   }
-  const error = current.error || historyView.error
+  const error = historyView.error || (!archiveOnly && current.error)
+  const controlsDisabled = !!error || stale || !run
   const missing = t?.decision?.evidence.filter((fact) => !fact.state) || []
   const follow = (key: TaskKey, evidence?: InputFact) =>
     openTask(
@@ -128,7 +135,25 @@ export function TaskDetail({
         </button>
       )}
       {error && <p role="alert">数据未更新 · {error.message}</p>}
-      {t && (
+      {archiveOnly &&
+        runs &&
+        !stale &&
+        (run ? (
+          <>
+            <div className="line">
+              <h2>{task.task_instance_id}</h2>
+              <StatusBadge state={run.state} />
+            </div>
+            <p className="muted">
+              {task.as_of_date} · v{run.version} {showExecution(run.execution_number)} · ID {run.execution_id}
+            </p>
+            <p className="notice">当前版本详情不可见。这里只显示所选执行的历史记录。</p>
+            <ExecutionDetails run={run} source={source} follow={follow} stale={false} readOnly />
+          </>
+        ) : (
+          <p role="alert">{route.run ? '找不到指定执行' : '找不到指定版本 v' + route.runVersion}，请核对查看权限。</p>
+        ))}
+      {!archiveOnly && t && (
         <>
           <div className="line">
             <h2>{task.task_instance_id}</h2>
@@ -223,11 +248,11 @@ export function TaskDetail({
               <ControlPanel
                 key={'control/' + source + String(args)}
                 task={t}
-                disabled={!!error || stale || !run}
+                disabled={controlsDisabled}
                 stopping={!!runs?.some((e) => e.stop_pending)}
               />
               {t.can_recover && (
-                <CascadeLauncher key={source + String(args)} task={task} source={source} disabled={stale || !!error} />
+                <CascadeLauncher key={source + String(args)} task={task} source={source} disabled={controlsDisabled} />
               )}
               <div className="line">
                 <h3>
@@ -259,38 +284,7 @@ export function TaskDetail({
                     </button>
                   ))}
               </div>
-              {run && (
-                <>
-                  <RepairLinks run={run} source={source} disabled={stale || !!error} />
-                  <TaskDefinition run={run} source={source} />
-                  <ExecutionOutcome run={run} />
-                  <p>
-                    开始 {showTime(run.started_at)}　结束 {showTime(run.finished_at)}
-                  </p>
-                  {run.assignments.length > 0 && (
-                    <p>派发记录　{run.assignments.map((a) => a.dispatch_seq + ' / ' + a.worker).join(' → ')}</p>
-                  )}
-                  {!run.inputs.length && !run.restricted && (
-                    <small>{run.manual_action ? '人工绕过依赖' : run.dispatched_at ? '无依赖' : '尚未派发'}</small>
-                  )}
-                  {run.inputs.length > 0 && (
-                    <>
-                      <h3>首次放行证据</h3>
-                      {run.inputs.map((e, i) => (
-                        <button
-                          key={i}
-                          title={executionTitle(e.execution_id)}
-                          className="upstream"
-                          onClick={() => follow(e.key, e)}
-                        >
-                          {e.key.task_instance_id} · {e.key.as_of_date} · {showEvidence(e)}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {!error && !stale ? <ExecutionOutput run={run} source={source} /> : <small>日志不可用或未授权</small>}
-                </>
-              )}
+              {run && <ExecutionDetails run={run} source={source} follow={follow} stale={stale || !!error} />}
             </>
           )}
         </>

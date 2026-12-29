@@ -26,6 +26,7 @@ from ..seeding.seed_service import SeedService
 from .action_inputs import ActionInput
 from .browser_requests import BrowserRequests
 from .grid_forecast import enrich_grid
+from .grid_registrations import derive_reference
 from .overview_service import enrich_overview
 from .recovery_actions import route_recovery
 
@@ -79,6 +80,7 @@ class ManagementService(BrowserRequests):
             "workers",
             "executions",
             "executions/{eid:int}",
+            "executions/{eid:int}/dispatch",
             "executions/{eid:int}/logs",
             "audit",
             "operations/{request_id}",
@@ -108,12 +110,8 @@ class ManagementService(BrowserRequests):
         :raises sqlite3.Error: The review journal could not be read.
         """
         await super().run_cycle()
-        if (
-            not self.config_service.checks.lock.locked()
-            and self.store.db.execute(
-                "SELECT 1 FROM review_checks WHERE status='pending' LIMIT 1"
-            ).fetchone()
-        ):
+        pending = "SELECT 1 FROM review_checks WHERE status='pending' LIMIT 1"
+        if not self.config_service.checks.lock.locked() and self.db.execute(pending).fetchone():
             await self.config_service.checks.finish_checks()
 
     async def handle_request(self, request: Request) -> dict[str, object] | JSONResponse:
@@ -269,11 +267,9 @@ class ManagementService(BrowserRequests):
             limit = int(params.get("limit", "65536"))
             if offset < 0 or not 1 <= limit <= 262144:
                 raise ProtocolError("invalid_range", 422)
+            query = urlencode(dict(access=access))
             authorized = await self.call_scheduler(
-                "executions/"
-                + str(request.path_params["eid"])
-                + "?"
-                + urlencode(dict(access=access))
+                f"executions/{request.path_params['eid']}?{query}"
             )
             if self.sessions.check_request(request) != user:
                 raise ProtocolError("grants_changed", 403)
@@ -295,6 +291,8 @@ class ManagementService(BrowserRequests):
         result = await self.call_scheduler(path + "?" + urlencode(params))
         if path == "grid":
             await enrich_grid(self.db, user, result, params, self.seed_service.delivery)
+        if path.endswith("/dispatch"):
+            result["access_stamp"] = derive_reference(user.principal, access)
         if path == "overview":
             enrich_overview(self.db, user, result)
         return result

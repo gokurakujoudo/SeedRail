@@ -1,5 +1,11 @@
 import { appendPoint, arrangeLayers, type LayerPoint } from './dag_layers'
 import { getId, type GridCell } from './grid_order'
+import type { TaskKey } from '../desk_client'
+
+// One business key can refer to several attempts in the same historical graph.
+export function getVertexId(key: TaskKey & { execution_id?: number | null }) {
+  return key.execution_id ? 'run/' + key.execution_id : getId(key)
+}
 
 export const nodeWidth = 172
 export const nodeHeight = 64
@@ -166,7 +172,7 @@ function bendSpan(x: number, y: number, xx: number, yy: number) {
 
 export function layoutTasks(cells: GraphVertex[], width = nodeWidth, height = nodeHeight) {
   const nodes: TaskNode[] = cells.map((cell) => ({
-    id: getId(cell.key),
+    id: getVertexId(cell.key),
     cell,
     inputs: [],
     outputs: [],
@@ -177,10 +183,10 @@ export function layoutTasks(cells: GraphVertex[], width = nodeWidth, height = no
   const lookup = new Map(nodes.map((n) => [n.id, n]))
   const edges: TaskEdge[] = []
   for (const to of nodes) {
-    const evidence = new Set(to.cell.evidence_parents.map(getId))
-    const current = new Set(to.cell.candidate_parents.map(getId))
+    const evidence = new Set(to.cell.evidence_parents.map(getVertexId))
+    const current = new Set(to.cell.candidate_parents.map(getVertexId))
     for (const key of to.cell.parents) {
-      const from = lookup.get(getId(key))
+      const from = lookup.get(getVertexId(key))
       if (!from) continue
       const edge = { from, to, used: evidence.has(from.id), current: current.has(from.id), back: false, path: '' }
       from.outputs.push(edge)

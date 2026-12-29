@@ -9,12 +9,15 @@ from seedrail_contracts.task_definitions import FAILURE_GROUP, SUCCESS_GROUP, In
 from seedrail_scheduler.domain.frame_events import SchedulerFrame
 from seedrail_scheduler.domain.status_events import HookTopic
 
+from .dispatch_history import DispatchHistory
+
 
 @dataclass
 class OverviewIndex:
     """Rebuild business facts on replay and keep machine timings local to this process.
 
     :param alerts: Unresolved incidents in event order with their original version.
+    :param history: First dispatch observations and reverse links to consumers.
     :param receipts: First committed terminal observation per execution.
     :param replaced: System stops distinguished from operator corrections.
     :param frames: Number of committed frames, excluding idle clocks and input rows.
@@ -27,6 +30,7 @@ class OverviewIndex:
     )
     receipts: dict[int, datetime] = field(default_factory=dict[int, datetime])
     replaced: set[int] = field(default_factory=set[int])
+    history: DispatchHistory = field(default_factory=DispatchHistory)
     frames: int = 0
     samples: deque[tuple[datetime, float, float]] = field(default_factory=lambda: deque(maxlen=120))
     last: tuple[int, datetime] | None = None
@@ -46,6 +50,7 @@ class OverviewIndex:
             self.samples.append(
                 (datetime.now(UTC), (stop - start) / 1e6, (perf_counter_ns() - stop) / 1e6)
             )
+        self.history.index_dispatches(frame, revision)
         self.frames += 1
         self.last = revision, frame.at
         for attempt in frame.completed:

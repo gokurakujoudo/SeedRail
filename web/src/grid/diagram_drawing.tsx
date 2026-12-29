@@ -2,7 +2,7 @@ import React, { useId } from 'react'
 import { ExternalLink, Plus } from 'lucide-react'
 import { showTime, type TaskKey } from '../desk_client'
 import { getId } from './grid_order'
-import { type layoutTasks, nodeHeight, nodeWidth } from './dag_layout'
+import { getVertexId, type layoutTasks, nodeHeight, nodeWidth } from './dag_layout'
 
 export type DiagramItem = {
   key: TaskKey
@@ -23,6 +23,8 @@ export type DiagramItem = {
   title?: string
   label?: string
   phase?: string
+  relations?: Map<string, () => void>
+  highlighted?: string
 }
 
 export const colors = {
@@ -43,7 +45,10 @@ export function measureCards(nodes: DiagramItem[]) {
     columns = Math.max(count, columns)
   }
   return {
-    width: Math.max(nodeWidth, Math.min(44, columns) * 8 + 24 + (nodes.some(canOpen) ? 22 : 0)),
+    width: Math.max(
+      nodes.some((item) => item.relations) ? 260 : nodeWidth,
+      Math.min(44, columns) * 8 + 24 + (nodes.some(canOpen) ? 22 : 0),
+    ),
     height: nodeHeight + Math.max(0, Math.ceil(columns / 44) - 1) * 17,
   }
 }
@@ -144,10 +149,10 @@ function DiagramButton({
 
 export const DiagramDrawing = React.memo(function DiagramDrawing({ plan, nodes, focus, selectNode }: DiagramProps) {
   const marker = useId().replaceAll(':', '')
-  const byId = new Map(nodes.map((node) => [getId(node.key), node]))
+  const byId = new Map(nodes.map((node) => [getVertexId(node.key), node]))
   return (
     <>
-      <svg width={plan.width} height={plan.height} aria-hidden="true">
+      <svg width={plan.width} height={plan.height}>
         <defs>
           {Object.entries(colors).map(([name, color]) => (
             <marker
@@ -166,6 +171,8 @@ export const DiagramDrawing = React.memo(function DiagramDrawing({ plan, nodes, 
         </defs>
         {plan.edges.map(({ from, to, back, used, path }) => {
           const recent = byId.get(to.id)?.recent
+          const inspect = byId.get(to.id)!.relations?.get(from.id)
+          const highlighted = byId.get(to.id)!.highlighted === from.id
           const direction = recent
             ? !used
               ? 'candidate'
@@ -181,7 +188,7 @@ export const DiagramDrawing = React.memo(function DiagramDrawing({ plan, nodes, 
                   : 'other'
           return (
             <g key={JSON.stringify([from.id, to.id])} fill="none" strokeLinejoin="round">
-              <path d={path} stroke="#f8fbfa" strokeWidth="5" />
+              <path d={path} stroke={highlighted ? '#c5dcfd' : '#f8fbfa'} strokeWidth={highlighted ? 10 : 5} />
               <path
                 d={path}
                 data-direction={direction}
@@ -190,6 +197,23 @@ export const DiagramDrawing = React.memo(function DiagramDrawing({ plan, nodes, 
                 strokeDasharray={used ? undefined : '5 4'}
                 markerEnd={`url(#${marker}${direction})`}
               />
+              {inspect && (
+                <path
+                  className="dagHit"
+                  d={path}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={highlighted}
+                  aria-label={'定位条件 ' + byId.get(from.id)!.label + ' → ' + byId.get(to.id)!.label}
+                  onClick={inspect}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      inspect()
+                    }
+                  }}
+                />
+              )}
             </g>
           )
         })}

@@ -10,12 +10,13 @@ export function openDocument(route: RouteState) {
   return true
 }
 
-export function openInstance(key: TaskKey, source: string, version?: number) {
+export function openInstance(key: TaskKey, source: string, version?: number, execution?: number) {
   return openDocument({
     page: 'tasks',
     id: key.task_instance_id,
     date: key.as_of_date,
     source,
+    ...(execution ? { run: String(execution) } : {}),
     runVersion: version == null ? '' : String(version),
   })
 }

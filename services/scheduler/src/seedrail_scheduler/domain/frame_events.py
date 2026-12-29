@@ -6,8 +6,10 @@ from datetime import datetime
 from seedrail_contracts.seed_batches import ImportReceipt
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 
+from .dispatch_observations import CandidateObservation
 from .execution_records import DependencyDecision, SchedulerEvent, TaskExecution
 from .status_events import StatusEvent
+from .worker_events import MaintenanceControl
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,7 @@ class SchedulerFrame:
     :param changes: Instance transitions in processing order.
     :param evaluations: Dependency decisions made during this frame.
     :param dispatches: New worker reservations.
+    :param observations: All candidates for each new execution's first reservation.
     :param reconcile: Attempts requiring worker confirmation.
     :param completed: Attempts closed with their own outcomes.
     :param rejected: Inputs that the scheduler declined to apply.
@@ -62,6 +65,7 @@ class SchedulerFrame:
     :param notifications: Execution and instance events in creation order.
     :param control_errors: One result per control, empty for accepted actions.
     :param next_at: Next scheduled event time, if any.
+    :param maintenance: Maintenance decision committed by this frame, if any.
     """
 
     at: datetime
@@ -71,6 +75,9 @@ class SchedulerFrame:
         default_factory=dict[InstanceKey, DependencyDecision]
     )
     dispatches: list[TaskExecution] = field(default_factory=list[TaskExecution])
+    observations: dict[int, tuple[CandidateObservation, ...]] = field(
+        default_factory=dict[int, tuple[CandidateObservation, ...]]
+    )
     reconcile: list[int] = field(default_factory=list[int])
     completed: list[TaskExecution] = field(default_factory=list[TaskExecution])
     rejected: list[str] = field(default_factory=list[str])
@@ -82,3 +89,4 @@ class SchedulerFrame:
     control_errors: list[str] = field(default_factory=list[str])
     next_at: datetime | None = None
     notifications: list[StatusEvent] = field(default_factory=list[StatusEvent])
+    maintenance: MaintenanceControl | None = None

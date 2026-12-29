@@ -73,6 +73,7 @@ dialog.taskDag {
 }
 .dagViewport {
   flex: 1;
+  min-width: 0;
   position: relative;
   min-height: 0;
   overflow: clip;
@@ -81,6 +82,22 @@ dialog.taskDag {
   user-select: none;
   cursor: grab;
   background: radial-gradient(#dce6e1 0.8px, transparent 1px) center/18px 18px #f8fbfa;
+}
+.dagContent {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.dagHit {
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.dagHit:hover,
+.dagHit:focus-visible {
+  stroke: #1d63c829;
+  outline: none;
 }
 .dagViewport:active,
 .dagViewport:active .dagNode {
