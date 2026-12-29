@@ -20,13 +20,13 @@ type TraceGraphProps = {
 function collectObservations(data: DecisionPage) {
   const notes = new Map<string, string[]>()
   for (const node of data.items) {
-    if (node.varied && !node.masked) notes.set(getVertexId(getObservationKey(node)), [])
+    if (!node.masked) notes.set(getVertexId(getObservationKey(node)), [])
   }
   for (const node of data.items) {
     if (node.masked) continue
     for (const parent of node.parents) {
       const rows = notes.get(getVertexId(getObservationKey(parent)))
-      if (!rows) continue
+      if (!rows || parent.observed_state === undefined) continue
       const state = [parent.observed_state, parent.switching && '换版中'].filter(Boolean).join(' · ') || '未登记'
       rows.push([node.key.task_instance_id, node.key.as_of_date, 'ID ' + node.execution_id, state].join(' · '))
     }
@@ -59,10 +59,16 @@ export function DispatchGraph({ visit, data, goTo, goBack, setPage, onClose }: T
       })
     }
     const observations = notes.get(getVertexId(getObservationKey(node)))
-    const state = node.varied ? '多次观察不同' : !masked && node.switching ? '换版中' : (node.state ?? '未登记')
+    const state =
+      node.varied && node.state == null
+        ? '多次观察不同'
+        : !masked && node.switching
+          ? '换版中'
+          : (node.state ?? '未登记')
+    const variation = node.varied && node.state != null ? '多次观察不同' : ''
     const identity =
       !masked && version != null ? 'v' + version + (run ? ' ' + showExecution(execution_number ?? undefined) : '') : ''
-    const label = [key.task_instance_id, key.as_of_date, identity, state].filter(Boolean).join(' ')
+    const label = [key.task_instance_id, key.as_of_date, identity, state, variation].filter(Boolean).join(' ')
     const when = !masked && historical && dispatched_at ? '首派 ' + showTime(dispatched_at) : ''
     return {
       key: getObservationKey(node),
@@ -79,7 +85,7 @@ export function DispatchGraph({ visit, data, goTo, goBack, setPage, onClose }: T
       state,
       label,
       title: [[label, when].filter(Boolean).join(' · '), ...(observations ?? [])].join('\n'),
-      caption: when,
+      caption: [when, variation].filter(Boolean).join(' · '),
     }
   })
   return (

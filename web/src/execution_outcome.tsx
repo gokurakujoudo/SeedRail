@@ -50,7 +50,15 @@ export function DispatchSummary({ run }: { run: ExecutionFact }) {
         <p>派发记录　{run.assignments.map((a) => a.dispatch_seq + ' / ' + a.worker).join(' → ')}</p>
       )}
       {!run.inputs.length && !run.restricted && (
-        <small>{!run.assignments.length ? '尚未派发' : run.manual_action ? '人工绕过依赖' : '无依赖'}</small>
+        <small>
+          {!run.assignments.length
+            ? '尚未派发'
+            : run.manual_action
+              ? '人工绕过依赖'
+              : run.definition && !run.definition.depends
+                ? '无依赖'
+                : '未采用依赖'}
+        </small>
       )}
     </>
   )

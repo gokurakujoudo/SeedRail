@@ -3,7 +3,7 @@
 from collections import deque
 from dataclasses import dataclass, field
 
-from seedrail_contracts.task_definitions import InstanceKey
+from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.dependencies.condition_trace import explain_conditions
 from seedrail_scheduler.domain.dispatch_observations import CandidateObservation
 from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskExecution
@@ -17,12 +17,26 @@ class GraphNode:
 
     :param fields: Public facts for one historical attempt.
     :param parents: Display edges indexed by key and observed execution.
+    :param observation: Last state and version hold seen by a visible consumer.
     """
 
     fields: dict[str, object]
     parents: dict[tuple[InstanceKey, int | None], dict[str, object]] = field(
         default_factory=dict[tuple[InstanceKey, int | None], dict[str, object]]
     )
+    observation: tuple[TaskState | None, bool] | None = None
+
+    def record_observation(self, state: TaskState | None, switching: bool) -> None:
+        """Compare observations independently of the execution's current result.
+
+        :param state: State the downstream task saw at dispatch.
+        :param switching: Whether the Scheduler was replacing the upstream version.
+        :returns: None. Flag any disagreement among visible consumers.
+        """
+        previous = self.observation
+        self.observation = state, switching
+        if previous is not None and previous != self.observation:
+            self.fields["varied"] = True
 
 
 class DispatchGraph:
@@ -135,12 +149,9 @@ class DispatchGraph:
         if target not in self.nodes and len(self.nodes) >= self.cells:
             self.truncated = True
         else:
-            # Different consumers can observe the same execution at different times.
             node = self.nodes.setdefault(target, GraphNode(fields.copy()))
-            if node.fields["state"] != observed.state or node.fields.get("switching") != fields.get(
-                "switching"
-            ):
-                node.fields["varied"] = True
+            node.record_observation(observed.state, observed.switching and visible)
+            if node.fields.get("varied") and eid != self.root.execution_id:
                 node.fields["state"] = None
             edge = consumer.parents.setdefault(
                 target,
@@ -222,10 +233,12 @@ class DispatchGraph:
         """
         pending = deque([self.root.execution_id])
         queued = set(pending)
+        consumers: dict[int, GraphNode] = {}
         while pending:
-            parent = pending.popleft()
-            key = self.engine.executions[parent].key
-            for eid in self.history.consumers.get(parent, ()):
+            upstream = pending.popleft()
+            for eid in self.history.consumers.get(upstream, ()):
+                if eid in consumers:
+                    continue
                 item = self.engine.executions[eid]
                 task = self.engine.versions[item.key][item.task_instance_version]
                 if not self.reader.permits_task(task, True):
@@ -234,13 +247,31 @@ class DispatchGraph:
                 if target not in self.nodes and len(self.nodes) >= self.cells:
                     self.truncated = True
                     break
-                node = self.nodes.setdefault(target, GraphNode(self.describe_node(item)))
-                node.parents[key, parent] = dict(
-                    key=key, execution_id=parent, used=True, offset=None
-                )
-                if eid not in queued and item.key.as_of_date == self.root.key.as_of_date:
+                node = consumers[eid] = self.nodes.setdefault(target, GraphNode({}))
+                node.fields.update(self.describe_node(item))
+                node.fields.pop("switching", None)
+                if item.key.as_of_date == self.root.key.as_of_date:
                     queued.add(eid)
                     pending.append(eid)
+
+        # Read each visible consumer's inputs once. A full graph can still have
+        # edges between visible attempts, including parents reached by a later path.
+        for eid, node in consumers.items():
+            for fact in self.engine.executions[eid].inputs:
+                parent = fact.execution_id
+                assert parent is not None
+                if parent not in queued:
+                    continue
+                target = fact.key, parent
+                self.nodes[target].record_observation(fact.state, False)
+                node.parents[target] = dict(
+                    key=fact.key,
+                    execution_id=parent,
+                    used=True,
+                    offset=None,
+                    observed_state=fact.state,
+                    switching=False,
+                )
 
     def export_nodes(self) -> list[dict[str, object]]:
         """Remove all offsets when a partial condition tree would reveal hidden branches.

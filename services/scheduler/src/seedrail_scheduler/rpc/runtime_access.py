@@ -97,6 +97,22 @@ class RuntimeAccess:
         target = task if version is None else self.engine.versions[key][version]
         return self.permits_task(target, True)
 
+    def permits_conditions(self, task: TaskInstance, eid: int) -> bool:
+        """Authorize every candidate, including unused inputs, at its observed version.
+
+        :param task: Definition ordering the dependency leaves.
+        :param eid: Execution whose first dispatch fixes those versions.
+        :returns: Whether the entire condition tree can be shown.
+        """
+        keys = iterate_targets(task.spec.depends)
+        record = self.engine.overview.history.dispatches.get(eid)
+        if not record:
+            return all(self.permits_evidence(key) for key in keys)
+        return all(
+            self.permits_evidence(key, item.version)
+            for key, item in zip(keys, record.candidates, strict=True)
+        )
+
     def read_task(self, t: TaskInstance) -> dict[str, Any]:
         """Remove unrelated inputs and protected details.
 
@@ -132,17 +148,12 @@ class RuntimeAccess:
             row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=None, limited=True)
             row.update(active_id=None, latest_id=None, correction_count=None)
         else:
-            if any(not self.permits_evidence(k) for k in self.engine.graph.upstream[key]) or any(
+            if not self.permits_conditions(t, t.attempts[-1]) or any(
                 not self.permits_evidence(e.key, e.task_instance_version)
                 for e in (*row["inputs"], *(t.decision.evidence if t.decision else ()))
             ):
-                row.update(
-                    dependencies=None,
-                    decision=None,
-                    inputs=[],
-                    reason="restricted_dependency",
-                    restricted=True,
-                )
+                row.update(dependencies=None, decision=None, inputs=[], restricted=True)
+                row["reason"] = "restricted_dependency"
             row["inputs"] = [self.view.describe_input(fact) for fact in row["inputs"]]
             if "mark_as_success" in row["actions"] or "abolish" in row["actions"]:
                 row["release_candidates"] = self.list_releases(t)
@@ -189,8 +200,7 @@ class RuntimeAccess:
         if temporary or not source:
             row["priority_summary"] = priorities
         else:
-            hidden = any(not self.permits_evidence(k) for k in iterate_targets(spec.depends))
-            row["restricted"] = row["restricted"] or hidden
+            row["restricted"] = row["restricted"] or not self.permits_conditions(task, eid)
             submission = source.submission_id
             if not (submission or "").startswith("desk."):
                 # Offline receipt names are private. Preserve numeric inputs for an exact new form.
@@ -229,9 +239,8 @@ class RuntimeAccess:
                     row["repair_timeout"] = (
                         spec.timeout.total_seconds() if spec.timeout is not None else None
                     )
-        row["repair_links"] = self.list_repairs(
-            self.engine.versions[spec.key][0].attempts[0] if temporary else eid
-        )
+        link_id = self.engine.versions[spec.key][0].attempts[0] if temporary else eid
+        row["repair_links"] = self.list_repairs(link_id)
         return row
 
     def list_repairs(self, eid: int) -> list[dict[str, Any]]:
