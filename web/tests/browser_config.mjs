@@ -1,3 +1,4 @@
+import { verifyDraft, verifyFormal } from './browser_form_evidence.mjs'
 import { verifyHeader } from './compact_headers.mjs'
 import { inspectSearch, inspectVariableLinks } from './config/editor_tools.mjs'
 import { inspectAnnotations } from './config/review_journey.mjs'
@@ -138,11 +139,7 @@ try {
     window.monaco.editor.getModels().some((m) => m.getValue().includes('enabled: False')),
   )
   assert.equal(await button(second, '覆盖保存').isEnabled(), false)
-  await button(alice, '检查并预览').click()
-  await alice.getByLabel('模拟业务日').fill('2026-02-09')
-  await alice.getByLabel(/Portfolio/).fill('A')
-  await button(alice, '运行模拟').click()
-  await alice.getByText(/pricing\("A"\).*模拟任务/).waitFor()
+  const draft = await verifyDraft(alice, button)
   await button(bob, '另存为新支线').click()
   await bob.getByLabel('新支线名').fill('纽约')
   await button(bob, '确认另存为新支线').click()
@@ -223,14 +220,12 @@ try {
   await button(alice, '添加参数').click()
   await alice.getByLabel('参数名 1').fill('portfolio')
   await alice.getByLabel('值 1').fill('"A"')
-  await button(alice, '提交评审').click()
-  await button(alice, '正式检查').click()
-  await alice.locator('.valueGrid [data-delta="new"]').filter({ hasText: 'backup' }).waitFor()
+  const reference = await verifyFormal(alice, button, draft)
   await button(bob, '模板文件').click()
   await button(bob, '配置 PR').click()
   await button(bob, '刷新评审').click()
   await bob.getByRole('button', { name: /伦敦使用备用源/ }).click()
-  await inspectAnnotations(bob)
+  await inspectAnnotations(bob, reference)
   await button(bob, '批准').click()
   await bob.getByText(/有效批准 1 \/ 1/).waitFor()
   bob.once('dialog', (dialog) => dialog.accept())

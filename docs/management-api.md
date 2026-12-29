@@ -1,4 +1,4 @@
-# SeedRail 0.0.14 · Management 本机 API
+# SeedRail 0.0.15 · Management 本机 API
 
 新增只读接口 `GET /v1/executions/{eid}/dispatch`。详见[调用参数、首派证据与分页](dispatch-review.md#只读接口)。生产运行授权仍按任务登记的目录核对，配置查看权限不授予执行复盘权限。
 
@@ -6,7 +6,7 @@
 
 ## 启用并发放个人令牌
 
-1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.14 另建目录，Scheduler 运行库格式为 6，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
+1. 按[本机服务说明](local-rpc.md)安装同版组件。升级时为 0.0.15 另建目录，Scheduler 运行库格式为 6，不迁移旧库。正常重启复用同一组数据库和 Worker 目录。
 2. 启动 Scheduler 前，在 `scheduler.json` 顶层增加 `management_token`，使用独立的随机值，至少 16 个字符。不能复用发布端或任何 Worker 的凭据。省略该项时管理接口关闭。
 3. 在仓库外创建 `C:/SeedRail/management.json`，将下方占位符替换为同一个管理服务凭据。数据库的父目录应已存在。所有服务只监听 `127.0.0.1`。
 

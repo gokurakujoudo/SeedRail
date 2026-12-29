@@ -274,5 +274,5 @@ if __name__ == "__main__":
         sys.modules[__name__], "seedrail_local", "Manage a local SeedRail deployment."
     )
     raise SystemExit(
-        asyncio.run(CliEntrance(group, version="0.0.14").run([sys.executable, *sys.argv]))
+        asyncio.run(CliEntrance(group, version="0.0.15").run([sys.executable, *sys.argv]))
     )

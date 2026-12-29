@@ -1,3 +1,4 @@
+import { verifyRange } from './browser_form_evidence.mjs'
 import assert from 'node:assert/strict'
 
 export async function verifySeeding(page) {
@@ -50,14 +51,7 @@ export async function verifySeeding(page) {
   await page.getByLabel('登记范围').selectOption('range')
   assert.equal(await chart.count(), 0)
   await page.getByLabel('截至业务日').fill('2026-02-09')
-  await click('预览补登记')
-  await page.getByText('3 个业务日').waitFor()
-  assert.equal(await page.locator('.historyTable input[type=checkbox]').count(), 3)
-  assert.ok(await page.getByRole('button', { name: /核对影响/ }).isDisabled())
-  await click('全部保留')
-  await page.getByLabel('换版 2026-02-06 pricing("UK").prices').check()
-  await click('核对影响 · 1 项')
-  await click('确认整批登记')
+  await verifyRange(page, click)
   await page.locator('.batchReceipt').getByText('换版重跑').waitFor()
   assert.notEqual(await batches.inputValue(), first)
   await page.locator('.batchReceipt').getByText('v1', { exact: true }).waitFor()

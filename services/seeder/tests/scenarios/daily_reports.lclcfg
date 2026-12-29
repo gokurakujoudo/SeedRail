@@ -1,0 +1,19 @@
+__LCL_VERSION__: 1
+task_group_template_id: "daily_reports"
+identity_parameters: ["portfolio"]
+parameters.portfolio.type: "str"
+parameters.interpreter.type: "str"
+
+seeder.business_calendar: calendars.ALL_WEEKDAYS
+seeder.argv: seed_next(next_seeder_date)
+seeder.not_before: at_time(as_of_date, "18:00+00:00")
+seeder.initial_state: "Paused"
+seeder.expected_exit_codes: [0]
+
+prices: groups.market_prices(portfolio)
+books: groups.custody_positions(portfolio)
+
+# The report command only prints its arguments.
+tasks.publish.argv: [interpreter, "-IB", "-c", "import sys; print(*sys.argv[1:])", task_id, portfolio, f"{as_of_date}"]
+tasks.publish.expected_exit_codes: [0]
+tasks.publish.depends: prices.close(required=status.Success) & books.close(as_of_date=calendars.ALL_WEEKDAYS.prev_bd(as_of_date), required=status.Success)

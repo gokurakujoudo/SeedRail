@@ -1,5 +1,8 @@
 """Review a ten-day journal from the installed monitor after Scheduler recovery."""
 
+import base64
+import json
+import os
 import socket
 import subprocess
 from contextlib import ExitStack
@@ -13,10 +16,11 @@ from seedrail_management.identity.account_records import AccountRecords
 from service_hosts import await_condition, start_host
 
 
-def test_browse_history(tmp_path):
+def test_browse_history(tmp_path, capsys):
     """Open actual persisted cross-day dispatches in both Grid modes.
 
     :param tmp_path: Test-owned Windows workspace with an isolated runtime.
+    :param capsys: Print the measured lookup and optional cropped screenshots.
     :returns: None.
     :raises AssertionError: Either local endpoint failed to start.
     :raises subprocess.CalledProcessError: Browser observations differ from the replay.
@@ -25,7 +29,7 @@ def test_browse_history(tmp_path):
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
         scheduler, _, client = make_configs(tmp_path)
-    replay_close(scheduler.database)
+    counts, frames = replay_close(scheduler.database)
     desk = ManagementSettings(
         port=port,
         database=tmp_path / "audit.sqlite",
@@ -59,3 +63,17 @@ def test_browse_history(tmp_path):
             check=True,
             timeout=80,
         )
+    report = json.loads((tmp_path / "grid-history.json").read_text(encoding="utf8"))
+    report.update(
+        principal="observer",
+        rights=["audit"],
+        folders="all",
+        replayFrames=frames,
+        replayDispatches=sum(counts.values()),
+    )
+    with capsys.disabled():
+        print("Grid history", json.dumps(report, sort_keys=True), flush=True)
+        if os.environ.get("SEEDRAIL_GRID_SCREENSHOTS") == "1":
+            for name in ("grid", "runs", "dispatch", "current"):
+                image = (tmp_path / f"{name}.png").read_bytes()
+                print("Grid PNG", name, base64.b64encode(image).decode("ascii"), flush=True)

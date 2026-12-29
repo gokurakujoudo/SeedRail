@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
+from browser_evidence import show_forms
 from config_examples import make_change
 from rpc_examples import make_configs
 from scenarios.template_scenario import ROLLOVER
@@ -16,10 +17,11 @@ from seedrail_management.identity.account_records import AccountRecords
 from service_hosts import await_condition, start_host
 
 
-def test_research_portfolios(tmp_path):
+def test_research_portfolios(tmp_path, capsys):
     """Edit and fork as researchers without connecting to a production runtime.
 
     :param tmp_path: Test-owned SQLite library and credentials.
+    :param capsys: Publish the browser observations after the scenario passes.
     :returns: None.
     :raises subprocess.CalledProcessError: The real browser scenario failed.
     """
@@ -92,3 +94,4 @@ def test_research_portfolios(tmp_path):
         assert settlement["template"] == "settlement" and not settlement["active"]
         assert settlement["head"] == rows[5]["version"]
         assert store.db.execute("SELECT count(*) FROM requests").fetchone()[0] == 0
+    show_forms(tmp_path, capsys, "draft", "formal", "trial")

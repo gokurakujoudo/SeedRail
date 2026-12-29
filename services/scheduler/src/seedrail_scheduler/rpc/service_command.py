@@ -121,7 +121,7 @@ def run_command(argv: list[str] | None = None) -> int:
     """
     group = scan_commands(sys.modules[__name__], "seedrail_scheduler", "Run SeedRail Scheduler.")
     return asyncio.run(
-        CliEntrance(group, version="0.0.14").run(
+        CliEntrance(group, version="0.0.15").run(
             [sys.executable, "seedrail-scheduler.py", *(sys.argv[1:] if argv is None else argv)]
         )
     )

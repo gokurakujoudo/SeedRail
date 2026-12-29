@@ -45,7 +45,7 @@ def install_services(target: Path, services: tuple[str, ...]) -> Path:
     subprocess.run([*pip, "check"], cwd=target, check=True, timeout=90)
     packages = list(metadata.distributions(path=[str(target / "Lib/site-packages")]))
     local = {p.name: p.version for p in packages if p.name.startswith("seedrail-")}
-    assert local == {"seedrail-" + name: "0.0.14" for name in (*services, "contracts")}
+    assert local == {"seedrail-" + name: "0.0.15" for name in (*services, "contracts")}
     for service in services:
         output = subprocess.check_output(
             [tools / f"seedrail-{service}.exe", "--version"],
@@ -53,7 +53,7 @@ def install_services(target: Path, services: tuple[str, ...]) -> Path:
             env={**os.environ, "PYTHONNOUSERSITE": "1"},
             timeout=60,
         )
-        assert b"0.0.14" in output
+        assert b"0.0.15" in output
     print("Independent entry points verified:", services, flush=True)
     if len(services) > 1:
         for package in sorted(packages, key=lambda p: p.name.lower()):

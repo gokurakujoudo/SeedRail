@@ -1,4 +1,4 @@
-# SeedRail 0.0.14 · 本机 Web 监控台
+# SeedRail 0.0.15 · 本机 Web 监控台
 
 从 Seeder 页发起[历史补登记](historical-seeds.md)。切换到[任务 Grid](runtime-grid.md)可核对接续来源和依赖，任务详情可比较不同版本。Worker 页点击节点名查看当前派发和历史。停止按钮只作用于选中的派发，收到停止确认后才释放槽位。
 
@@ -14,7 +14,7 @@ Management 直接提供登录页和业务 API。值班员可以追查周一估�
 
 ```powershell
 .\venv\Scripts\python.exe -IB web/build_monitor.py -o output C:/SeedRail/dist
-.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.14-py3-none-any.whl
+.\venv\Scripts\python.exe -m pip install ./packages/contracts C:/SeedRail/dist/seedrail_management-0.0.15-py3-none-any.whl
 $cfg = 'C:/SeedRail/management.json'
 $desk = '.\venv\Scripts\seedrail-management.exe'
 & $desk account -o config $cfg -o principal alice -o action password

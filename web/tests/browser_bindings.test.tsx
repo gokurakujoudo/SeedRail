@@ -1,5 +1,5 @@
 import React from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { makeNetwork, profile } from './monitor_fixture'
 import { SessionGate } from '../src/session_gate'
@@ -138,15 +138,18 @@ it('locks the desk and warns about other tabs if a logout cannot reach Managemen
 
 it('closes a delayed preview and ignores old successful or denied replies across a round trip', async () => {
   openPage('page=new')
-  await screen.findByText('运行命令')
+  await screen.findByRole('option', { name: 'Task Group Root' })
   let accept!: (r: Response) => void
   const delayed = new Promise<Response>((r) => {
     accept = r
   })
-  net.handle.mockImplementationOnce(() => delayed)
+  const original = net.handle.getMockImplementation()!
+  const preview = '/v1/temporary-tasks/preview'
+  net.handle.mockImplementation((path, init) => (path === preview ? delayed : original(path, init)))
   input('可执行文件', 'alice-only.exe')
   fireEvent.submit(screen.getByText('运行命令').closest('form')!)
-  await waitFor(() => expect(net.handle.mock.calls.at(-1)?.[0]).toBe('/v1/temporary-tasks/preview'))
+  expect(net.handle).toHaveBeenCalledWith(preview, expect.objectContaining({ method: 'POST' }))
+  net.handle.mockImplementation(original)
   for (const [viewer, next] of [
     [profile, bob],
     [bob, profile],

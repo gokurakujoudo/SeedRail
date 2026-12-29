@@ -114,6 +114,14 @@ def replay_close(path):
             TaskState.SUCCESS: 159,
             TaskState.FAILURE: 2,
         }
+        assert Counter(e.outcome for e in engine.executions.values()) == {
+            TaskState.SUCCESS: 159,
+            TaskState.FAILURE: 2,
+        }
+        primary = engine.tasks[InstanceKey('market_close("UK").primary_quotes', friday)]
+        assert primary.state == TaskState.FAILURE
+        (failed,) = primary.attempts
+        assert engine.executions[failed].exit_code == 2
         for group, carry, publish in [
             ("market_close", "carry_close", "publish_prices"),
             ("fund_nav", "carry_nav", "publish_nav"),
@@ -126,6 +134,9 @@ def replay_close(path):
             InstanceKey('fund_nav("UK").custody_positions', START.date() + timedelta(days=7))
         ]
         prior, retry = [engine.executions[n] for n in custody.attempts]
+        assert prior.outcome == TaskState.FAILURE and prior.exit_code == 2
+        assert retry.outcome == custody.state == TaskState.SUCCESS and retry.exit_code == 0
+        assert prior.execution_id != retry.execution_id
         assert retry.dispatched_at - prior.finished_at == timedelta(minutes=5)
         choice = engine.tasks[InstanceKey('market_close("UK").choose_quotes', friday)]
         assert any(

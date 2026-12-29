@@ -156,7 +156,7 @@ function SignIn({
               )}
             </>
           )}
-          <footer>SeedRail　/　0.0.14　·　本机服务</footer>
+          <footer>SeedRail　/　0.0.15　·　本机服务</footer>
         </form>
       </section>
     </main>

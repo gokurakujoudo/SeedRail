@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { verifyHeader } from './compact_headers.mjs'
 import { verifyRelease } from './browser_dispatch.mjs'
+import { verifyHistoryBaseline } from './browser_history_baseline.mjs'
 import { chromium } from 'playwright-core'
 
 const browser = await chromium.launch({
@@ -248,21 +249,7 @@ try {
   await page.getByText('首次放行证据').waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await button('收起详情').click()
-  await grid('group', 'fund_nav("UK")', 'fund_nav("UK").custody_positions', '2026-12-14')
-  await button('fund_nav("UK").custody_positions 2026-12-14 Success').click()
-  await page.mouse.move(1, 1)
-  await button('fund_nav("UK").custody_positions 2026-12-14 Success').hover()
-  await page
-    .getByRole('tooltip')
-    .getByText(/本版 2 次/)
-    .waitFor()
-  await button('查看实例详情').click()
-  await page.locator('.runs button').filter({ hasText: 'Failure' }).click()
-  await page.getByText(/退出码 2/).waitFor()
-  assert.equal(await page.locator('.runs button').count(), 2)
-  assert.match(await page.locator('.runs button').first().innerText(), /#2 · v0.*Success/)
-  assert.match(await page.locator('.runs button').last().innerText(), /#1 · v0.*Failure/)
-  assert.equal(await page.locator('.runs [aria-pressed="true"]').filter({ hasText: 'Failure' }).count(), 1)
+  await verifyHistoryBaseline(page, button)
   for (const view of ['任务组 Grid', '依赖 Grid']) {
     await button(view).click()
     await page.waitForFunction(

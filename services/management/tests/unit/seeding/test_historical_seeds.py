@@ -3,12 +3,14 @@
 import asyncio
 from datetime import UTC, date, datetime
 
+import pytest
 from config_examples import send_action
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from seedrail_contracts.task_definitions import InstanceKey
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
+    ExecutionStarted,
     ExecutionSuperseded,
     TaskControl,
 )
@@ -72,10 +74,12 @@ def test_backfill_weekend(tmp_path):
     asyncio.run(run_scenario(tmp_path, import_holdings))
 
 
-def test_wait_for_entire_window(tmp_path):
+@pytest.mark.parametrize("started", [False, True], ids=["dispatched", "started"])
+def test_wait_for_entire_window(tmp_path, started):
     """Recover two linked business dates across a crash while waiting for a trading host.
 
     :param tmp_path: Separate local journals.
+    :param started: Whether the Friday command has reported its start.
     :returns: None.
     :raises AssertionError: Monday activates before the old Friday stops.
     """
@@ -102,6 +106,12 @@ def test_wait_for_entire_window(tmp_path):
                 datetime.now(UTC), TaskControl(friday, ControlAction.MARK_AS_READY)
             )
             assert engine.executions[1].dispatched_at
+            if started:
+                engine.commit_inputs(datetime.now(UTC), ExecutionStarted(1))
+            state = "Running" if started else "Ready"
+            assert engine.tasks[friday].state == engine.executions[1].state == state
+            assert (engine.executions[1].started_at is not None) is started
+            assert [e.execution_id for e in engine.list_bindings("market")] == [1]
             replace = [initial["items"][0]["key"]]
             stale = dict(args, confirmation=initial["confirmation"], selected=replace)
             assert (await desk.post(path, headers=desk.admin, json=stale)).status_code == 409
@@ -110,6 +120,7 @@ def test_wait_for_entire_window(tmp_path):
             commit = dict(stale, confirmation=current["confirmation"])
             accepted = await send_action(desk, path, commit, desk.admin)
             assert accepted["status"] == "waiting"
+            assert [e.execution_id for e in engine.list_bindings("market")] == [1]
             assert set(engine.switching) == {friday, monday} and monday not in engine.tasks
             assert (
                 await desk.post(path, headers=desk.admin, json=dict(commit, selected=[]))
@@ -120,8 +131,11 @@ def test_wait_for_entire_window(tmp_path):
             with ServiceRuntime(wire.scheduler.config.database) as recovered:
                 assert set(recovered.switching) == {friday, monday}
                 assert monday not in recovered.tasks
+                assert [e.execution_id for e in recovered.list_bindings("market")] == [1]
+                assert (recovered.executions[1].started_at is not None) is started
                 recovered.commit_inputs(datetime.now(UTC), ExecutionSuperseded(1))
                 assert not recovered.switching
+                assert not recovered.list_bindings("market")
                 assert recovered.tasks[monday].task_instance_version == 0
                 assert recovered.tasks[friday].task_instance_version == 1
                 assert recovered.tasks[friday].source.as_of_date == friday.as_of_date

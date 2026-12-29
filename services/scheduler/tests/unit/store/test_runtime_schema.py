@@ -112,6 +112,25 @@ def test_reopen_quote_store(tmp_path, monkeypatch, failures, code, statement, op
             db.execute("SELECT 1")
 
 
+def test_preserve_earlier_schema(tmp_path):
+    """Reject a closed SeedRail database without converting its schema in place.
+
+    :param tmp_path: Empty storage for a test-owned database header and market data.
+    :returns: None.
+    :raises AssertionError: Refusing the older schema changes the input or creates a journal.
+    """
+    path = tmp_path / "previous.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(
+            "PRAGMA application_id=1397902412; PRAGMA user_version=5;"
+            "CREATE TABLE prices(symbol TEXT); INSERT INTO prices VALUES('UK');"
+        )
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="Schema version: 5"):
+        SQLiteScheduler(path)
+    assert path.read_bytes() == original and list(tmp_path.iterdir()) == [path]
+
+
 def test_refuse_foreign_database(tmp_path):
     """Leave an unrelated market database intact and require WAL on disk.
 

@@ -1,7 +1,8 @@
+import { verifyTrial } from '../browser_form_evidence.mjs'
 import assert from 'node:assert/strict'
 import { verifyHeader } from '../compact_headers.mjs'
 
-export async function inspectAnnotations(page) {
+export async function inspectAnnotations(page, reference) {
   const press = (name) => page.getByRole('button', { name, exact: true }).click()
   const line = (n) => page.getByRole('button', { name: '支线第 ' + n + ' 行添加评论' })
   await verifyHeader(page, '.reviewDesk > .configLine', ':scope > button', false)
@@ -22,8 +23,7 @@ export async function inspectAnnotations(page) {
   await page.getByLabel('运行日期').fill('2026-02-27')
   await page.getByLabel('情景标题').fill('月末')
   await page.getByLabel('值 1').fill('f"UK-{as_of_date}"')
-  await press('运行试跑')
-  await page.locator('.valueGrid').getByText('"UK-2026-02-27"').first().waitFor()
+  await verifyTrial(page, press, reference)
   await press('保存为共享情景')
   await page.locator('.scenarioList').getByText('月末').waitFor()
   await page.locator('.scenarioHeading').getByText('月末').waitFor()

@@ -199,7 +199,7 @@ def test_protocol_bursts(tmp_path: Path) -> None:
     """
     print_environment()
     release = WorkerPulse.model_fields["release"].default
-    assert release == ("0.0.13" if Path.cwd().name == "baseline" else "0.0.14")
+    assert release == ("0.0.13" if Path.cwd().name == "baseline" else "0.0.15")
     cases = {
         "base": BurstShape(),
         "days": BurstShape(days=2),

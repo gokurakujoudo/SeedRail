@@ -8,6 +8,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import httpx
+from browser_evidence import show_forms
 from rpc_examples import make_configs, make_seed
 from scenarios.template_scenario import PRICING
 from seedrail_contracts.seed_batches import encode_batch
@@ -18,10 +19,11 @@ from seedrail_management.identity.account_records import AccountRecords
 from service_hosts import await_condition, start_host
 
 
-def test_reconcile_holdings(tmp_path):
+def test_reconcile_holdings(tmp_path, capsys):
     """Restart both writers between initial release and deliberate rerun.
 
     :param tmp_path: Temporary settings, browser data, and command output.
+    :param capsys: Publish the browser observations after the scenario passes.
     :returns: None.
     """
     with socket.socket() as probe:
@@ -87,3 +89,4 @@ def test_reconcile_holdings(tmp_path):
             for host in (desk, scheduler_host):
                 host.kill()
                 host.wait(10)
+    show_forms(tmp_path, capsys, "range")
