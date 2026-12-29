@@ -1,4 +1,4 @@
-"""Measure a bounded trading grid with increasing date ranges and shared inputs."""
+"""Measure trading grid load with increasing date ranges and shared inputs."""
 
 import asyncio
 import statistics

@@ -132,7 +132,7 @@ Grid 连线宽 3 像素，箭头宽高各 6 像素。相邻行沿方块间隙直
 
 ## 任务组 Grid 读取实测
 
-[容量测试](../services/management/tests/integration/test_grid_capacity.py)在同一进程内运行 Management、Scheduler 和 SQLite。每个读者读取全部业务日，720 格时连续读取两页。每档五轮，每轮同时发起查询并提交一次 Worker 心跳。测试只允许心跳新增一条输入和一条调度帧，核对每页总数、逐格回执和跨页重复或遗漏，并确认暂停任务没有派发。零读者只测心跳。
+[容量测试](../services/management/tests/capacity/test_grid_capacity.py)在同一进程内运行 Management、Scheduler 和 SQLite。每个读者读取全部业务日，720 格时连续读取两页。每档五轮，每轮同时发起查询并提交一次 Worker 心跳。测试只允许心跳新增一条输入和一条调度帧，核对每页总数、逐格回执和跨页重复或遗漏，并确认暂停任务没有派发。零读者只测心跳。
 
 下表记录 Windows 开发机的一次运行。心跳总耗时从加入事件循环计到提交结束，处理时间只算实际提交，两列均取中位数。内存另采样一次，记录 Python 追踪的峰值，响应体按每名读者读取所有页面的总字节数统计。
 

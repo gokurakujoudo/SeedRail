@@ -214,14 +214,10 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
     prepare_workspace(root, wheel, suite == "web", bool(match), component)
     config = "tests/pyproject.toml"
     args = ("-c", config, "-q", f"tests/{suite}")
-    if suite in ("integration", "recovery"):
-        sys.path.insert(0, str(SERVICE_ROOT / "tests"))
-        from capacity.capacity_workspace import VIEW_CASES
-
-        if suite == "recovery":
-            args = ("-c", config, "-q", *RECOVERY_CASES)
-        else:
-            args += tuple(f"--ignore={path}" for path in (*RECOVERY_CASES, *VIEW_CASES))
+    if suite == "recovery":
+        args = ("-c", config, "-q", *RECOVERY_CASES)
+    elif suite == "integration":
+        args += tuple(f"--ignore={path}" for path in RECOVERY_CASES)
     if match:
         run_module(root, "pytest", *args, "-k", match)
     elif suite == "unit":
@@ -237,9 +233,7 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
     "test",
     "Run SeedRail suites inside disposable Python workspaces.",
     parameter_docs=(
-        ParameterDoc(
-            "component", str, False, "Include matching Vitest files in a focused web run."
-        ),
+        ParameterDoc("component", str, False, "Filter Vitest files in a focused web run."),
         ParameterDoc(
             "match",
             str,
@@ -250,7 +244,8 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
             "suite",
             str,
             False,
-            "Choose unit, integration, quality, web, recovery, installation or capacity. Omit for the first four.",
+            "Defaults to unit, integration, quality and web. Choose recovery or installation "
+            "separately. Use -o suite capacity only on main to measure load.",
         ),
         ParameterDoc(
             "wheel",
@@ -268,7 +263,8 @@ async def run_tests(context: CliContext) -> CliResult:
     :returns: The CLI result after cleanup or a diagnostic for invalid options.
     :raises OSError: Workspace setup, command execution or cleanup failed.
     :raises subprocess.CalledProcessError: A build, test or coverage check failed.
-    :raises RuntimeError: A temporary workspace remains on disk.
+    :raises RuntimeError: Main could not be verified or a temporary workspace remains on disk.
+    :raises ValueError: The requested capacity group is unknown.
     """
     suite = await context.frame.get("suite", None)
     wheel = await context.frame.get("wheel", False)
@@ -277,6 +273,8 @@ async def run_tests(context: CliContext) -> CliResult:
     unknown = context.raw_params.overrides.keys() - {"suite", "wheel", "match", "component"}
     if (
         unknown
+        or not isinstance(match, str)
+        or not isinstance(component, str)
         or (component and (suite != "web" or not match or component.startswith("-")))
         or (suite is not None and suite not in (*SUITES, "recovery", "capacity", "installation"))
         or (suite in ("capacity", "installation") and wheel in (True, "true"))
@@ -287,7 +285,12 @@ async def run_tests(context: CliContext) -> CliResult:
             f"Choose unit, integration, recovery, quality or web with optional -o wheel, capacity without wheels, or installation without flags. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
         )
     if context.dryrun:
-        return CliResult.success(f"Would run {suite or 'all suites'} with wheel={wheel}.")
+        if suite == "capacity":
+            sys.path.insert(0, str(SERVICE_ROOT / "tests"))
+            from capacity.capacity_workspace import verify_capacity_request
+
+            verify_capacity_request(SERVICE_ROOT, match)
+        return CliResult.success(f"Would run {suite or ', '.join(SUITES)} with wheel={wheel}.")
     for name in (suite,) if suite else SUITES:
         run_suite(name, wheel in (True, "true"), match, component)
     return CliResult.success("")

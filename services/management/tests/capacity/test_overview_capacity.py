@@ -1,4 +1,4 @@
-"""Compare identical quote frames with zero, one and four authenticated readers."""
+"""Measure overview load with zero, one and four authenticated readers."""
 
 import asyncio
 import statistics

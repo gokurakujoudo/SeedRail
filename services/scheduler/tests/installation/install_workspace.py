@@ -1,9 +1,16 @@
 """Build deployment wheels, then exercise installations outside the source tree."""
 
 import sys
+from collections.abc import Callable
+from pathlib import Path
 
 
-def verify_distribution(root, service, run_module, prepare_workspace):
+def verify_distribution(
+    root: Path,
+    service: Path,
+    run_module: Callable[..., None],
+    prepare_workspace: Callable[..., None],
+) -> None:
     """Install four independent tool sets and a complete workstation in fresh environments.
 
     :param root: Python-created temporary workspace.

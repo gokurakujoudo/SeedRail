@@ -48,6 +48,11 @@ Scheduler 在 SQLite 事务提交后按通知顺序处理执行状态变化，�
 
 ~~~powershell
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite unit -o match overview
+~~~
+
+需要测量并发查询的影响时，在 `main` 上单独运行以下可选压测。功能开发时跳过。
+
+~~~powershell
 .\venv\Scripts\python.exe -IB services/scheduler/tests/run_tests.py -o suite capacity -o match views
 ~~~
 

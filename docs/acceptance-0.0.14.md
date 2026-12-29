@@ -48,7 +48,7 @@ $python = 'C:/SeedRail/0.0.14/venv/Scripts/python.exe'
 
 ## 可复现检查
 
-所有测试从项目入口进入独立 Python 临时目录。下列命令依次运行，避免把并发编译的 CPU 消耗计入容量基线。
+所有测试从项目入口进入独立 Python 临时目录。功能开发时按改动范围选择以下检查。
 
 ```powershell
 $runner = 'services/scheduler/tests/run_tests.py'
@@ -58,10 +58,11 @@ $runner = 'services/scheduler/tests/run_tests.py'
 .\venv\Scripts\python.exe -IB $runner -o suite web
 .\venv\Scripts\python.exe -IB $runner -o suite recovery
 .\venv\Scripts\python.exe -IB $runner -o suite installation
-.\venv\Scripts\python.exe -IB $runner -o suite capacity
 ```
 
-省略 suite 顺序运行前四项。涉及崩溃、启停、派发和回执恢复时加跑 `recovery`。阶段验收依次运行全部七项。原有集成用例分布在日常集成、故障恢复和容量测量三处。只复测 Grid 和总览的性能时用 `-o suite capacity -o match views`。每次 pytest 运行都按准备、执行、清理的合计时间列出最慢的 20 项，参数化用例分开计时。Suite elapsed 还包括准备工作区和清理临时目录的时间。
+省略 `suite` 时顺序运行单元、集成、结构和 Web 检查。涉及崩溃、启停、派发和回执恢复时加跑 `recovery`。阶段验收运行上述六项。每次 pytest 运行都按准备、执行、清理的合计时间列出最慢的 20 项，参数化用例分开计时。Suite elapsed 还包括准备工作区和清理临时目录的时间。
+
+**负载压测可选。** 功能开发和 PR 验收跳过压测。合并后也不会自动执行。只有在 `main` 分支需要复测时才手动选择 `-o suite capacity`。分组命令见[容量报告](capacity-report.md#复现)。
 
 安装验证在四个空白 venv 中分别检查依赖，再创建第五个环境共装。持仓组按自然日接续到周六，行情和报告按工作日接续到周一。周五只登记报告组的 Seeder。演练核查报告的两路日志和真实输入，切回行情旧版，停派，离线复制整套目录，在原路径还原后核查授权和证据。测试自行创建账号和本地端口，运行结束清除环境。空白 venv 不等同于重装 Windows。
 
