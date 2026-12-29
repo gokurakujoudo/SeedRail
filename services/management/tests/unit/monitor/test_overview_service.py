@@ -57,6 +57,17 @@ async def exercise_books(wire, engine, host):
             "heartbeat",
         }
         assert "secret" not in answer.text and "fx" not in str(data["folders"])
+        observer = DeskIdentity(principal="london", rights=[], folders={"uk": ["task_view"]})
+        limited = {"Authorization": "Bearer " + store.set_access(observer)}
+        book = (await desk.get(QUERY + "&mode=all", headers=limited)).json()
+        assert book["workers"] == data["workers"]
+        scoped = (await desk.get(QUERY + "&folder=uk", headers=limited)).json()
+        assert scoped["workers"] == book["workers"]
+        # Changing the date filter does not disconnect an authorized host.
+        past = await desk.get("overview?start=2026-01-01&end=2026-01-02", headers=limited)
+        assert past.json()["workers"] == book["workers"]
+        assert book["flow"] is None and not book["pending"] and not book["reasons"]
+        assert book["items"] == [{"key": data["items"][0]["key"], "state": "Failure"}]
         assert (await desk.get(QUERY + "&folder=fx", headers=headers)).status_code == 403
         root = (await desk.get(QUERY + "&mode=all", headers=desk.viewer)).json()
         assert root["total"] == 2 and root["scheduler"]["frames"] > 0

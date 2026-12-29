@@ -58,6 +58,17 @@ def test_validate_keys():
     assert map_identity("fx", template, {"region": True})["problem"] == "region · expected int"
     assert map_identity("fx", template, {"region": 1, "other": 1})["problem"] == "other · removed"
     assert map_identity("fx", template, {"region": 1}) == dict(after="fx(1)")
+    factors = dict(
+        enabled=True,
+        identity_parameters=["lot"],
+        parameters={"lot": dict(type="float", default=None)},
+    )
+    # A new main permits fractional lots. Old integer inputs still roll to the same float.
+    assert map_identity("fx", factors, {"lot": 10}) == dict(after="fx(10.0)")
+    assert map_identity("fx", factors, {"lot": True}) == dict(problem="lot · expected float")
+    assert map_identity("fx", factors, {"lot": 10**400}) == dict(
+        problem="lot · outside float range"
+    )
     assert map_identity("fx", {}, {}) == dict(problem="disabled")
 
 
@@ -209,6 +220,7 @@ async def inspect_draft(wire, engine, host):
     :param engine: Private scheduler.
     :param host: Execution host.
     :returns: None.
+    :raises ProtocolError: The simulated offline reader fails during a concurrent activation.
     """
     async with open_monitor(wire) as desk:
         db = desk.service.db
@@ -255,3 +267,16 @@ async def inspect_draft(wire, engine, host):
 
         with pytest.raises(ProtocolError, match="main_changed"):
             await inspect_impact(db, local, item, switch_publication)
+
+        async def lose_connection(path):
+            """Publish a different book while the Scheduler fails to return live usage.
+
+            :param path: Requested observation path.
+            :returns: No observation.
+            :raises ProtocolError: The Scheduler lost its connection during the change.
+            """
+            db.execute("UPDATE seed_publications SET version='prices3' WHERE template='prices'")
+            raise ProtocolError("scheduler_unavailable", 503)
+
+        with pytest.raises(ProtocolError, match="main_changed"):
+            await inspect_impact(db, local, item, lose_connection)

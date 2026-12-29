@@ -1,5 +1,6 @@
 """Read scheduler health without clearing timers or advancing hook subscriptions."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -10,11 +11,14 @@ from seedrail_scheduler.domain.execution_records import DependencyVerdict, TaskI
 from .runtime_access import RuntimeAccess
 
 
-def find_reason(reader: RuntimeAccess, task: TaskInstance) -> str:
+def find_reason(
+    reader: RuntimeAccess, task: TaskInstance, hosts: Sequence[dict[str, Any]] = ()
+) -> str:
     """Explain a current hold using the engine decision, without simulating a step.
 
     :param reader: Authorized runtime observation.
     :param task: Current version with execution detail access.
+    :param hosts: Worker health from this same read, shared across all ready tasks.
     :returns: Stable reason category, or an empty string for non-waiting tasks.
     """
     engine = reader.engine
@@ -40,9 +44,17 @@ def find_reason(reader: RuntimeAccess, task: TaskInstance) -> str:
             return "accepted" if last.accepted_at else "dispatch"
         if "" not in reader.grants["task_view"] or not engine.workers:
             return "unknown"
-        return (
-            "capacity" if any(task.spec.tags <= w.tags for w in engine.workers.values()) else "tags"
-        )
+        reasons = {
+            w["reason"]
+            for w in hosts
+            if w["name"] in engine.workers and task.spec.tags <= engine.workers[w["name"]].tags
+        }
+        if not reasons:
+            return "tags"
+        if len(reasons) > 1:
+            return "mixed"
+        reason: str = reasons.pop()
+        return "capacity" if reason == "full" else reason
     return ""
 
 
@@ -71,15 +83,26 @@ def read_scheduler(reader: RuntimeAccess, now: datetime) -> dict[str, Any] | Non
     )
 
 
-def read_hosts(reader: RuntimeAccess, related: set[str]) -> list[dict[str, Any]]:
+def read_hosts(reader: RuntimeAccess, folder: str) -> list[dict[str, Any]]:
     """Return exact current node health only to root viewers.
 
     :param reader: Access to heartbeat facts, never a lease extension.
-    :param related: Worker names observed in permitted assignments.
+    :param folder: Optional directory containing the visible historical assignments.
     :returns: Configured hosts or the local user's own related hosts.
     :raises sqlite3.Error: A Worker reservation could not be read.
     """
     full = "" in reader.grants["task_view"]
+    related: set[str] = set()
+    if not full:
+        engine = reader.engine
+        # The worker page also includes earlier assignments before a handoff.
+        for eid, name in engine.operations.db.execute("SELECT eid,worker FROM assignments"):
+            attempt = engine.executions[eid]
+            version = engine.versions[attempt.key][attempt.task_instance_version]
+            if reader.permits_task(version) and (
+                not folder or version.source and folder in version.source.scope
+            ):
+                related.add(name)
     result: list[dict[str, Any]] = []
     for name in reader.view.names:
         if full or name in related:

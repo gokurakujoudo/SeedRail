@@ -2,11 +2,14 @@
 
 import asyncio
 from datetime import UTC, date, datetime
+from unittest.mock import patch
 
 from config_examples import send_action
 from management_examples import open_monitor
 from rpc_scenarios import run_scenario
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
+from seedrail_management.config.preview_runner import run_preview
+from seedrail_management.seeding.seed_registry import select_main
 from seedrail_scheduler.domain.execution_records import (
     ControlAction,
     ExecutionFinished,
@@ -60,8 +63,6 @@ def test_advance_market_calendar(tmp_path):
                 )
             wire.drop.add("/v1/management/forecast")
             assert (await desk.get("seeders/preview", params=params)).status_code == 503
-            from unittest.mock import patch
-
             import httpx
 
             with patch(
@@ -177,3 +178,78 @@ def test_advance_market_calendar(tmp_path):
             assert row["status"] == "inactive" and row["link"]["reason"] == "inactive_group"
 
     asyncio.run(run_scenario(tmp_path, roll_prices))
+
+
+def test_suspend_published_prices(tmp_path):
+    """Disable pricing via an active main while a Friday handoff is still running.
+
+    :param tmp_path: Isolated journals for the exchange and its Worker.
+    :returns: None.
+    :raises AssertionError: The desk promises a Monday Seed or records a new task.
+    """
+
+    async def disable_exchange(wire, engine, host):
+        """Observe the new switch, reject manual requests and skip automatic registration.
+
+        :param wire: Local transport.
+        :param engine: Exchange scheduler.
+        :param host: Connected Worker.
+        :returns: None.
+        :raises AssertionError: An old continuation ignores the published switch.
+        """
+        async with open_monitor(wire) as desk:
+            publish, first = await open_prices(desk)
+            await send_action(desk, "config/publish", publish, desk.admin)
+            await send_action(desk, "seeders/run", first, desk.admin)
+            db = desk.service.db
+            source = '__LCL_VERSION__: 1\ntask_group_template_id: "pricing"\nenabled: (False)\n'
+            with db:
+                db.execute(
+                    """INSERT INTO template_versions
+                    (version,template,official,owner,source,stamp,note,updated)
+                    SELECT 'halt',template,2,owner,?,'suspended',note,updated
+                    FROM template_versions WHERE version=?""",
+                    (source, first["version"]),
+                )
+                db.execute("UPDATE template_groups SET head='halt' WHERE template='pricing'")
+            change = dict(publish, head="halt", sequence=1, request_id="suspend")
+            await send_action(desk, "config/publish", change, desk.admin)
+            snapshot = (await desk.get("seeders", headers=desk.admin)).json()
+            assert snapshot["groups"][0]["status"] == "disabled"
+            template = snapshot["templates"][0]
+            assert template["published"] == 2 and not template["can_run"]
+            assert "source" not in template
+            manual = dict(first, request_id="retry", version="halt")
+            response = await desk.post("seeders/run", json=manual, headers=desk.admin)
+            assert response.json()["code"] == "inactive_group"
+            friday = engine.tasks[InstanceKey('pricing("UK").seeder', date(2026, 2, 6))]
+            token = dict(friday.spec.env)["SEEDRAIL_CONTINUATION"]
+            body = dict(day="2026-02-09", execution=friday.active_id)
+            auth = {"Authorization": "Bearer " + token}
+            original = asyncio.to_thread
+
+            async def restore_market(function, *args, **kwargs):
+                """Republish the active feed while the interpreter checks the disabled version.
+
+                :param function: Evaluation requested by Management.
+                :param args: Positional inputs for the background worker.
+                :param kwargs: Keyword inputs for the background worker.
+                :returns: The original result after the operator has switched versions.
+                :raises ProtocolError: The simulated publication failed.
+                """
+                result = await original(function, *args, **kwargs)
+                if function is run_preview:
+                    with db:
+                        select_main(db, "pricing", "halt", True, first["version"])
+                return result
+
+            with patch("asyncio.to_thread", restore_market):
+                stale = await desk.post("seeders/advance", json=body, headers=auth)
+            assert stale.json()["code"] == "main_changed"
+            assert not db.execute("SELECT 1 FROM continuation_skips").fetchone()
+            with db:
+                select_main(db, "pricing", "halt", True)
+            assert (await send_action(desk, "seeders/advance", body, auth))["status"] == "disabled"
+            assert len(engine.tasks) == 2
+
+    asyncio.run(run_scenario(tmp_path, disable_exchange))

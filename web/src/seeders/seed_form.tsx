@@ -19,6 +19,7 @@ export type SeedTemplate = {
 export type SeederInstance = { state: string; version: number; execution: number; current: boolean }
 export type SeedRun = {
   origin: string
+  runtime_source: string
   parameter_literals: Record<string, string>
   parameters: Record<string, unknown>
   omitted: string[]
@@ -61,7 +62,7 @@ type SeedSchema = {
   enabled: boolean
   task_names: string[]
   identity_parameters: string[]
-  parameters: Record<string, { type: string; display_title: string; default: unknown }>
+  parameters: Record<string, { type: string; display_title: string; default: unknown; default_literal?: string }>
 }
 export type LockedOrigin = Pick<SeedSeries, 'series' | 'template' | 'group' | 'parameters'> & {
   origin: string
@@ -98,13 +99,13 @@ export function SeedForm({
 }: {
   templates: SeedTemplate[]
   locked?: LockedOrigin
-  prefill?: { template: string; parameters: Record<string, unknown> }
+  prefill?: { template: string; parameters: Record<string, unknown>; expressions?: Record<string, string> }
   busy: boolean
   submit: (body: Record<string, unknown>) => void
   close: () => void
 }) {
   const [name, setName] = useState(locked?.template ?? prefill?.template ?? ''),
-    [row, change] = useState(copySample({ parameters: prefill?.parameters })),
+    [row, change] = useState(copySample(prefill)),
     [warning, warn] = useState('')
   const session = useContext(SessionContext)
   const [range, setRange] = useState(false),
@@ -283,7 +284,7 @@ function SeedInputs({
               v.type +
               (data.identity_parameters.includes(key) ? ' · 身份参数' : ' · 运行参数') +
               ' · ' +
-              (v.default == null ? '必填' : '默认 ' + String(v.default)),
+              (v.default == null ? '必填' : '默认 ' + (v.default_literal ?? String(v.default))),
           ]),
         )}
       />

@@ -4,6 +4,7 @@ import asyncio
 import json
 
 from config_examples import make_change, open_market, send_action
+from management_examples import issue_header
 
 
 def test_preview_large_account(tmp_path):
@@ -27,6 +28,7 @@ identity_parameters: ["account", "spread"]
 parameters.account.type: "int"
 parameters.account.default: 9007199254740993
 parameters.spread.type: "float"
+parameters.spread.default: -0.0
 parameters.desk.type: "str"
 parameters.desk.default: "London"
 tasks.quotes.argv: ["check-adjustment", f"{account}", f"{spread}", desk]
@@ -39,6 +41,13 @@ seeder.not_before: at_time(as_of_date, "18:00+00:00")
             form = await send_action(desk, "check", key, desk.read)
             assert form["parameters"]["account"]["default_literal"] == "9007199254740993"
             assert "default_literal" not in form["parameters"]["desk"]
+            await send_action(
+                desk, "publish", make_change(head=row["version"], active=True, sequence=0)
+            )
+            operator = issue_header(desk.store, "london", ["task_execute"])
+            fields = await desk.get("http://market/v1/seeders/fields", params=key, headers=operator)
+            assert fields.raise_for_status().json()["parameters"] == form["parameters"]
+            assert form["parameters"]["spread"]["default_literal"] == "-0.0"
             body = dict(key, day="2026-12-14", expressions={"spread": "-0.0"})
             sample = await send_action(desk, "preview", body, desk.read)
             assert sample["preview"]["group"] == "pricing(9007199254740993, -0.0)"

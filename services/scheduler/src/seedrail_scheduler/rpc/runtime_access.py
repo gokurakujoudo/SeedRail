@@ -159,13 +159,18 @@ class RuntimeAccess:
         else:
             hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
             row["restricted"] = row["restricted"] or hidden
+            submission = source.submission_id
+            if not (submission or "").startswith("desk."):
+                # Offline receipt names are private. Preserve numeric inputs for an exact new form.
+                submission = None
+                row["parameter_literals"] = {
+                    k: json.dumps(v) for k, v in source.parameters if type(v) in (int, float)
+                }
             row["definition"] = dict(
                 depends=None if row["restricted"] else spec.depends,
                 template=source.task_group_template_id,
                 group=source.task_group_id,
-                version=source.template
-                if (source.submission_id or "").startswith("desk.")
-                else "offline",
+                version=source.template if submission else "offline",
                 parameters=dict(source.parameters),
                 task_id=spec.task_id,
                 not_before=spec.not_before,
@@ -181,7 +186,7 @@ class RuntimeAccess:
                 expected_exit_codes=spec.expected_exit_codes,
                 argv=None if spec.task_id == "seeder" else spec.argv,
                 scope=source.scope,
-                submission=source.submission_id if spec.task_id == "seeder" else None,
+                submission=submission,
             )
             if self.permits_task(task, write=True) and set(source.scope).intersection(
                 self.grants["one_off_task_execute"]

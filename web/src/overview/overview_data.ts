@@ -6,6 +6,7 @@ export type OverviewRow = {
   key: TaskKey
   state: string
   version?: number
+  state_changed_at?: string | null
   incident?: string
   first?: string
   occurrences?: number
@@ -76,6 +77,11 @@ export const reasonNames: RouteState = {
   dispatch: '派发在途',
   tags: '标签不符',
   capacity: '无可用容量',
+  offline: '匹配节点离线',
+  storage_blocked: '存储故障停接',
+  reconciling: '节点对账中',
+  available: '等待调度',
+  mixed: '匹配节点受不同限制',
   unknown: '待核实',
 }
 export const seriesNames: RouteState = {

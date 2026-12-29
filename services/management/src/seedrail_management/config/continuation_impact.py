@@ -28,6 +28,13 @@ def map_identity(template: str, proposal: dict[str, Any], inputs: dict[str, Any]
     problems: list[str] = []
     for name, spec in fields.items():
         value = inputs.get(name, spec["default"])
+        # Automatic continuation uses the same JSON conversion as simulate_group.
+        if type(value) is int and spec["type"] == "float":
+            try:
+                value = float(value)
+            except OverflowError:
+                problems.append(name + " · outside float range")
+                continue
         if value is None:
             problems.append(name + " · missing")
         elif type(value).__name__ != spec["type"]:

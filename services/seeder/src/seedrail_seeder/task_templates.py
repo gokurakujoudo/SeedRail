@@ -47,11 +47,12 @@ def build_command(bound: BoundTemplate, day: date) -> list[str]:
     return ["seedrail-seeder", "advance", "--as-of", to_ymd(day)]
 
 
-async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
+async def resolve_task(bound: BoundTemplate, task_id: str, calendar: BDCalendar) -> TaskSpec:
     """Evaluate a task or the unique continuation against an independent LCL frame.
 
     :param bound: Parsed request and effective parameter values.
     :param task_id: Local task name or the reserved seeder.
+    :param calendar: Group calendar evaluated once in the Seeder's identity scope.
     :returns: Frozen definition with a concrete business date.
     :raises ValueError: Evaluation failed or a continuation could change the command.
     """
@@ -71,6 +72,7 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
         "at_time": make_instant,
         "duration": timedelta,
         "calendar_book": bound.calendars,
+        "seeder.business_calendar": calendar,
     }
     prefix = "seeder." if rolling else f"tasks.{task_id}."
     field = prefix + "argv"
@@ -78,12 +80,6 @@ async def resolve_task(bound: BoundTemplate, task_id: str) -> TaskSpec:
         next_day = day
         if rolling:
             field = "seeder.business_calendar"
-            async with bound.config.to_frame(preset=preset) as calendar_frame:
-                calendar = await calendar_frame.get(field)
-            if not isinstance(calendar, BDCalendar):
-                raise ValueError(
-                    f"Use an LCL calendar such as calendars.ALL_WEEKDAYS. Received {calendar!r}."
-                )
             next_day = await calendar.next_bd(day)
 
             def seed_successor(target: date) -> list[str]:
@@ -197,9 +193,11 @@ async def resolve_business_calendar(bound: BoundTemplate, day: date) -> BDCalend
     :raises ValueError: The expression does not produce a business calendar.
     :raises Exception: Evaluation of a calendar dependency failed.
     """
+    # Scoped aliases can defer a field lookup until a function is called. Never
+    # provide those fields with a vendor or another non-identity parameter.
     async with bound.config.to_frame(
         preset={
-            **bound.values,
+            **{name: bound.values[name] for name in bound.group.identity_parameters},
             "task_group_id": bound.task_group_id,
             "task_group_template_id": bound.group.task_group_template_id,
             "task_id": "seeder",
@@ -207,9 +205,18 @@ async def resolve_business_calendar(bound: BoundTemplate, day: date) -> BDCalend
             "calendar_book": bound.calendars,
         }
     ) as cal_frame:
-        calendar = await cal_frame.get("seeder.business_calendar")
+        try:
+            calendar = await cal_frame.get("seeder.business_calendar")
+        except Exception as exc:
+            raise ValueError(
+                f"Check seeder.business_calendar in {bound.task_group_id}. "
+                f"Only identity parameters are available. {exc}"
+            ) from exc
     if not isinstance(calendar, BDCalendar):
-        raise ValueError(f"Check seeder.business_calendar in {bound.task_group_id}.")
+        raise ValueError(
+            f"Check seeder.business_calendar in {bound.task_group_id} for {day}. "
+            f"Use an LCL calendar such as calendars.ALL_WEEKDAYS. Received {calendar!r}."
+        )
     return calendar
 
 
@@ -239,9 +246,15 @@ async def preview_seed(request: SeedRequest) -> SeedBatch:
             )
         request.context.failures.clear()
         request.context.unavailable.clear()
-        with ACTIVE_CALENDARS.set(request.context):
-            tasks = [await resolve_task(bound, name) for name in names if name in selection]
         calendar = await resolve_business_calendar(bound, request.as_of_date)
+        # A declaration takes precedence over a host preset. Substitute the
+        # resolved calendar so a consumer's task_id cannot change the lookup.
+        fields = tuple(f for f in bound.config.expanded if f.name != "seeder.business_calendar")
+        bound = replace(bound, config=replace(bound.config, expanded=fields))
+        with ACTIVE_CALENDARS.set(request.context):
+            tasks = [
+                await resolve_task(bound, name, calendar) for name in names if name in selection
+            ]
         offsets = await calculate_offsets(tasks, request.as_of_date, calendar)
         batch = SeedBatch(
             1,

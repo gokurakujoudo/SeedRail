@@ -7,6 +7,7 @@ import { SessionGate } from '../src/session_gate'
 const template = { template: 'pricing', head: 'v2', version: 'v1', published: 1, official: 2 }
 export const friday = {
   origin: 'friday',
+  runtime_source: 'run-a',
   parameter_literals: {},
   omitted: [],
   calendar_sources: [],

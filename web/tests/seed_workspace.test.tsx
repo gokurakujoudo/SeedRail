@@ -21,12 +21,60 @@ it('chooses a linked historical input even when the live continuation has differ
   )
   net.data['executions/31'] = {
     source: 'run-a',
-    definition: { template: 'pricing', group: friday.group, parameters: { size: 2, portfolio: 'UK' } },
+    key: { as_of_date: friday.day },
+    definition: {
+      template: 'pricing',
+      version: 'v1',
+      group: friday.group,
+      parameters: { size: 2, portfolio: 'UK' },
+      submission: 'desk.friday',
+    },
   }
   await screen.findByText('Seed 历史 · 2')
   const chosen = screen.getByRole('button', { name: /size=3/ })
   expect(chosen.getAttribute('aria-pressed')).toBe('true')
   expect(screen.getByRole('button', { name: /size=1/ }).getAttribute('aria-pressed')).toBe('false')
+})
+it('links ordinary quotes to their exact Friday registration despite matching Monday parameters', async () => {
+  const monday = { ...friday, day: '2026-02-09', origin: 'monday' }
+  const net = openDesk(
+    profile.rights,
+    [{ ...market, link: monday, history: [monday, friday] }],
+    '&execution=31&source=run-a&template=pricing&group=pricing("UK")',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    key: { as_of_date: friday.day },
+    definition: {
+      template: 'pricing',
+      group: friday.group,
+      version: 'v1',
+      parameters: friday.parameters,
+      submission: 'desk.friday',
+    },
+  }
+  await screen.findByText('Seeder 参数 · ' + friday.day + ' · main v1')
+})
+it.each([
+  ['retired', friday.day, 'desk.friday'],
+  ['run-a', '2026-02-09', 'desk.friday'],
+  ['run-a', friday.day, null],
+  ['run-a', friday.day, 'desk.unavailable'],
+])('does not guess a managed receipt from rounded inputs (%s, %s, %s)', async (runtime, day, submission) => {
+  const run = { ...friday, runtime_source: runtime!, parameters: { portfolio: 'UK', size: 9007199254740992 } }
+  const net = openDesk(
+    profile.rights,
+    [{ ...market, link: run, history: [run] }],
+    '&execution=31&source=run-a&template=pricing&group=pricing("UK")',
+  )
+  net.data['executions/31'] = {
+    source: 'run-a',
+    key: { as_of_date: day },
+    definition: { template: 'pricing', version: 'v1', group: friday.group, parameters: run.parameters, submission },
+  }
+  await screen.findByText(/没有对应的可见编排/)
+  expect(screen.queryByText(/Seed 历史/)).toBeNull()
+  expect(screen.queryByText('预览补登记')).toBeNull()
 })
 it('shows live dates, effective inputs and automatic preservation to a read-only operator', async () => {
   openDesk(['audit'])

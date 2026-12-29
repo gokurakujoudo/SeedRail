@@ -164,3 +164,45 @@ def test_prevent_short_circuit():
                 DependencyTarget(task_instance_id="close", as_of_date=date(2026, 12, 14))
             )
         )
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        "settings: rules\nseeder.business_calendar: settings.market",
+        "choose: (book) -> book.market\nseeder.business_calendar: choose(rules)",
+    ],
+)
+def test_refuse_calendar_namespace_leak(tmp_path, policy):
+    """Reject a runtime vendor hidden behind a market calendar namespace.
+
+    :param tmp_path: Private valuation template.
+    :param policy: Local alias or function receiving the desk rule namespace.
+    :returns: None.
+    :raises AssertionError: A vendor silently changes a group's business calendar.
+    """
+    text = CLOSE.replace(
+        "seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        'rules.market: calendars.ALL_WEEKDAYS if source == "primary" else calendars.FRIDAYS\n'
+        + policy,
+    )
+    with pytest.raises(ValueError, match="seeder.business_calendar.*source"):
+        asyncio.run(preview_seed(make_request(tmp_path, text, portfolio="UK")))
+
+
+def test_use_one_seeder_calendar(tmp_path):
+    """A Monday mark must use the same Friday holiday as the group's Seeder.
+
+    :param tmp_path: Private valuation template.
+    :returns: None.
+    :raises AssertionError: The task asking for the calendar changed its business day.
+    """
+    text = CLOSE.replace(
+        "seeder.business_calendar: calendars.ALL_WEEKDAYS",
+        "rules.vendor: source\n"
+        'rules.market: calendars.ALL_WEEKDAYS.minus(calendars.FRIDAYS) if task_id == "seeder" else calendars.ALL_WEEKDAYS\n'
+        "settings: rules\nseeder.business_calendar: settings.market",
+    )
+    request = make_request(tmp_path, text, date(2026, 12, 14), portfolio="UK")
+    task = asyncio.run(preview_seed(request)).tasks[1]
+    assert task.depends.children[1].target.as_of_date == date(2026, 12, 10)

@@ -43,8 +43,17 @@ const preview = {
 it('does not round a ledger ID or erase the sign of a floating point input before Seed', async () => {
   const net = openDesk()
   net.data['seeders/history'] = preview
+  Object.assign(net.data['seeders/fields'] as object, {
+    identity_parameters: ['book', 'spread'],
+    parameters: {
+      book: { display_title: '账簿', type: 'int', default: 9007199254740992, default_literal: '9007199254740993' },
+      spread: { display_title: '点差', type: 'float', default: 0, default_literal: '-0.0' },
+    },
+  })
   await click('手工 Seed')
   await fill(/Task Group Template/, 'pricing')
+  await screen.findByText(/账簿.*默认 9007199254740993/)
+  await screen.findByText(/点差.*默认 -0\.0/)
   await fill('运行日期', mon)
   for (const [index, name, value] of [
     ['1', 'book', '9007199254740993'],
@@ -59,6 +68,16 @@ it('does not round a ledger ID or erase the sign of a floating point input befor
   await screen.findByText(/ANY/)
   expect(screen.getByText(/来源受限/).textContent).not.toContain('undefined')
   expect(submitted(net)[0].expressions).toEqual({ book: '9007199254740993', spread: '-0.0' })
+})
+it('distinguishes disabled pricing from an unpublished version while retaining earlier runs', async () => {
+  const net = openDesk(undefined, [{ ...market, status: 'disabled' }])
+  Object.assign(net.data.seeders as object, {
+    templates: [{ template: 'pricing', version: 'v2', published: 2, can_run: false, can_read: false }],
+  })
+  await screen.findByRole('heading', { name: /pricing.*模板已禁用/ })
+  await screen.findByText(/激活版本 v2/)
+  expect(screen.queryByRole('button', { name: '指定日期重跑' })).toBeNull()
+  await screen.findByRole('button', { name: friday.day })
 })
 it('selects just publication, reports an unregistered candidate, then rebuilds the date range with no Seeder', async () => {
   const net = openDesk()

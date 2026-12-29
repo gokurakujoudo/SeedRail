@@ -18,6 +18,11 @@ type SeedResult = {
   series: string
 }
 
+type SeedExecution = ExecutionFact & {
+  key: { as_of_date: string }
+  parameter_literals?: Record<string, string>
+}
+
 function currentBindings(group: SeedSeries) {
   const row = group.link || group.history[0]
   return row ? displayBindings(row) : group.parameters
@@ -49,27 +54,36 @@ export function SeedWorkspace() {
   const groups = error ? [] : (data?.groups ?? []),
     templates = error ? [] : (data?.templates ?? [])
   const linked = mode === 'linked'
-  const record = useSnapshot<ExecutionFact>('executions/' + target.execution, target.source, 0, linked)
-  const definition = !record.error && linked ? record.data?.definition : undefined
+  const record = useSnapshot<SeedExecution>('executions/' + target.execution, target.source, 0, linked)
+  const definition = !record.error && linked && data?.source === target.source ? record.data?.definition : undefined
   const match = definition?.template === target.template && definition?.group === target.group ? definition : undefined
-  const linkedOrigin =
-    match &&
-    groups
-      .filter((g) => g.template === match.template && g.group === match.group)
-      .flatMap((g) => g.history)
-      .find((run) =>
-        match.submission
-          ? 'desk.' + run.origin === match.submission
-          : Object.keys(run.parameters).length === Object.keys(match.parameters).length &&
-            Object.entries(run.parameters).every(([key, value]) => match.parameters[key] === value),
-      )
+  const linkedOrigin = match?.submission?.startsWith('desk.')
+    ? groups
+        .filter((g) => g.template === match.template && g.group === match.group)
+        .flatMap((g) => g.history)
+        .find(
+          (run) =>
+            run.runtime_source === target.source &&
+            run.day === record.data?.key?.as_of_date &&
+            run.version === match.version &&
+            'desk.' + run.origin === match.submission,
+        )
+    : undefined
   const selected = linked
     ? linkedOrigin && groups.find((g) => g.history.includes(linkedOrigin))
     : (groups.find((g) => g.series === choice) ?? groups[0])
   const canRun = templates.some((t) => t.can_run)
+  const literals = record.data?.parameter_literals ?? {}
   const prefill =
-    linked && !selected && match && templates.some((t) => t.template === match.template && t.can_run)
-      ? match
+    match?.version === 'offline' &&
+    !match.submission &&
+    templates.some((t) => t.template === match.template && t.can_run) &&
+    Object.entries(match.parameters).every(([k, v]) => typeof v !== 'number' || Object.hasOwn(literals, k))
+      ? {
+          template: match.template,
+          parameters: Object.fromEntries(Object.entries(match.parameters).filter(([, v]) => typeof v !== 'number')),
+          expressions: literals,
+        }
       : undefined
   const source = templates.find((t) => t.template === selected?.template)
   const show = (page: string) => {
@@ -134,7 +148,7 @@ export function SeedWorkspace() {
             )}
           </p>
         )}
-        {prefill && <p>该参数组合尚无编排记录。已载入实例参数，请选择业务日期。</p>}
+        {prefill && <p>该实例来自离线导入。已载入实例参数，请选择业务日期。</p>}
         {!error && (mode === 'new' || mode === 'rerun' || prefill) ? (
           <SeedForm
             key={mode}

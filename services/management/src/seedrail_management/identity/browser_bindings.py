@@ -32,15 +32,14 @@ class BrowserBindings(AccountRecords):
 
         :param request: Browser request.
         :returns: None.
-        :raises ProtocolError: Foreign host, ambiguous credentials or missing write origin.
+        :raises ProtocolError: Foreign host or origin, mixed credentials or missing write origin.
         """
         host = f"127.0.0.1:{self.config.port}"
         if request.headers.get("host") != host or "authorization" in request.headers:
             raise ProtocolError("invalid_browser_identity", 403)
-        if (
-            request.method != "GET"
-            and request.headers.get("origin") != f"{request.url.scheme}://{host}"
-        ):
+        # Same-origin GET requests can omit Origin. Reject foreign or ambiguous origins.
+        origins = request.headers.getlist("origin")
+        if (origins or request.method != "GET") and origins != [f"{request.url.scheme}://{host}"]:
             raise ProtocolError("invalid_origin", 403)
 
     def get_expiry_time(self, row: sqlite3.Row) -> float:
@@ -115,9 +114,9 @@ class BrowserBindings(AccountRecords):
                 self.store.write_event(row["principal"], "session", "expired")
             raise ProtocolError("session_expired", 401)
         token = request.headers.get(CSRF_HEADER)
-        if (
-            token is not None or (not restoring and request.method != "GET")
-        ) and not secrets.compare_digest((token or "").encode(), row["csrf"].encode()):
+        if (token is not None or not restoring) and not secrets.compare_digest(
+            (token or "").encode(), row["csrf"].encode()
+        ):
             raise ProtocolError("invalid_csrf", 403)
         return row
 
@@ -148,7 +147,7 @@ class BrowserBindings(AccountRecords):
         :param row: Active account and current rights.
         :param channel: Non-secret account notification scope.
         :param tab: Browser-bound document reference.
-        :param csrf: Per-document write guard.
+        :param csrf: Per-document guard for reads and writes.
         :returns: Current grants, expiry and binding metadata.
         """
         return dict(

@@ -1,23 +1,67 @@
 import assert from 'node:assert/strict'
 
+const paddingLines = 105
+const padding = '# Price checks\n'.repeat(paddingLines)
+const replaceSource = (page, source) =>
+  page.evaluate((text) => window.monaco.editor.getEditors()[0].setValue(text), source)
+
 export async function inspectComparison(page) {
   await page.locator('.monaco-diff-editor.side-by-side').waitFor()
-  await page.waitForFunction(() =>
-    ['backup', 'exchange'].every((word) => window.monaco.editor.getModels().some((m) => m.getValue().includes(word))),
-  )
-  await inspectLineNumbers(page)
+  await inspectDiffLines(page)
   await page.getByRole('button', { name: '统一', exact: true }).click()
   await page.locator('.monaco-diff-editor:not(.side-by-side)').waitFor()
-  await inspectLineNumbers(page)
+  await inspectDiffLines(page)
+}
+
+async function changedLine(page, diff) {
+  await page.waitForFunction((diff) => diff.getLineChanges() !== null, diff)
+  const changes = await diff.evaluate((diff) => {
+    const { original, modified } = diff.getModel()
+    return diff.getLineChanges().map(({ originalStartLineNumber: left, modifiedStartLineNumber: right }) => ({
+      left,
+      right,
+      before: original.getLineContent(left),
+      after: modified.getLineContent(right),
+    }))
+  })
+  assert.equal(changes.length, 1)
+  const [{ left, right, before, after }] = changes
+  assert.equal(left, right)
+  assert.match(before, /backup/)
+  assert.match(after, /exchange/)
+  return left
+}
+
+async function inspectDiffLines(page) {
+  // Monaco 0.52 also lists disposed comparisons whose models have been detached.
+  const diff = await page.evaluateHandle(() => window.monaco.editor.getDiffEditors().find((entry) => entry.getModel()))
+  const line = await changedLine(page, diff)
+  const restore = await diff.evaluateHandle((diff, padding) => {
+    const { editor } = window.monaco
+    const saved = diff.getModel()
+    // Replace both sides together so the old diff never sees the new line counts.
+    const extend = (model) => editor.createModel(padding + model.getValue(), model.getLanguageId())
+    const long = { original: extend(saved.original), modified: extend(saved.modified) }
+    diff.setModel(long)
+    return () => {
+      diff.setModel(saved)
+      long.original.dispose()
+      long.modified.dispose()
+    }
+  }, padding)
+  try {
+    assert.equal(await changedLine(page, diff), line + paddingLines)
+    await inspectLineNumbers(page)
+  } finally {
+    await restore.evaluate((restore) => restore())
+    await restore.dispose()
+  }
+  assert.equal(await changedLine(page, diff), line)
+  await diff.dispose()
+  assert.equal(await page.evaluate(() => window.monaco.editor.getModels().length), 2)
 }
 
 async function inspectLineNumbers(page) {
-  const originals = await page.evaluate(() => {
-    const models = window.monaco.editor.getModels()
-    const sources = models.map((model) => model.getValue())
-    for (const [i, model] of models.entries()) model.setValue('# Price checks\n'.repeat(105) + sources[i])
-    return sources
-  })
   for (const zoom of [1, 1.25]) {
     await page.evaluate((zoom) => {
       document.body.style.zoom = String(zoom)
@@ -43,10 +87,7 @@ async function inspectLineNumbers(page) {
     )
     assert.deepEqual(wrapped, [], 'Line numbers must fit their gutter at zoom ' + zoom)
   }
-  await page.evaluate((sources) => {
-    document.body.style.zoom = ''
-    for (const [i, model] of window.monaco.editor.getModels().entries()) model.setValue(sources[i])
-  }, originals)
+  await page.evaluate(() => (document.body.style.zoom = ''))
 }
 
 async function inspectHelperSignatures(page, original) {
@@ -60,13 +101,11 @@ async function inspectHelperSignatures(page, original) {
     'tasks.next.depends: tasks.sample(required=status.Success)',
     'tasks.next.argv: demo()',
   ].join('\n')
-  const replaceSource = (source) =>
-    page.evaluate((value) => window.monaco.editor.getEditors()[0].getModel().setValue(value), source)
-  await replaceSource(example)
+  await replaceSource(page, example)
   await page.waitForFunction(() =>
     window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).some((m) => m.message.includes('name, book, day')),
   )
-  await replaceSource(example.replace('demo()', 'demo(task_id, portfolio, as_of_date)'))
+  await replaceSource(page, example.replace('demo()', 'demo(task_id, portfolio, as_of_date)'))
   await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
   const position = await page.evaluate(() => {
     const editor = window.monaco.editor.getEditors()[0]
@@ -100,7 +139,7 @@ async function inspectHelperSignatures(page, original) {
     .first()
     .waitFor()
   await page.keyboard.press('Escape')
-  await replaceSource(original)
+  await replaceSource(page, original)
 }
 
 export async function inspectFormatting(page) {
@@ -136,6 +175,8 @@ export async function inspectFormatting(page) {
   await page.keyboard.press('Control+z')
   assert.equal(await getText(), original)
   await inspectHelperSignatures(page, original)
+  await replaceSource(page, padding + original)
   await inspectLineNumbers(page)
+  await replaceSource(page, original)
   await page.waitForFunction(() => window.monaco.editor.getModelMarkers({ owner: 'seedrail-lcl' }).length === 0)
 }

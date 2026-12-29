@@ -2,7 +2,7 @@ import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionGate } from '../src/session_gate'
-import { readRoute } from '../src/desk_client'
+import { readRoute, showTime } from '../src/desk_client'
 import { resolveDates } from '../src/overview/overview_data'
 import { makeNetwork, observed, taskKey, profile, logTime, workerRow } from './monitor_fixture'
 
@@ -15,6 +15,7 @@ function makeShift(extra: Record<string, unknown> = {}, path = '', rights = prof
   const item = {
     key: taskKey,
     state: 'Ready',
+    state_changed_at: '2026-02-09T09:04:00Z',
     incident: 'Failure',
     first: logTime,
     occurrences: 2,
@@ -81,6 +82,7 @@ it('follows the local business date across midnight unless an operator fixed the
 it('filters acknowledgements, pages and historical alerts after each completed request', async () => {
   makeShift()
   expect(await screen.findByText('Failure × 2')).toBeTruthy()
+  expect(screen.getByText(showTime('2026-02-09T09:04:00Z'))).toBeTruthy()
   expect(screen.getByText(/最长回报延迟 600/)).toBeTruthy()
   expect(screen.getByText(/观测过期/)).toBeTruthy()
   fireEvent.change(screen.getByLabelText('筛选目录'), { target: { value: 'market' } })
@@ -144,10 +146,13 @@ it('keeps the status-only view free of historical counts and opens a scoped host
       reasons: {},
       config_at: null,
     },
-    '',
+    '&mode=reason&value=retry&offset=50',
     ['task_view'],
   )
   expect(await screen.findByText(/配置 不可用/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /全部实例/, pressed: true })).toBeTruthy()
+  expect((screen.getByRole('button', { name: '上一页' }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.queryByText('状态更新')).toBeNull()
   expect(screen.queryByText('待处理原因')).toBeNull()
   await clickButton('运行健康')
   await clickButton(/market/)

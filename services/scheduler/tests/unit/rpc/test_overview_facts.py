@@ -86,8 +86,7 @@ def test_retry_and_manual_recovery(tmp_path):
         initial = read_shift(engine)
         assert initial["states"]["Failure"] == 0 and initial["states"]["WaitTime"] == 1
         assert initial["pending"] == initial["items"][0]["occurrences"] == 1
-        assert initial["items"][0]["reason"] == "retry"
-        assert initial["flow"]["finished"] == 1
+        assert initial["items"][0]["reason"] == "retry" and initial["flow"]["finished"] == 1
         retry = OPEN + timedelta(minutes=4)
         engine.advance_clock(retry)
         second = report_close(2, retry, retry + timedelta(minutes=1))
@@ -102,6 +101,7 @@ def test_retry_and_manual_recovery(tmp_path):
         )
         running = read_shift(engine, retry)
         assert running["states"]["Running"] == running["pending"] == 1
+        assert running["items"][0]["state_changed_at"] == retry > running["items"][0]["first"]
         engine.commit_inputs(second.report.finished_at, second)
         assert read_shift(engine)["pending"] == 0
         withdraw = OPEN + timedelta(minutes=8)
@@ -257,7 +257,7 @@ def test_pending_replacement(tmp_path):
 
 
 def test_check_waiting_reasons(tmp_path):
-    """Separate missing exchanges, capacity, mismatched tags, timers and subscription lag.
+    """Separate missing exchanges, offline hosts, mismatched tags, timers and hook lag.
 
     :param tmp_path: Temporary two-market desk.
     :returns: None.
@@ -286,7 +286,7 @@ def test_check_waiting_reasons(tmp_path):
             "INSERT INTO hook_offsets VALUES('desk','execution.created',NULL)"
         )
         data = read_shift(engine, OPEN + timedelta(hours=2), mode="state", value="Ready")
-        assert data["reasons"]["tags"] == data["reasons"]["capacity"] == 1
+        assert data["reasons"]["tags"] == data["reasons"]["offline"] == 1
         assert data["scheduler"]["hooks"] == {"desk": 5}
         assert data["scheduler"]["due"] == 1 and data["total"] == 3
         with pytest.raises(ProtocolError, match="invalid_overview_range"):

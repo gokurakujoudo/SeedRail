@@ -6,6 +6,8 @@ from typing import Any
 
 from seedrail_contracts.rpc_transport import ProtocolError
 
+from ..config.config_rules import check_disabled
+
 
 def verify_parent(
     runtime: dict[str, Any], source: str | None, submission: str, execution: int
@@ -70,14 +72,17 @@ def list_templates(db: sqlite3.Connection) -> list[dict[str, Any]]:
     :param db: Private Management database.
     :returns: Template selectors without source text.
     :raises sqlite3.Error: Version metadata could not be read.
+    :raises Exception: The active main no longer contains valid LCL.
     """
-    return [
-        dict(r)
-        for r in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published
+    templates: list[dict[str, Any]] = []
+    for row in db.execute("""SELECT g.template,g.folder_id,g.head,h.official,p.version,v.official AS published,v.source
       FROM template_groups g JOIN template_versions h ON g.head=h.version
       LEFT JOIN seed_publications p ON g.template=p.template
-      LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template""")
-    ]
+      LEFT JOIN template_versions v ON p.version=v.version ORDER BY g.template"""):
+        template = dict(row)
+        template["disabled"] = check_disabled(template.pop("source") or "")
+        templates.append(template)
+    return templates
 
 
 def read_publication(db: sqlite3.Connection, template: str) -> sqlite3.Row | None:
@@ -136,7 +141,7 @@ def collect_series(
                 parameters=info["parameters"],
                 history=[],
                 link=None,
-                status="broken",
+                status="none",
             ),
         )
         live = info["runtime_source"] == runtime_source

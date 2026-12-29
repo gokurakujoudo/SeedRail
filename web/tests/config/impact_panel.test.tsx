@@ -125,7 +125,7 @@ it('distinguishes offline, failed and restricted scans from no impact', async ()
   await screen.findByText(/需要对应目录/)
   await clickAction('nav')
   expect((await screen.findByTestId('code')).textContent).toContain('2 tasks.value')
-  fireEvent.keyDown(screen.getByRole('dialog', { name: '关联源码' }), { key: 'Escape' })
+  fireEvent.keyDown(await screen.findByRole('dialog', { name: '关联源码' }), { key: 'Escape' })
   await clickAction('返回')
 })
 
@@ -176,7 +176,7 @@ it('reports a clean review, a task removal and an incomplete activation separate
   const view = render(<ImpactPanel desk={desk} template="prices" source="same" auto />)
   await clickAction(/下游影响.*已核对/)
   await screen.findByText(/main · v2 · 激活/)
-  const dialog = screen.getByRole('dialog', { name: '下游影响' })
+  const dialog = await screen.findByRole('dialog', { name: '下游影响' })
   fireEvent.keyDown(dialog, { key: 'Tab' })
   expect(dialog.hasAttribute('open')).toBeTruthy()
   fireEvent.keyDown(dialog, { key: 'Escape' })
@@ -223,7 +223,8 @@ it('opens the group definition and prevents a late live version or access error 
   render(<Files desk={desk} />)
   await clickAction('上游组')
   expect((await screen.findByTestId('code')).textContent).toContain('1 tasks.value')
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab' })
+  // React mounts the editor before the effect that opens its native dialog.
+  fireEvent.keyDown(await screen.findByRole('dialog', { name: '关联源码' }), { key: 'Tab' })
   await clickAction(/返回 · Esc/)
   for (const denied of [true, false]) {
     let finish!: () => void

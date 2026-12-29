@@ -94,7 +94,7 @@ function SignIn({
                   <input
                     name="principal"
                     defaultValue={choice}
-                    readOnly={!!choice}
+                    readOnly={busy || !!choice}
                     autoComplete="username"
                     required
                     autoFocus={!choice}
@@ -145,6 +145,7 @@ function SignIn({
               {!session && accounts.length > 0 && (
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => {
                     choose(undefined)
                     setIssue('')

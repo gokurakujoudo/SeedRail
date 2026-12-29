@@ -9,13 +9,15 @@ export const labels: Record<string, string> = {
   unchanged: '保留原任务',
   active: '激活',
   inactive: '模板未激活',
+  disabled: '模板已禁用',
   paused: '已暂停',
+  none: '未建立接续',
   broken: '断链',
   waiting: '等待切换',
   pending: '待核实',
   registered: '已登记',
   rejected: '登记失败',
-  inactive_group: '模板未激活，已跳过',
+  inactive_group: '模板未激活或已禁用，已跳过',
   existing_seeder: '已保留同日 Seeder',
 }
 

@@ -67,7 +67,7 @@ export function AccountSwitcher({
                 name="principal"
                 autoComplete="username"
                 defaultValue={choice}
-                readOnly={!!choice}
+                readOnly={busy || !!choice}
                 required
                 autoFocus={!choice}
               />

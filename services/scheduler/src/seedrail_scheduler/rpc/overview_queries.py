@@ -82,7 +82,7 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
     states = dict.fromkeys(TaskState, 0)
     reasons: Counter[str] = Counter()
     attempts: list[TaskExecution] = []
-    related: set[str] = set()
+    hosts = read_hosts(reader, query.folder)
     continuations: list[dict[str, Any]] = []
     pending = outside = 0
     for key, current in engine.tasks.items():
@@ -104,11 +104,7 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
                     )
                 )
             if inside:
-                for eid in task.attempts:
-                    a = engine.executions[eid]
-                    attempts.append(a)
-                    if a.worker:
-                        related.add(a.worker)
+                attempts.extend(engine.executions[eid] for eid in task.attempts)
         if not query.includes_version(current) or not reader.permits_task(current):
             continue
         row: dict[str, Any] = dict(key=key, state=current.state)
@@ -124,8 +120,13 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
                 row.update(first=alerts[0][0], incident=alerts[-1][1], occurrences=len(alerts))
                 pending += inside
                 outside += not inside
-            reason = find_reason(reader, current)
-            row.update(version=current.task_instance_version, reason=reason)
+            reason = find_reason(reader, current, hosts)
+            version = current.task_instance_version
+            row.update(
+                version=version,
+                reason=reason,
+                state_changed_at=engine.state_changed_at.get((key, version)),
+            )
             if inside and reason:
                 reasons[reason] += 1
         if query.matches_row(row, inside):
@@ -146,7 +147,7 @@ def observe_runtime(view: RuntimeViews, query: OverviewQuery, at: datetime) -> d
         items=rows[query.offset : query.offset + 50],
         continuations=continuations,
         flow=read_flow(reader, attempts, at),
-        workers=read_hosts(reader, related),
+        workers=hosts,
         scheduler=read_scheduler(reader, at),
     )
 

@@ -11,6 +11,15 @@ function resetRoute(scope?: string) {
 function coverDesk(hidden: boolean) {
   document.documentElement.toggleAttribute('data-checking-session', hidden)
 }
+function matchesBinding(fresh: DeskSession, owner: DeskSession) {
+  return (
+    fresh.tab === owner.tab &&
+    fresh.csrf === owner.csrf &&
+    fresh.channel === owner.channel &&
+    fresh.principal === owner.principal &&
+    fresh.expires_at * 1000 > Date.now()
+  )
+}
 
 export function useSessionBinding() {
   const [session, setSession] = useState<DeskSession | null>()
@@ -18,6 +27,7 @@ export function useSessionBinding() {
   const [logoutWarning, setLogoutWarning] = useState(false)
   const lifetime = useRef(new AbortController())
   const serial = useRef(0)
+  const notifications = useRef(0)
   const switching = useRef(false)
   const last = useRef(0)
 
@@ -36,9 +46,38 @@ export function useSessionBinding() {
     coverDesk(false)
   }, [])
 
+  const acceptBinding = useCallback(
+    async (next: DeskSession, generation: number, seen: number, restore = false) => {
+      // Other tabs can revoke access or extend the idle deadline while a response is in flight.
+      while (
+        generation === serial.current &&
+        (seen !== notifications.current || next.expires_at * 1000 <= Date.now())
+      ) {
+        seen = notifications.current
+        const fresh = await sendRequest<DeskSession>('session', next).catch(() => null)
+        if (!fresh || !matchesBinding(fresh, next)) {
+          if (generation === serial.current) installBinding(null)
+          return
+        }
+        next = fresh
+      }
+      if (generation === serial.current) installBinding(next, restore)
+    },
+    [installBinding],
+  )
+
   useEffect(() => {
+    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('seedrail') : null
+    if (channel)
+      channel.onmessage = (e) => {
+        if (e.data === 'session' || e.data === 'accounts') {
+          notifications.current++
+          window.dispatchEvent(new Event('verify-session'))
+        }
+      }
     const stored = sessionStorage.getItem(key)
     const generation = ++serial.current
+    const seen = notifications.current
     async function recoverDocument() {
       try {
         // Duplicates inherit a reference. Each document gets its own binding and write guard.
@@ -56,18 +95,19 @@ export function useSessionBinding() {
         if ('accounts' in result) {
           installBinding(null, !stored)
           setAccounts(result.accounts)
-        } else installBinding(result, true)
+        } else await acceptBinding(result, generation, seen, true)
       } catch {
         if (generation === serial.current) installBinding(null)
       }
     }
     void recoverDocument()
     return () => {
+      channel?.close()
       serial.current++
       lifetime.current.abort()
       coverDesk(false)
     }
-  }, [installBinding])
+  }, [installBinding, acceptBinding])
 
   useEffect(() => {
     if (!session) return
@@ -82,12 +122,7 @@ export function useSessionBinding() {
           activity ? {} : undefined,
         )
         if (number !== serial.current) return
-        if (
-          fresh.tab !== owner.tab ||
-          fresh.csrf !== owner.csrf ||
-          fresh.principal !== owner.principal ||
-          fresh.expires_at * 1000 <= Date.now()
-        ) {
+        if (!matchesBinding(fresh, owner)) {
           installBinding(null)
           return
         }
@@ -120,6 +155,10 @@ export function useSessionBinding() {
     function restorePage(event: PageTransitionEvent) {
       if (event.persisted) resumePage()
     }
+    function resumeHistory(event: PopStateEvent) {
+      // New fragment navigation has no scope until protectHistory stamps the entry.
+      if (event.state?.scope) resumePage()
+    }
     function protectHistory() {
       if (history.state?.scope && history.state.scope !== owner.channel) resetRoute(owner.channel)
       else history.replaceState({ scope: owner.channel }, '')
@@ -130,14 +169,10 @@ export function useSessionBinding() {
         void verifySession(true)
       }
     }
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('seedrail') : null
-    if (channel)
-      channel.onmessage = (e) => {
-        if (e.data === 'session' || e.data === 'accounts') verifyVisibleSession()
-      }
     window.addEventListener('verify-session', verifyVisibleSession)
     window.addEventListener('pagehide', coverPage)
     window.addEventListener('pageshow', restorePage)
+    window.addEventListener('popstate', resumeHistory)
     window.addEventListener('hashchange', protectHistory, true)
     document.addEventListener('visibilitychange', resumePage)
     window.addEventListener('pointerdown', refreshActivity)
@@ -154,10 +189,10 @@ export function useSessionBinding() {
     return () => {
       clearTimeout(lock)
       clearInterval(timer)
-      channel?.close()
       window.removeEventListener('verify-session', verifyVisibleSession)
       window.removeEventListener('pagehide', coverPage)
       window.removeEventListener('pageshow', restorePage)
+      window.removeEventListener('popstate', resumeHistory)
       window.removeEventListener('hashchange', protectHistory, true)
       document.removeEventListener('visibilitychange', resumePage)
       window.removeEventListener('pointerdown', refreshActivity)
@@ -178,10 +213,11 @@ export function useSessionBinding() {
   }
   async function authenticateAccount(values: object) {
     const generation = ++serial.current
+    const seen = notifications.current
     switching.current = true
     try {
       const next = await sendRequest<DeskSession>('session/login', session ?? undefined, values)
-      if (generation === serial.current) installBinding(next)
+      await acceptBinding(next, generation, seen)
     } catch (error) {
       if (generation === serial.current) {
         switching.current = false

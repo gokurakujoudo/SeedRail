@@ -155,18 +155,11 @@ class SeedService(HistoricalSeeds):
             if version
             else None
         )
-        if not version or not result or not result.get("enabled", True):
-            if user:
-                raise ProtocolError("inactive_group")
-            self.record_skip(item, parent, key, path, version["official"] if version else None)
-            return dict(status="disabled")
-        if "error" in result:
+        if user and (not version or not result or not result.get("enabled", True)):
+            raise ProtocolError("inactive_group")
+        if result and "error" in result:
             raise ProtocolError(result["error"], 422)
-        preview = result["preview"]
-        params = preview["parameters"]
-        series = check_series(item, preview)
-        group = preview["group"]
-        day = str(item.day)
+        # An automatic skip is durable too. Recheck its parent and publication before recording it.
         runtime = await self.delivery.read_runtime()
         if user:
             self.config.verify_user(request, user)
@@ -176,7 +169,15 @@ class SeedService(HistoricalSeeds):
             self.db, item.template
         ):
             raise ProtocolError("main_changed")
+        if not version or not result or not result.get("enabled", True):
+            self.record_skip(item, parent, key, path, version["official"] if version else None)
+            return dict(status="disabled")
         verify_calendars(self.db, [result])
+        preview = result["preview"]
+        params = preview["parameters"]
+        series = check_series(item, preview)
+        group = preview["group"]
+        day = str(item.day)
         same = next(
             (
                 i

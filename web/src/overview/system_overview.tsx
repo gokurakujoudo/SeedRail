@@ -19,10 +19,11 @@ export function SystemOverview({ route }: { route: RouteState }) {
   const details = [...session.rights, ...Object.values(session.folders ?? {}).flat()].some((r) =>
     ['audit', 'task_execute', 'one_off_task_execute'].includes(r),
   )
-  const mode = route.mode || (details ? 'pending' : 'all')
-  const value = route.value || ''
+  const resetFilter = !details && !!route.mode && !['state', 'all'].includes(route.mode)
+  const mode = resetFilter ? 'all' : route.mode || (details ? 'pending' : 'all')
+  const value = mode === 'state' || mode === 'reason' ? route.value || '' : ''
   const folder = route.folder || ''
-  const offset = Math.max(0, Number(route.offset) || 0)
+  const offset = resetFilter ? 0 : Math.max(0, Number(route.offset) || 0)
   const args = new URLSearchParams({ ...range, folder, mode, value, offset: String(offset) })
   const result = useSnapshot<OverviewData>('overview?' + args)
   const error = result.error as (Error & { code?: string }) | null
@@ -33,7 +34,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
   const [panel, switchPanel] = useState('queue')
   const total = data && Object.values(data.states).reduce((a, b) => a + b, 0)
   function applyFilter(update: RouteState) {
-    changeView({ ...route, offset: '0', selected: '', notice: '', ...update })
+    changeView({ ...route, mode, value, offset: '0', selected: '', notice: '', ...update })
     switchPanel('queue')
   }
   function visitRow(row: OverviewRow, grid = false) {
@@ -166,6 +167,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
                       <th>最新状态</th>
                       {data.flow && (
                         <>
+                          <th>状态更新</th>
                           <th>待处理原因</th>
                           <th>首次发现</th>
                           <th>等待原因</th>
@@ -186,6 +188,7 @@ export function SystemOverview({ route }: { route: RouteState }) {
                         </td>
                         {data.flow && (
                           <>
+                            <td>{item.state_changed_at ? showTime(item.state_changed_at) : '—'}</td>
                             <td>
                               {item.incident ? (
                                 <span className="isLate">

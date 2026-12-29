@@ -148,6 +148,16 @@ tasks.mark.depends: tasks.prices | quotes.prices(as_of_date=quotes.seeder.busine
             assert engine.tasks[mark_key].attempts == initial
             assert len(engine.versions[mark_key]) == 1
 
+            # Backfilling another book without a continuation cannot break an existing link.
+            other = dict(quotes, request_id="paris-fix", parameters={"portfolio": "FR"})
+            proposed = await seed_marks(other)
+            await seed_marks(dict(other, confirmation=proposed["confirmation"]))
+            runs = (await desk.get("seeders", headers=desk.admin)).json()["groups"]
+            paris = next(group for group in runs if group["group"] == 'fund("FR")')
+            assert paris["link"] is None and paris["status"] == "none"
+            query = "overview?start=2026-12-14&end=2026-12-14"
+            assert (await desk.get(query, headers=desk.admin)).json()["seeders"]["none"] == 1
+
     asyncio.run(run_scenario(tmp_path, register_marks))
 
 

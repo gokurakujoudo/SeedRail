@@ -13,6 +13,19 @@ from seedrail_contracts.rpc_transport import ProtocolError
 
 from .config_rules import check_content
 
+
+def preserve_defaults(result: dict[str, Any]) -> None:
+    """Keep numeric identity defaults exact when a browser decodes the JSON response.
+
+    :param result: Parameter declarations from a template check, preview or Seed form.
+    :returns: None. Numeric fields gain their original text alongside the typed value.
+    :raises KeyError: A parameter declaration has no default entry.
+    """
+    for field in result.get("parameters", {}).values():
+        if type(field["default"]) in (int, float):
+            field["default_literal"] = json.dumps(field["default"])
+
+
 BOOT = """import sys
 sys.path[:0]=sys.argv[1:]
 from seedrail_seeder.snapshot_preview import serve_preview

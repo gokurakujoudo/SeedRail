@@ -76,21 +76,23 @@ async def inspect_impact(
                     "template-impact?" + urlencode(dict(template=template, access=access))
                 )
             except ProtocolError:
-                return result
-            projected = dict(publications)
-            projected[template] = dict(
-                template=template, source=source, official=0, version="proposal", sequence=0
-            )
-            await trace_successors(
-                db,
-                user,
-                template,
-                proposal,
-                runtime,
-                projected,
-                {r["template"] for r in refs if r["active"]},
-            )
-            result.update(observation="current", runtime=runtime)
+                # Keep the offline report subject to the same publication check.
+                pass
+            else:
+                projected = dict(publications)
+                projected[template] = dict(
+                    template=template, source=source, official=0, version="proposal", sequence=0
+                )
+                await trace_successors(
+                    db,
+                    user,
+                    template,
+                    proposal,
+                    runtime,
+                    projected,
+                    {r["template"] for r in refs if r["active"]},
+                )
+                result.update(observation="current", runtime=runtime)
     if publications != read_calendars(db):
         raise ProtocolError("main_changed")
     return result

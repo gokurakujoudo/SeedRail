@@ -25,7 +25,8 @@ async def exercise_override(wire, engine, host):
     async with open_monitor(wire) as desk:
         batch = make_seed(wire.root)
         source = replace(batch.tasks[0], retries=4, skip_when=True, initial_state=TaskState.PAUSED)
-        engine.submit_batch("quotes", replace(batch, tasks=(source,)))
+        inputs = (("account", 9007199254740993), ("tick", -0.0), ("name", "UK"))
+        engine.submit_batch("quotes", replace(batch, tasks=(source,), parameters=inputs))
         key = dict(task_instance_id="quotes", as_of_date="2026-02-06")
         run = dict(key=key, expected_version=0, request_id="fix", action="force_rerun", priority=0)
         first = (await desk.post("operations", json=run)).json()
@@ -39,6 +40,8 @@ async def exercise_override(wire, engine, host):
         assert len(engine.executions) == 2
         history = (await desk.get("executions", params=key)).json()["items"]
         original, adjusted = history
+        assert adjusted["definition"]["submission"] is None
+        assert adjusted["parameter_literals"] == {"account": "9007199254740993", "tick": "-0.0"}
         assert original["definition"]["priority"] == 3000
         assert adjusted["version_origin"] == "priority"
         assert adjusted["version_created_at"] and adjusted["definition"]["priority"] == 0

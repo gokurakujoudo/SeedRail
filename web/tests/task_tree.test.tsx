@@ -114,7 +114,13 @@ it('links to the recorded parameters or pre-fills a missing offline series witho
     ...initialRun,
     key: taskKey,
     execution_id: 2,
-    definition: { template: 'pricing', group: 'prices.A', parameters: { portfolio: 'A' } },
+    definition: {
+      template: 'pricing',
+      group: 'prices.A',
+      version: 'offline',
+      parameters: { portfolio: 'A', ledger: 9007199254740992, tick: 0 },
+    },
+    parameter_literals: { ledger: '9007199254740993', tick: '-0.0' },
   }
   net.data['seeders/fields'] = {
     enabled: true,
@@ -125,6 +131,8 @@ it('links to the recorded parameters or pre-fills a missing offline series witho
   render(<SessionGate />)
   await click('Seeder 配置 prices.A')
   expect(((await screen.findByLabelText('值 1')) as HTMLInputElement).value).toBe('A')
+  expect(((await screen.findByLabelText('值 2')) as HTMLInputElement).value).toBe('9007199254740993')
+  expect(((await screen.findByLabelText('值 3')) as HTMLInputElement).value).toBe('-0.0')
   expect(location.hash).not.toContain('portfolio')
   expect(net.handle.mock.calls.some(([url]) => url.endsWith('seeders/run'))).toBe(false)
   await click('返回')

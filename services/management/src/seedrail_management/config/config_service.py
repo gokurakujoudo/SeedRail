@@ -22,7 +22,7 @@ from .config_models import ConfigRequest, PreviewRequest
 from .config_rules import check_content, check_name, check_source
 from .folder_store import FOLDER_ACTIONS
 from .library_access import check_target, filter_catalog
-from .preview_runner import run_preview
+from .preview_runner import preserve_defaults, run_preview
 from .template_impact import ImpactReader, inspect_impact
 from .template_store import TemplateStore
 
@@ -214,10 +214,7 @@ class ConfigService:
         check_target(library.db, user, action, item)
         library.read_version(item.model_copy(update={"stamp": row["stamp"]}))
         restrict_calendars(library.db, user, result)
-        # JSON numbers alone cannot convey all LCL identifiers to the browser.
-        for field in result.get("parameters", {}).values():
-            if type(field["default"]) in (int, float):
-                field["default_literal"] = json.dumps(field["default"])
+        preserve_defaults(result)
         if "preview" in result:
             result["parameter_json"] = json.dumps(
                 result["preview"]["parameters"], ensure_ascii=False

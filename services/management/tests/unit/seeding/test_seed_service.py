@@ -118,6 +118,16 @@ def test_protect_market_dates(tmp_path):
             assert len(snapshot["groups"]) == 1 and snapshot["groups"][0]["status"] == "active"
             assert snapshot["groups"][0]["link"]["day"] == first["day"]
             assert "SEEDRAIL_CONTINUATION" not in str(snapshot)
+            prices = engine.tasks[InstanceKey('pricing("UK").prices', current.as_of_date)]
+            endpoint = f"executions/{prices.active_id}"
+            detail = (await desk.get(endpoint, headers=rights)).json()
+            assert detail["definition"]["submission"] == "desk." + historical["origin"]
+            assert (
+                detail["source"] == snapshot["source"]
+                and detail["key"]["as_of_date"] == first["day"]
+            )
+            assert "SEEDRAIL_CONTINUATION" not in str(detail)
+            assert (await desk.get(endpoint, headers=hidden)).status_code == 404
             old = engine.tasks[current]
             replacement = dict(
                 first, request_id="change", parameters=dict(portfolio="UK", source="vendor")

@@ -39,6 +39,16 @@ async def exercise_profiles(wire, engine, host):
         a = (await browser.post("session/login", json=alice)).json()
         other = (await remote.post("session/login", json=alice)).json()
         first = tab_headers(a)
+        # A browser can omit Origin on same-site reads, but never the document guard.
+        without_guard = {"X-SeedRail-Tab": a["tab"]}
+        foreign = {**first, "Origin": "http://wrong"}
+        missing = await browser.get("workers", headers=without_guard)
+        unrelated = await browser.get("workers", headers=foreign)
+        assert (missing.status_code, unrelated.status_code) == (403, 403)
+        assert (await browser.get("session/accounts", headers=foreign)).status_code == 403
+        normal = browser.build_request("GET", "workers", headers=first)
+        normal.headers.pop("origin", None)
+        assert (await browser.send(normal)).is_success
         second = tab_headers((await browser.post("session/bind")).json())
         assert first != second
         assert (await browser.get("workers")).status_code == 401

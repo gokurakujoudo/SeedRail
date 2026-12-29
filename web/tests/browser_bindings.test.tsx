@@ -51,6 +51,21 @@ it('offers only existing accounts, requires a password and permits adding an unr
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+it('keeps the selected account fixed until the password check finishes', async () => {
+  net.data['session/bind'] = roster
+  openPage()
+  await click('Bob')
+  input('密码', 'reconcile')
+  let respond!: (response: Response) => void
+  net.handle.mockImplementationOnce(() => new Promise<Response>((resolve) => (respond = resolve)))
+  await click('登录')
+  expect((screen.getByRole('button', { name: '取消' }) as HTMLButtonElement).disabled).toBe(true)
+  await act(async () => respond(Response.json({ code: 'invalid_login' }, { status: 401 })))
+  await click('取消')
+  await click('Alice')
+  expect((screen.getByLabelText('密码') as HTMLInputElement).value).toBe('')
+})
+
 it('preserves the pricing draft on bad switch credentials and drops it on success', async () => {
   openPage('page=new')
   await screen.findByText('运行命令')

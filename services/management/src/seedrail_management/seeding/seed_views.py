@@ -13,7 +13,7 @@ from ..config.calendar_visibility import restrict_calendars
 from ..config.config_models import ManagementSettings
 from ..config.config_rules import check_source
 from ..config.config_service import ConfigService
-from ..config.preview_runner import run_preview
+from ..config.preview_runner import preserve_defaults, run_preview
 from ..identity.folder_access import APPROVE, EXECUTE, folder_path, template_path
 from .seed_delivery import SeedDelivery
 from .seed_inputs import MainSelection, SeedSelection
@@ -86,6 +86,7 @@ class SeedViews:
         )
         self.config.verify_user(request, user)
         user.require_access(EXECUTE, template_path(self.db, template))
+        preserve_defaults(result)
         return result
 
     async def list_series(self, request: Request) -> dict[str, Any]:
@@ -107,7 +108,8 @@ class SeedViews:
         templates = [
             dict(
                 t,
-                can_run=user.allows_access(EXECUTE, folder_path(self.db, t["folder_id"])),
+                can_run=not t["disabled"]
+                and user.allows_access(EXECUTE, folder_path(self.db, t["folder_id"])),
                 can_read=user.allows_access(
                     "task_group_config_view", folder_path(self.db, t["folder_id"])
                 ),
@@ -115,11 +117,15 @@ class SeedViews:
             for t in list_templates(self.db)
             if user.allows_access("read_formal", folder_path(self.db, t["folder_id"]))
         ]
+        selectors = {t["template"]: t for t in templates}
         for group in groups:
             for run in group["history"]:
                 restrict_calendars(self.db, user, run)
-            if not any(t["template"] == group["template"] and t["version"] for t in templates):
+            selected = selectors.get(group["template"])
+            if not selected or not selected["version"]:
                 group["status"] = "inactive"
+            elif selected["disabled"]:
+                group["status"] = "disabled"
         self.config.verify_user(request, user)
         return dict(templates=templates, groups=groups, source=source)
 

@@ -87,6 +87,18 @@
 
 并发观测的完整表格见[总览](system-overview.md)和[业务日 Grid](runtime-grid.md)。另一次与其他验证同时进行的完整集成测试中，4 人并发查询 900 个任务的总览，查询 p95 为 334 毫秒。4 人并发读取 720 格，Grid 查询 p95 为 2.91 秒。两组均未出现查询错误，耗时会随同机负载变化。
 
+### 独立复审补充
+
+| 场景 | 应观察到的结果 | 回归用例 |
+| --- | --- | --- |
+| 交易日历通过命名空间或函数间接读取行情源 | 拒绝用运行参数决定日历。普通任务和 Seeder 读到同一份日历 | [身份与日历](../services/seeder/tests/unit/test_dependency_expressions.py) |
+| 外组日历不可用，当前条件分支或命名表达式中有已知环 | 仍阻止提交。未选中的分支不计入环。错误的状态参数单独报错 | [条件和别名](../services/seeder/tests/unit/test_dependency_validation.py) |
+| 只选部分任务，模板禁用或激活版本在求值期间变化 | 手工入口区分停用和未激活，旧请求不写入过时的自动跳过记录 | [登记与切换](../services/management/tests/unit/seeding/test_market_calendar.py)、[登记页面](../web/tests/seed_scope.test.tsx) |
+| 两次登记的参数在浏览器中舍入成同一数值 | 从任务回到本运行库中原日期的那一次登记。离线导入用精确的数字文本预填。只补普通任务时显示未建立接续 | [跳转](../web/tests/seed_workspace.test.tsx)、[部分登记](../services/management/tests/unit/seeding/test_registration_scope.py) |
+| 更改身份类型或在扫描时切换激活版本 | 扫描按接续的参数转换规则识别身份合并风险。即使 Scheduler 离线也拒绝失效的扫描结果 | [影响扫描](../services/management/tests/unit/config/test_continuation_impact.py) |
+| 切换或复制标签时，目标账号退出或被撤权 | 迟到的响应不能恢复旧权限。前进、后退也会重新检查账号 | [会话恢复](../web/tests/session_recovery.test.tsx)、[标签绑定](../web/tests/browser_bindings.test.tsx) |
+| 行情单在等待 Worker 或重试 | 区分离线、对账、停接和满载。显示首次异常和状态更新时间，按目录限制节点信息 | [节点](../services/scheduler/tests/unit/rpc/test_overview_workers.py)、[总览](../web/tests/system_overview.test.tsx) |
+
 ## 复核方式
 
 使用项目 venv，从仓库根目录运行以下命令。入口会为每个套件建立独立的 Python 临时目录并在退出时清理。Python 单元测试检查语句和分支覆盖率，Web 套件分别核验语句、分支、函数和行覆盖率。实际 Worker 进程测试与手动推进的业务时间线分别运行。

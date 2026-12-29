@@ -256,6 +256,8 @@ tasks.load.depends: CHOICE
         "at_least(3, FIX, tasks.load)",
         "FIX | tasks.unknown",
         "FIX & None",
+        'quotes.fix(as_of_date=quotes.seeder.business_calendar.prev_bd(as_of_date),required="Success")',
+        "quotes.fix(as_of_date=quotes.seeder.business_calendar.prev_bd(as_of_date),bd=-1)",
     ],
 )
 def test_reject_malformed_siblings(condition):
