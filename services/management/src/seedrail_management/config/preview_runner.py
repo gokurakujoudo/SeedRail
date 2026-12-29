@@ -63,6 +63,34 @@ def find_packages() -> list[str]:
     return packages
 
 
+def invoke_interpreter(body: bytes, packages: list[str], folder: str, *, timeout: int) -> bytes:
+    """Send one private document to a fresh interpreter.
+
+    :param body: Encoded JSON request.
+    :param packages: Verified local package paths.
+    :param folder: Empty working directory owned by this request.
+    :param timeout: Maximum child lifetime in seconds.
+    :returns: Untrusted response bytes for validation by the caller.
+    :raises subprocess.CalledProcessError: The interpreter rejected the request.
+    :raises subprocess.TimeoutExpired: The preview exhausted its budget.
+    """
+    return subprocess.run(
+        [sys.executable, "-IB", "-X", "utf8", "-c", BOOT, *packages],
+        cwd=folder,
+        env={
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+            "TEMP": folder,
+            "TMP": folder,
+            "TMPDIR": folder,
+        },
+        input=body,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=timeout,
+    ).stdout
+
+
 def run_preview(**request: Any) -> dict[str, Any]:
     """Start a fresh interpreter with only application module paths and local temp settings.
 
@@ -73,28 +101,15 @@ def run_preview(**request: Any) -> dict[str, Any]:
     packages = find_packages()
     with TemporaryDirectory(prefix="seedrail-evaluate-") as folder:
         try:
-            response = subprocess.run(
-                [sys.executable, "-IB", "-X", "utf8", "-c", BOOT, *packages],
-                cwd=folder,
-                env={
-                    "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-                    "TEMP": folder,
-                    "TMP": folder,
-                    "TMPDIR": folder,
-                },
-                input=json.dumps(request, ensure_ascii=False, allow_nan=False).encode(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                check=True,
-                timeout=20,
-            )
+            body = json.dumps(request, ensure_ascii=False, allow_nan=False).encode()
+            response = invoke_interpreter(body, packages, folder, timeout=20)
         except subprocess.CalledProcessError as exc:
             raise ProtocolError("invalid_group_preview", 422) from exc
         except subprocess.TimeoutExpired as exc:
             raise ProtocolError("preview_timeout", 503) from exc
-        if len(response.stdout) > 8 * 1024 * 1024:
+        if len(response) > 8 * 1024 * 1024:
             raise ProtocolError("preview_too_large", 413)
-        result: dict[str, Any] = json.loads(response.stdout)
+        result: dict[str, Any] = json.loads(response)
         if "error" in result and result["error"] not in (
             "invalid_expression",
             "identity_changed",

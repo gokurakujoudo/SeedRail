@@ -3,17 +3,17 @@
 import asyncio
 import re
 
-import uvicorn
 from rpc_examples import make_configs
 from seedrail_management.identity.access_store import AccessStore, ManagementSettings
 from seedrail_management.management_command import run_command
+from seedrail_management.monitor.management_service import ManagementService
+from service_cycle import run_one_cycle
 
 
-def test_serve_management(tmp_path, monkeypatch, capsys):
+def test_serve_management(tmp_path, capsys):
     """Preview and start the desk with a rotated credential.
 
     :param tmp_path: Private service root.
-    :param monkeypatch: Restrict the server lifetime.
     :param capsys: Capture issuance only inside the test.
     :returns: None.
     """
@@ -41,16 +41,8 @@ def test_serve_management(tmp_path, monkeypatch, capsys):
         assert token[0] not in str(list(db.db.iterdump()))
     assert run_command([*access, "revoke"]) == 0
 
-    async def start_server(self):
-        """Run one bounded synchronization cycle.
-
-        :returns: None.
-        """
-        self.started = True
-        await asyncio.sleep(0.08)
-
-    monkeypatch.setattr(uvicorn.Server, "serve", start_server)
-    assert run_command(["serve", *args]) == 0
+    desk = run_one_cycle(ManagementService, run_command, ["serve", *args], config.port)
+    assert desk.next_check > 0
 
 
 def test_administer_user(tmp_path, monkeypatch, capsys):

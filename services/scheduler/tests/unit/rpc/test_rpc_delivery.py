@@ -14,6 +14,7 @@ from seedrail_contracts.rpc_messages import BoundCommand, DeliveryRecord, Report
 from seedrail_contracts.rpc_transport import send_message
 from seedrail_scheduler.domain.execution_records import ControlAction, TaskControl
 from seedrail_worker.rpc.delivery_store import inspect_order
+from worker_examples import wait_for_wrapper
 
 
 async def exercise_drop(wire, runtime, host):
@@ -37,10 +38,7 @@ async def exercise_drop(wire, runtime, host):
     assert runtime.list_pending_dispatches()[0].execution_id == 1
     await wire.scheduler.run_cycle()
     assert not runtime.list_pending_dispatches()
-    for _ in range(200):
-        if host.query_execution(runtime.source, 1).reason:
-            break
-        await asyncio.sleep(0.05)
+    wait_for_wrapper(host, runtime.source, 1)
     wire.drop.add("/v1/reports")
     await wire.worker.run_cycle()
     assert wire.worker.lease is None

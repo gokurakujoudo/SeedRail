@@ -13,6 +13,7 @@ from rpc_examples import make_seed
 from rpc_scenarios import run_scenario
 from seedrail_contracts.rpc_transport import send_message
 from seedrail_scheduler.domain.worker_events import ExecutionAccepted
+from seedrail_worker.rpc.delivery_store import inspect_order
 
 
 async def exercise_missing(wire, runtime, host):
@@ -49,19 +50,19 @@ def test_missing_booking(tmp_path):
     asyncio.run(run_scenario(tmp_path, exercise_missing))
 
 
-async def exercise_expiry(wire, runtime, host):
+async def exercise_expiry(clock, wire, runtime, host):
     """Expire a session between query, placement and response.
 
+    :param clock: Shared Scheduler clock for registration and the first delivery attempt.
     :param wire: HTTP transport.
     :param runtime: Scheduler journal.
     :param host: Worker accepting the final order.
     :returns: None.
     """
-    now = datetime.now(UTC)
-    runtime.commit_inputs(
-        now, replace(make_seed(wire.root).tasks[0], not_before=now + timedelta(milliseconds=10))
-    )
-    await asyncio.sleep(0.02)
+    due = runtime.now + timedelta(minutes=5)
+    runtime.commit_inputs(runtime.now, replace(make_seed(wire.root).tasks[0], not_before=due))
+    assert not runtime.list_bindings("market")
+    clock.now.return_value = due
     driver = wire.scheduler.driver
     expire = partial(driver.expire_sessions, 0)
     for step in ("lost", "query", "launch"):
@@ -71,7 +72,12 @@ async def exercise_expiry(wire, runtime, host):
         await wire.scheduler.run_cycle()
         assert not driver.links and not runtime.executions[1].accepted_at
         assert runtime.executions[1].worker == "market"
+        assert runtime.executions[1].dispatched_at == due
+        assert runtime.executions[1].dispatch_seq == 1
         assert bool(host.query_execution(runtime.source, 1)) == (step == "launch")
+        if step == "lost":
+            # Real Worker receipts carry the host clock from here on.
+            clock.now.side_effect = datetime.now
         wire.worker.lease = None
         await wire.worker.run_cycle()
         await wire.worker.run_cycle()
@@ -84,7 +90,12 @@ def test_session_expiry(tmp_path):
     :param tmp_path: Private service directory.
     :returns: None.
     """
-    asyncio.run(run_scenario(tmp_path, exercise_expiry))
+    with (
+        patch("seedrail_scheduler.rpc.dispatch_driver.datetime") as clock,
+        patch("seedrail_scheduler.rpc.worker_sessions.datetime", clock),
+    ):
+        clock.now.return_value = datetime.now(UTC) - timedelta(minutes=5)
+        asyncio.run(run_scenario(tmp_path, partial(exercise_expiry, clock)))
 
 
 async def exercise_cutoff(wire, runtime, host):
@@ -95,13 +106,22 @@ async def exercise_cutoff(wire, runtime, host):
     :param host: Worker with no durable booking.
     :returns: None.
     """
-    now = datetime.now(UTC)
-    task = replace(make_seed(wire.root).tasks[0], deadline=now + timedelta(milliseconds=10))
-    runtime.commit_inputs(now, task)
-    await asyncio.sleep(0.02)
-    await wire.scheduler.run_cycle()
+    deadline = runtime.now + timedelta(minutes=5)
+    task = replace(make_seed(wire.root).tasks[0], deadline=deadline)
+    runtime.commit_inputs(runtime.now, task)
+    (booking,) = runtime.list_bindings("market")
+    order = runtime.make_order(booking)
+    assert booking.execution_id == 1 and not booking.accepted_at
+    with (
+        patch("seedrail_scheduler.rpc.dispatch_driver.datetime") as clock,
+        patch("seedrail_scheduler.rpc.worker_sessions.datetime", clock),
+    ):
+        clock.now.return_value = deadline + timedelta(microseconds=1)
+        await wire.scheduler.run_cycle()
+    assert inspect_order(host.root, order).withdrawn
     assert not host.query_execution(runtime.source, 1)
     assert runtime.executions[1].outcome == "Overdue"
+    assert runtime.tasks[task.key].state == "Overdue" and len(runtime.executions) == 1
     assert not runtime.list_bindings("market")
 
 

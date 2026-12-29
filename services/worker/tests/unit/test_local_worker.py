@@ -1,13 +1,78 @@
 """Check concurrent dispatch, lifecycle ownership and latched admission."""
 
 import sqlite3
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from seedrail_worker import local_worker
 from seedrail_worker.local_worker import LocalWorker
 from seedrail_worker.windows_jobs import ProcessJob
 from worker_examples import build_request, wait_until
+
+
+@pytest.fixture
+def publish_at(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Drive the real health thread one wakeup at a time.
+
+    :param monkeypatch: Replace only the Worker's timer and shutdown signal.
+    :returns: A function that runs one sampling cycle at a chosen monotonic time.
+    """
+    now = 0.0
+    parked, wake = Event(), Event()
+
+    def new_signal() -> SimpleNamespace:
+        """Give each Worker a fresh shutdown flag on restart.
+
+        :returns: The three signal operations used by LocalWorker.
+        """
+        parked.clear()
+        wake.clear()
+        closed = Event()
+
+        def wait_tick(timeout: float) -> bool:
+            """Park until the test advances time or closes this Worker.
+
+            :param timeout: Sampling interval requested by the health loop.
+            :returns: Whether the Worker is shutting down.
+            :raises AssertionError: The test failed to drive the publisher.
+            """
+            parked.set()
+            assert timeout > 0 and wake.wait(30)
+            wake.clear()
+            return closed.is_set()
+
+        def stop_sampling() -> None:
+            """Wake the publisher on shutdown.
+
+            :returns: None.
+            """
+            closed.set()
+            wake.set()
+
+        return SimpleNamespace(is_set=closed.is_set, wait=wait_tick, set=stop_sampling)
+
+    def advance_timer(instant: float) -> None:
+        """Wait for the publisher to finish exactly one sample.
+
+        :param instant: Simulated monotonic time in seconds.
+        :returns: None.
+        :raises AssertionError: The publisher failed to reach a sampling boundary.
+        """
+        nonlocal now
+        assert parked.wait(10) and instant >= now
+        parked.clear()
+        now = instant
+        wake.set()
+        assert parked.wait(10)
+
+    monkeypatch.setattr(local_worker, "Event", new_signal)
+    monkeypatch.setattr(local_worker, "time", SimpleNamespace(monotonic=lambda: now))
+    return advance_timer
 
 
 def test_duplicate_delivery(tmp_path):
@@ -68,10 +133,11 @@ def test_reordered_stops(tmp_path):
         assert host.read_health().available == 1
 
 
-def test_log_recovery(tmp_path):
+def test_log_recovery(tmp_path: Path, publish_at: Callable[[float], None]) -> None:
     """Unblock a repaired volume only after manual validation.
 
     :param tmp_path: Directory with an initially unusable log volume.
+    :param publish_at: Simulate periodic health reports and immediate state changes.
     :returns: None.
     """
     snapshots = []
@@ -79,11 +145,15 @@ def test_log_recovery(tmp_path):
     path.touch()
     request = build_request()
     with LocalWorker(
-        tmp_path, "pricing", 2, logs=path, monitor=snapshots.append, interval=0.06
+        tmp_path, "pricing", 2, logs=path, monitor=snapshots.append, interval=1.0
     ) as host:
         host.submit_request(request)
         wait_until(lambda: host.query_execution("daily", 1).reason == "logs")
-        wait_until(lambda: len([s for s in snapshots if s.blocked_at]) >= 2)
+        publish_at(0.0)
+        publish_at(0.99)
+        assert len(snapshots) == 1 and snapshots[0].blocked_at
+        publish_at(1.0)
+        assert len(snapshots) == 2 and snapshots[-1].blocked_at
         assert snapshots[-1].available == 0 and snapshots[-1].reason
         assert host.submit_request(request).reason == "logs"
         assert not host.refresh_status().available
@@ -93,29 +163,38 @@ def test_log_recovery(tmp_path):
         assert not host.read_health().available
     with LocalWorker(tmp_path, "pricing", 2, logs=path, monitor=snapshots.append) as host:
         assert host.read_health().blocked_at
-        wait_until(lambda: snapshots[-1].generation == host.generation)
+        publish_at(1.0)
+        assert snapshots[-1].generation == host.generation
         assert snapshots[-1].reason
         assert host.refresh_status().available == 2
-        wait_until(lambda: snapshots[-1].available == 2)
+        publish_at(1.0)
+        assert snapshots[-1].available == 2
         assert not snapshots[-1].reason and not snapshots[-1].blocked_at
         host.submit_request(build_request(execution_id=2))
         wait_until(lambda: host.query_execution("daily", 2).exit_code == 0)
         assert host.query_execution("daily", 1).reason == "logs"
 
 
-def test_monitor_outage(tmp_path, monkeypatch):
+def test_monitor_outage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish_at: Callable[[float], None]
+) -> None:
     """Storage and notification errors have separate effects on admission.
 
     :param tmp_path: Private control directory.
     :param monkeypatch: Scope a journal read failure and a failed Wrapper launch.
+    :param publish_at: Advance the monitor retry interval without delaying the test.
     :returns: None.
     """
     receiver = Mock(side_effect=ConnectionError("Monitor unavailable"))
-    with LocalWorker(tmp_path, "pricing", 1, monitor=receiver, interval=0.05) as host:
-        wait_until(lambda: "unavailable" in host.monitor_error)
+    with LocalWorker(tmp_path, "pricing", 1, monitor=receiver, interval=1.0) as host:
+        publish_at(0.0)
+        assert "unavailable" in host.monitor_error
         assert host.read_health().available == 1
         receiver.side_effect = None
-        wait_until(lambda: not host.monitor_error)
+        publish_at(0.99)
+        assert "unavailable" in host.monitor_error and receiver.call_count == 1
+        publish_at(1.0)
+        assert not host.monitor_error and receiver.call_count == 2
         with monkeypatch.context() as patch:
             patch.setattr(
                 host.pool, "reconcile_jobs", Mock(side_effect=sqlite3.OperationalError("disk full"))

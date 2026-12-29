@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -17,17 +16,10 @@ SUITES = ("unit", "integration", "quality", "web")
 RECOVERY_CASES = tuple(
     f"tests/integration/test_{name}.py"
     for name in (
-        "interrupted_frame",
-        "local_services",
-        "local_worker_identity",
-        "loopback_recovery",
-        "maintenance_recovery",
-        "receipt_boundaries",
-        "recovery_ownership",
-        "recovery_requests",
-        "recovery_timeline",
-        "scheduler_recovery",
-    )
+        "interrupted_frame local_services local_worker_identity loopback_recovery "
+        "maintenance_recovery receipt_boundaries recovery_ownership recovery_requests "
+        "recovery_timeline scheduler_recovery"
+    ).split()
 )
 
 
@@ -67,6 +59,8 @@ def run_module(root: Path, module: str, *arguments: str) -> None:
         )
     finally:
         if timed and report.is_file():
+            from case_timings import report_durations
+
             report_durations(report)
 
 
@@ -146,10 +140,13 @@ def prepare_workspace(
             )
 
 
-def run_suite(suite: str, wheel: bool, match: str = "", component: str = "") -> None:
+def run_suite(
+    suite: str, wheel: bool, match: str = "", component: str = "", seeder: str = ""
+) -> None:
     """Run a single suite and clean up its inputs, outputs and coverage data on exit.
 
     :param match: Optional test-name filter for a focused diagnostic run.
+    :param seeder: Optional isolated preview diagnostics.
     :param component: Optional Vitest component name.
     :param suite: Unit, integration, structural or browser checks.
     :param wheel: Test the installed package instead of copied source.
@@ -163,46 +160,29 @@ def run_suite(suite: str, wheel: bool, match: str = "", component: str = "") -> 
         root = Path(folder).resolve()
         print(f"Running {suite} in {root}", flush=True)
         if suite == "installation":
-            sys.path.insert(0, str(SERVICE_ROOT / "tests"))
             from installation.install_workspace import verify_distribution
 
             verify_distribution(root, SERVICE_ROOT, run_module, prepare_workspace)
         elif suite == "capacity":
-            sys.path.insert(0, str(SERVICE_ROOT / "tests"))
             from capacity.capacity_workspace import run_capacity
 
             run_capacity(root, SERVICE_ROOT, match, run_module, prepare_workspace)
         else:
-            run_checks(root, suite, wheel, match, component)
+            run_checks(root, suite, wheel, match, component, seeder)
     if root.exists():
         raise RuntimeError(f"Could not remove the {suite} workspace at {root}.")
     print(f"Removed {root}", flush=True)
     print(f"Suite {suite} elapsed: {time.perf_counter() - started:.3f}s", flush=True)
 
 
-def report_durations(report: Path) -> None:
-    """Rank cases by elapsed time across setup, call and teardown.
-
-    :param report: Temporary pytest JUnit report with total durations.
-    :returns: None. Print at most twenty cases, retaining parameter IDs.
-    :raises OSError: The report cannot be read.
-    :raises ElementTree.ParseError: The report contains malformed XML.
-    :raises ValueError: A case duration is not numeric.
-    """
-    totals: dict[str, float] = {}
-    for case in ElementTree.parse(report).iter("testcase"):
-        key = f"{case.get('classname')}::{case.get('name')}"
-        totals[key] = totals.get(key, 0.0) + float(case.attrib["time"])
-    print(f"Slowest cases from {len(totals)} (setup + call + teardown):")
-    for name, seconds in sorted(totals.items(), key=lambda pair: -pair[1])[:20]:
-        print(f"{seconds:9.3f}s  {name}")
-
-
-def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) -> None:
+def run_checks(
+    root: Path, suite: str, wheel: bool, match: str, component: str, seeder: str = ""
+) -> None:
     """Run verification against one isolated project copy.
 
     :param root: Temporary workspace.
     :param suite: Requested verification group.
+    :param seeder: Optional preview profiling plugin.
     :param wheel: Install the local wheels before verification.
     :param match: Optional test name filter.
     :param component: Component tests to include in a focused browser run.
@@ -218,6 +198,10 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
         args = ("-c", config, "-q", *RECOVERY_CASES)
     elif suite == "integration":
         args += tuple(f"--ignore={path}" for path in RECOVERY_CASES)
+    if seeder == "profile":
+        args += ("-p", "seeder_profile")
+    elif not seeder and not wheel and suite in ("unit", "integration"):
+        args += ("-p", "local_previews")
     if match:
         run_module(root, "pytest", *args, "-k", match)
     elif suite == "unit":
@@ -235,10 +219,10 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
     parameter_docs=(
         ParameterDoc("component", str, False, "Filter Vitest files in a focused web run."),
         ParameterDoc(
-            "match",
-            str,
-            False,
-            "Filter a diagnostic test run by name. Omit for full coverage verification.",
+            "seeder", str, False, "Use isolated for fresh children or profile to time them."
+        ),
+        ParameterDoc(
+            "match", str, False, "Select test names. Omit for full coverage verification."
         ),
         ParameterDoc(
             "suite",
@@ -248,11 +232,7 @@ def run_checks(root: Path, suite: str, wheel: bool, match: str, component: str) 
             "separately. Use -o suite capacity only on main to measure load.",
         ),
         ParameterDoc(
-            "wheel",
-            bool,
-            False,
-            "Use -o wheel to build and test installed wheels instead of source.",
-            False,
+            "wheel", bool, False, "Build and test installed wheels instead of source.", False
         ),
     ),
 )
@@ -270,9 +250,19 @@ async def run_tests(context: CliContext) -> CliResult:
     wheel = await context.frame.get("wheel", False)
     match = await context.frame.get("match", "")
     component = await context.frame.get("component", "")
-    unknown = context.raw_params.overrides.keys() - {"suite", "wheel", "match", "component"}
+    seeder = await context.frame.get("seeder", "")
+    unknown = context.raw_params.overrides.keys() - {
+        "suite",
+        "wheel",
+        "match",
+        "component",
+        "seeder",
+    }
     if (
         unknown
+        or seeder not in ("", "profile", "isolated")
+        or (seeder and suite not in ("integration", "unit"))
+        or (seeder == "profile" and suite != "integration")
         or not isinstance(match, str)
         or not isinstance(component, str)
         or (component and (suite != "web" or not match or component.startswith("-")))
@@ -282,19 +272,23 @@ async def run_tests(context: CliContext) -> CliResult:
         or wheel not in (True, False, "true", "false")
     ):
         return CliResult.fail(
-            f"Choose unit, integration, recovery, quality or web with optional -o wheel, capacity without wheels, or installation without flags. Received suite={suite!r}, wheel={wheel!r}, unknown={sorted(unknown)}."
+            "Choose unit, integration, recovery, quality or web with optional -o wheel, "
+            "capacity without wheels, or installation without flags. Use -o seeder isolated "
+            "with unit or integration. Only integration accepts "
+            f"-o seeder profile. Received suite={suite!r}, seeder={seeder!r}, "
+            f"wheel={wheel!r}, unknown={sorted(unknown)}."
         )
     if context.dryrun:
         if suite == "capacity":
-            sys.path.insert(0, str(SERVICE_ROOT / "tests"))
             from capacity.capacity_workspace import verify_capacity_request
 
             verify_capacity_request(SERVICE_ROOT, match)
         return CliResult.success(f"Would run {suite or ', '.join(SUITES)} with wheel={wheel}.")
     for name in (suite,) if suite else SUITES:
-        run_suite(name, wheel in (True, "true"), match, component)
+        run_suite(name, wheel in (True, "true"), match, component, seeder)
     return CliResult.success("")
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(SERVICE_ROOT / "tests"))
     raise SystemExit(asyncio.run(run_tests.run()))

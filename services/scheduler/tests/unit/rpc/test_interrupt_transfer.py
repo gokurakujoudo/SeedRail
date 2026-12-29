@@ -1,12 +1,15 @@
 """Interrupt a real Python import through the public Management desk."""
 
 import asyncio
+import socket
+from contextlib import ExitStack
 from dataclasses import replace
 
 from management_examples import open_monitor
 from rpc_examples import make_seed
 from rpc_scenarios import run_scenario
 from seedrail_contracts.task_definitions import TaskDependency
+from worker_examples import open_feed, quote_program, wait_for_wrapper
 
 
 async def exercise_interruption(wire, engine, host):
@@ -17,11 +20,23 @@ async def exercise_interruption(wire, engine, host):
     :param host: Worker managing an independent Python command.
     :returns: None.
     :raises AssertionError: A command restarts or a stale observation changes its outcome.
-    :raises TimeoutError: The Worker fails to start or stop the price import.
+    :raises OSError: The test feed cannot be opened.
     """
-    friday = make_seed(
-        wire.root, code="import time; print('fetching quotes', flush=True); time.sleep(60)"
-    )
+    with ExitStack() as feed:
+        await interrupt_feed(wire, engine, host, feed)
+
+
+async def interrupt_feed(wire, engine, host, feed):
+    """Interrupt a live feed without sleeping through a business deadline.
+
+    :param wire: Test network.
+    :param engine: Durable Scheduler.
+    :param host: Worker with the original execution.
+    :param feed: Keep the socket open until termination has been verified.
+    :returns: None.
+    """
+    listener = feed.enter_context(socket.socket())
+    friday = make_seed(wire.root, code=quote_program(listener))
     friday = replace(friday, tasks=(replace(friday.tasks[0], retries=2),))
     monday = make_seed(wire.root, 9)
     key = friday.tasks[0].key
@@ -36,11 +51,10 @@ async def exercise_interruption(wire, engine, host):
                 tasks=(replace(monday.tasks[0], depends=TaskDependency(key, "SuccessGroup")),),
             ),
         )
-        async with asyncio.timeout(25):
-            while engine.tasks[key].state != "Running":
-                await wire.scheduler.run_cycle()
-                await wire.worker.run_cycle()
-                await asyncio.sleep(0.05)
+        await wire.scheduler.run_cycle()
+        feed.enter_context(open_feed(listener))
+        await wire.worker.run_cycle()
+        assert engine.tasks[key].state == "Running"
         request = dict(
             key=target,
             expected_version=0,
@@ -52,11 +66,10 @@ async def exercise_interruption(wire, engine, host):
         assert response.raise_for_status().json()["status"] == "stopping"
         assert engine.tasks[key].state == "Running" and engine.list_bindings("market")
         assert (await desk.get("instances/detail", params=target)).json()["actions"] == []
-        async with asyncio.timeout(25):
-            while engine.tasks[key].active_id:
-                await wire.scheduler.run_cycle()
-                await wire.worker.run_cycle()
-                await asyncio.sleep(0.05)
+        await wire.scheduler.run_cycle()
+        wait_for_wrapper(host, engine.source, 1)
+        await wire.worker.run_cycle()
+        assert not engine.tasks[key].active_id
         assert host.query_execution(engine.source, 1).reason == "interrupt"
         assert engine.executions[1].outcome == engine.tasks[key].state == "Interrupted"
         assert not engine.list_bindings("market") and engine.tasks[key].attempts == [1]

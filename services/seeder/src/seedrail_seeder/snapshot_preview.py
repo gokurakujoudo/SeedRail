@@ -238,13 +238,14 @@ async def forecast_dates(bound: BoundTemplate, end: date) -> dict[str, Any]:
     return dict(days=days, truncated=False)
 
 
-def serve_preview() -> None:
-    """Handle a single private JSON pipe and never export an importable Seed.
+def evaluate_payload(payload: bytes) -> bytes:
+    """Evaluate one JSON document without retaining request or frame state.
 
-    :returns: None. The caller receives the simulation on standard output.
+    :param payload: One UTF-8 request, including the caller's immutable snapshot.
+    :returns: Encoded preview or a classified graph error.
     :raises Exception: Invalid input or unsuccessful simulation.
     """
-    request = json.loads(sys.stdin.buffer.read())
+    request = json.loads(payload)
     try:
         result = (
             format_template(request["source"])
@@ -258,4 +259,13 @@ def serve_preview() -> None:
             result = dict(error="duplicate_instance_key")
         else:
             raise
-    sys.stdout.buffer.write(json.dumps(result, allow_nan=False).encode())
+    return json.dumps(result, allow_nan=False).encode()
+
+
+def serve_preview() -> None:
+    """Handle one private JSON pipe and never export an importable Seed.
+
+    :returns: None. The caller receives the simulation on standard output.
+    :raises Exception: Invalid input or unsuccessful simulation.
+    """
+    sys.stdout.buffer.write(evaluate_payload(sys.stdin.buffer.read()))

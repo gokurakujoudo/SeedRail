@@ -92,8 +92,23 @@ def test_delay_old_checks(tmp_path, monkeypatch):
 
         :returns: None.
         """
+        pending = asyncio.Event()
+        finish = review_checks.ReviewChecks.finish_checks
+
+        async def observe_pending(checks):
+            """Signal the second commit before waiting on the real serial check lock.
+
+            :param checks: Original review processor.
+            :returns: None.
+            """
+            query = "SELECT count(*) FROM review_checks WHERE status='pending'"
+            if checks.db.execute(query).fetchone()[0] == 2:
+                pending.set()
+            await finish(checks)
+
         async with open_market(tmp_path) as desk:
             monkeypatch.setattr(review_checks, "compare_sample", delay_check)
+            monkeypatch.setattr(review_checks.ReviewChecks, "finish_checks", observe_pending)
             old = asyncio.create_task(propose_prices(desk))
             try:
                 assert await asyncio.to_thread(started.wait, 15)
@@ -110,9 +125,9 @@ def test_delay_old_checks(tmp_path, monkeypatch):
                         make_change(**saved, pr=review["pr"], revision=1, base=review["base"]),
                     )
                 )
-                for _ in range(20):
-                    if (await send_action(desk, "review", dict(pr=review["pr"])))["revision"] == 2:
-                        break
+                await asyncio.wait_for(pending.wait(), 10)
+                latest = await send_action(desk, "review", dict(pr=review["pr"]))
+                assert latest["revision"] == 2
                 assert not new.done()
                 assert (
                     desk.store.db.execute(

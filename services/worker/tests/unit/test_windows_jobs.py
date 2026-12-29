@@ -6,7 +6,7 @@ from contextlib import ExitStack
 
 import pytest
 from seedrail_worker.windows_jobs import ProcessJob, check_empty
-from worker_examples import wait_until
+from worker_examples import wait_for_exit, wait_until
 
 
 def test_job_lifetime(tmp_path):
@@ -23,7 +23,7 @@ def test_job_lifetime(tmp_path):
         with ExitStack() as handles:
             command = job.start_process((sys.executable, "-c", code), tmp_path, dict(os.environ))
             handles.callback(command.close_handle)
-            assert wait_until(command.read_exit) == 2
+            assert wait_for_exit(command) == 2
             assert job.count_processes() > 0  # The venv launcher may add another process.
             with pytest.raises(FileExistsError):
                 ProcessJob(job.name)

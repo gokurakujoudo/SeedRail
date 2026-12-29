@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from seedrail_worker.execution_store import prepare_store, read_report, write_store
 from seedrail_worker.windows_jobs import ProcessJob
 from seedrail_worker.wrapper_pool import WrapperPool, reserve_ticket
-from worker_examples import build_request, wait_until
+from worker_examples import build_request, wait_for_exit, wait_until
 
 
 def test_late_cleanup(tmp_path):
@@ -34,7 +34,7 @@ def test_late_cleanup(tmp_path):
             pool.live[report.ticket] = (job, dead)
             pool.reconcile_jobs()
             assert report.ticket in pool.live
-            wait_until(lambda: child.read_exit() is not None)
+            assert wait_for_exit(child) == 1
             wait_until(lambda: not job.count_processes())
             pool.reconcile_jobs()
             assert not pool.live

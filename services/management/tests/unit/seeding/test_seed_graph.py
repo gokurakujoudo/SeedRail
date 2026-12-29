@@ -11,6 +11,7 @@ from scenarios.template_scenario import PRICING
 from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.seed_graph import SeedGraph
 from seedrail_contracts.task_definitions import InstanceKey, TaskDependency, TaskSpec
+from seedrail_management.config import preview_runner
 from seedrail_management.management_command import parse_grants
 from unit.config.test_preview_runner import expire_process
 
@@ -52,7 +53,7 @@ def test_open_nav_replay(tmp_path, monkeypatch):
         async with open_monitor(wire) as desk:
             version = await publish_template(desk, "fund_nav", NAV)
             with monkeypatch.context() as patch:
-                patch.setattr("subprocess.run", expire_process)
+                patch.setattr(preview_runner, "invoke_interpreter", expire_process)
                 request = dict(version, names_only=True)
                 form = await desk.get("seeders/fields", params=request, headers=desk.other)
                 assert form.json() == {
@@ -225,7 +226,7 @@ def test_check_graph_sources(tmp_path, monkeypatch):
             fields = await desk.get("seeders/fields", params=version)
             assert fields.json()["parameters"]["source"]["default"] == "exchange"
             with monkeypatch.context() as patch:
-                patch.setattr("subprocess.run", expire_process)
+                patch.setattr(preview_runner, "invoke_interpreter", expire_process)
                 cached = await desk.get("seeders/fields", params=version)
                 assert cached.json() == fields.json()
                 config = desk.service.config_service

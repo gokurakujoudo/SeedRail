@@ -5,11 +5,11 @@ import os
 import runpy
 import subprocess
 import sys
-import time
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from worker_examples import wait_for_exit
 
 
 def verify_refusal(root, action, arguments):
@@ -80,9 +80,7 @@ def invoke_local(job, root, action, *arguments, success=True):
             handles,
         )
     try:
-        deadline = time.monotonic() + 180
-        while (code := process.read_exit()) is None and time.monotonic() < deadline:
-            time.sleep(0.05)
+        code = wait_for_exit(process, timeout_ms=180_000)
         assert code == 0, (
             action,
             code,

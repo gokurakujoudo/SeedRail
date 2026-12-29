@@ -15,7 +15,7 @@ def test_merge_parallel_feeds(tmp_path):
     """
 
     async def review_prices():
-        """Exercise the HTTP boundary with the real isolated Seeder.
+        """Exercise the HTTP boundary with the real Seeder evaluator.
 
         :returns: None.
         """

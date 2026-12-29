@@ -1,21 +1,23 @@
 """Verify native commands can preview settings and run bounded services."""
 
-import asyncio
+from unittest.mock import patch
 
 import httpx
-import uvicorn
 from rpc_examples import make_configs, make_seed
 from seedrail_contracts.seed_batches import encode_batch
+from seedrail_scheduler.rpc.scheduler_service import SchedulerService
 from seedrail_scheduler.rpc.service_command import run_command as start_scheduler
 from seedrail_seeder.seed_command import run_command as start_seeder
+from seedrail_worker.rpc.worker_service import WorkerService
 from seedrail_worker.worker_commands import run_command as start_worker
+from service_cycle import run_one_cycle
 
 
 def test_service_commands(tmp_path, monkeypatch):
     """Run the production startup and shutdown path with a bounded server lifetime.
 
     :param tmp_path: Settings and disposable journals.
-    :param monkeypatch: Stop each server after initialization.
+    :param monkeypatch: Use the test directory and capture the Seed request.
     :returns: None.
     """
     scheduler, worker, operator = make_configs(tmp_path)
@@ -44,21 +46,19 @@ def test_service_commands(tmp_path, monkeypatch):
     ]:
         assert command([*args, "--dryrun"]) == 0
     assert not scheduler.database.exists() and not worker.root.exists()
-    servers = []
-
-    async def bounded_service(self):
-        """Expose a real ASGI app to an in-process test publisher.
-
-        :returns: None.
-        """
-        servers.append(self.config.host)
-        self.started = True
-        await asyncio.sleep(0.13)
-
-    monkeypatch.setattr(uvicorn.Server, "serve", bounded_service)
-    assert start_scheduler(scheduler_args) == 0
-    assert start_worker(worker_args) == 0
-    assert servers == ["127.0.0.1"] * 2
+    clock = run_one_cycle(SchedulerService, start_scheduler, scheduler_args, scheduler.port)
+    assert clock.driver.last_cycle is not None
+    # The Scheduler has stopped. Simulate a refused connection at the transport boundary.
+    with patch.object(
+        httpx.AsyncClient, "request", side_effect=httpx.ConnectError("Scheduler stopped")
+    ) as register:
+        host = run_one_cycle(WorkerService, start_worker, worker_args, worker.port)
+    assert register.await_count == 1
+    assert register.await_args.args == (
+        "POST",
+        f"http://127.0.0.1:{scheduler.port}/v1/workers/register",
+    )
+    assert host.lease is None and host.retry > 0
     assert scheduler.database.exists() and (worker.root / "worker.sqlite").exists()
     requests = []
 
