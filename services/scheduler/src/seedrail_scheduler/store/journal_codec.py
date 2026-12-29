@@ -15,6 +15,7 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
     ExecutionSuperseded,
+    MaintenanceControl,
     SchedulerEvent,
     TaskControl,
     WorkerSnapshot,
@@ -28,6 +29,7 @@ _INPUTS: dict[str, TypeAdapter[Any]] = {
     for kind in (
         SeedBatch,
         HistoricalWindow,
+        MaintenanceControl,
         CascadeBatch,
         TaskSpec,
         WorkerUpdate,

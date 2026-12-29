@@ -84,6 +84,19 @@ class RuntimeAccess:
             return "" in self.grants["task_view"]
         return self.permits_task(target if version is None else self.engine.versions[key][version])
 
+    def permits_evidence(self, key: InstanceKey, version: int | None = None) -> bool:
+        """Check detail rights against the version that supplied an observation.
+
+        :param key: Candidate visible by name or referenced by an input.
+        :param version: Frozen evidence version, or the current definition.
+        :returns: True only for authorized execution detail, including unresolved keys at root.
+        """
+        task = self.engine.tasks.get(key)
+        if task is None:
+            return "" in self.grants["read_formal"]
+        target = task if version is None else self.engine.versions[key][version]
+        return self.permits_task(target, True)
+
     def read_task(self, t: TaskInstance) -> dict[str, Any]:
         """Remove unrelated inputs and protected details.
 
@@ -117,9 +130,10 @@ class RuntimeAccess:
             ):
                 row[field] = None
             row.update(workers=[], inputs=[], tags=[], reason=t.state, priority=None, limited=True)
+            row.update(active_id=None, latest_id=None, correction_count=None)
         else:
-            if any(not self.permits_key(k) for k in self.engine.graph.upstream[key]) or any(
-                not self.permits_key(e.key, e.task_instance_version)
+            if any(not self.permits_evidence(k) for k in self.engine.graph.upstream[key]) or any(
+                not self.permits_evidence(e.key, e.task_instance_version)
                 for e in (*row["inputs"], *(t.decision.evidence if t.decision else ()))
             ):
                 row.update(
@@ -152,7 +166,7 @@ class RuntimeAccess:
         row["inputs"] = [
             self.view.describe_input(f)
             for f in inputs
-            if self.permits_key(f.key, f.task_instance_version)
+            if self.permits_evidence(f.key, f.task_instance_version)
         ]
         row["restricted"] = len(inputs) != len(row["inputs"])
         spec, source = task.spec, task.source
@@ -175,7 +189,7 @@ class RuntimeAccess:
         if temporary or not source:
             row["priority_summary"] = priorities
         else:
-            hidden = any(not self.permits_key(k) for k in iterate_targets(spec.depends))
+            hidden = any(not self.permits_evidence(k) for k in iterate_targets(spec.depends))
             row["restricted"] = row["restricted"] or hidden
             submission = source.submission_id
             if not (submission or "").startswith("desk."):

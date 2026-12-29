@@ -11,6 +11,7 @@ from seedrail_contracts.seed_batches import SeedBatch
 from seedrail_contracts.task_definitions import InstanceKey, TaskState
 from seedrail_scheduler.domain.execution_records import TaskControl
 
+from .dispatch_queries import DispatchQueries
 from .history_registration import register_window
 from .instance_tree import group_instances
 from .overview_queries import OverviewRoutes
@@ -53,6 +54,9 @@ class ManagementRoutes(SeedRoutes):
         self.router.get("/instances/detail", response_model=None)(self.get_instance)
         self.router.get("/executions", response_model=None)(self.list_executions)
         self.router.get("/executions/{eid}", response_model=None)(self.get_execution)
+        self.router.get("/executions/{eid}/dispatch", response_model=None)(
+            DispatchQueries(self).read_dispatch
+        )
         self.router.get("/receipts/{request_id}", response_model=None)(self.get_receipt)
         self.router.post("/commands", response_model=None)(self.submit_operation)
         self.router.post("/seeds/{submission}", response_model=None)(self.register_seed)

@@ -60,6 +60,9 @@ async def trace_market(wire, engine, host):
             assert (await desk.get(url, params=params, headers=auth)).status_code == 404
         assert (await desk.get("instances", headers=auth)).json()["total"] == 1
         assert not (await desk.get("grid?anchor=valuation")).json()["truncated"]
+        before = (await desk.get("grid?group=fund.A", headers=desk.viewer)).json()
+        assert before["items"][0]["restricted"] and before["items"][0]["inputs"] == []
+        assert not before["items"][0]["evidence_parents"]
         assert (await desk.get("grid?anchor=valuation&limit=1")).json()["truncated"]
         assert (await desk.get("grid?anchor=quotes")).json()["total"] == 2
         engine.commit_inputs(datetime.now(UTC), ExecutionStarted(eid), ExecutionFinished(eid, 0))
@@ -79,7 +82,8 @@ async def trace_market(wire, engine, host):
         assert public["items"][0]["attempts"] is None
         assert (await desk.get("grid?anchor=valuation&end=2026-02-09")).json()["total"] == 2
         assert public["items"][0]["inputs"] == []
-        assert public["items"][0]["evidence_parents"] == [result["items"][0]["key"]]
+        assert public["items"][0]["evidence_parents"] == []
+        assert public["items"][0]["restricted"]
         private = (await desk.get("grid?anchor=valuation", headers=auth)).json()
         quote, monday, _ = private["items"]
         assert quote == dict(
@@ -92,7 +96,7 @@ async def trace_market(wire, engine, host):
             evidence_parents=[],
         )
         assert monday["restricted"] and not monday["inputs"]
-        assert monday["evidence_parents"] == [quote["key"]]
+        assert not monday["evidence_parents"] and monday["candidate_parents"] == [quote["key"]]
         assert (await desk.get("grid?anchor=quotes", headers=auth)).json()["total"] == 0
         assert "quotes" not in (await desk.get("grid?group=fund.A", headers=auth)).text
         market = desk.service.store.set_access(parse_grants("provider", "task_view@market"))
@@ -100,7 +104,7 @@ async def trace_market(wire, engine, host):
             await desk.get("grid?anchor=quotes", headers={"Authorization": "Bearer " + market})
         ).json()["items"]
         assert len(links) == 3
-        assert links[1]["masked"] and links[1]["evidence_parents"] == [quote["key"]]
+        assert links[1]["masked"] and links[1]["evidence_parents"] == []
         assert "inputs" not in links[1]
         assert links[2]["masked"] and links[2]["candidate_parents"] == [quote["key"]]
         history = (

@@ -23,6 +23,8 @@ from .worker_events import DispatchExpired as DispatchExpired
 from .worker_events import ExecutionAccepted as ExecutionAccepted
 from .worker_events import ExecutionFinished as ExecutionFinished
 from .worker_events import ExecutionStarted as ExecutionStarted
+from .worker_events import ExecutionSuperseded as ExecutionSuperseded
+from .worker_events import MaintenanceControl as MaintenanceControl
 from .worker_events import WorkerSnapshot as WorkerSnapshot
 from .worker_events import WorkerUpdate as WorkerUpdate
 
@@ -274,18 +276,9 @@ class TaskControl:
         validate_priority(self.action, self.priority)
 
 
-@dataclass(frozen=True)
-class ExecutionSuperseded:
-    """Confirm that a new task version has stopped the old execution.
-
-    :param execution_id: Old attempt that can no longer start or run.
-    """
-
-    execution_id: int
-
-
 type SchedulerEvent = (
     WorkerUpdate
+    | MaintenanceControl
     | TaskSpec
     | SeedBatch
     | HistoricalWindow

@@ -60,6 +60,26 @@ async def exercise_pricing(wire, engine, host):
         assert len(approved["dependencies"]["children"]) == 2
         assert approved["inputs"] == first["inputs"]
         assert approved["inputs"][0]["execution_number"] == 1
+        trace = f"executions/2/dispatch?source={engine.source}"
+        frozen = (await desk.get(trace)).json()
+        assert frozen["frame"] and frozen["access_stamp"] and frozen["dispatched"]
+        assert frozen["revision"] > frozen["frame"]
+        consumers = (await desk.get(f"executions/1/dispatch?source={engine.source}")).json()
+        assert [node["execution_id"] for node in consumers["items"]] == [1, 2]
+        rule, missing, used = frozen["conditions"]
+        assert rule["matched_count"] == 1 and rule["used"] and not rule["settled"]
+        assert missing["reason"] == "missing" and missing["execution_id"] is None
+        assert used["state"] == "Success" and used["corrected_state"] == "Abolished"
+        assert used["execution_id"] == 1 and used["path"] == [1] and used["used"]
+        assert frozen["items"][0]["parents"][1]["offset"] == 2
+        assert frozen["items"][2]["corrected_at"]
+        page = (await desk.get(trace + "&offset=2&limit=1&cells=1")).json()
+        assert page["truncated"] and page["conditions"] == [used]
+        current = (await desk.get(trace + "&mode=current")).json()
+        assert current["conditions"][2]["state"] == "Abolished"
+        assert current["frame"] is None and not current["conditions"][2]["used"]
+        assert (await desk.get("executions/2/dispatch?source=other")).status_code == 409
+        assert (await desk.get(trace.replace("/2/", "/999/"))).status_code == 404
         assert days["2026-02-10"]["state"] == "WaitDependency"
         assert days["2026-02-10"]["decision"]["verdict"] == "IMPOSSIBLE"
         engine.commit_inputs(

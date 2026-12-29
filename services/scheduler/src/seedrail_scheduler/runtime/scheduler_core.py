@@ -15,6 +15,7 @@ from seedrail_contracts.task_definitions import (
     normalize_instant,
 )
 from seedrail_scheduler.dependencies.dependency_evaluation import evaluate_dependencies
+from seedrail_scheduler.domain.dispatch_observations import observe_candidates
 from seedrail_scheduler.domain.execution_records import (
     DependencyEvidence,
     DependencyVerdict,
@@ -23,6 +24,7 @@ from seedrail_scheduler.domain.execution_records import (
     ExecutionFinished,
     ExecutionStarted,
     ExecutionSuperseded,
+    MaintenanceControl,
     SchedulerEvent,
     TaskControl,
     TaskInstance,
@@ -41,6 +43,14 @@ from .worker_feedback import record_feedback
 
 class StepScheduler(VersionScheduler):
     """Run deterministic scheduling decisions on a caller-controlled clock."""
+
+    def __init__(self) -> None:
+        """Initialize dispatch policy before processing any replayed control.
+
+        :returns: None.
+        """
+        super().__init__()
+        self.maintenance = MaintenanceControl()
 
     def advance_clock(self, at: datetime) -> list[SchedulerFrame]:
         """Process all events up to and including a specific instant.
@@ -97,6 +107,7 @@ class StepScheduler(VersionScheduler):
 
         # A completion takes precedence over a simultaneous timeout.
         for kind in (
+            MaintenanceControl,
             WorkerSnapshot,
             WorkerUpdate,
             ExecutionAccepted,
@@ -122,7 +133,8 @@ class StepScheduler(VersionScheduler):
             for key in sorted(batch, key=self.graph.rank.__getitem__):
                 self._dirty.discard(key)
                 self._evaluate_task(self.tasks[key])
-        self._dispatch_tasks()
+        if not self.maintenance.paused:
+            self._dispatch_tasks()
         # Do not ask the host to stop an attempt that finished in this frame.
         frame.stop_requests = [
             eid for eid in frame.stop_requests if self.executions[eid].outcome is None
@@ -148,6 +160,8 @@ class StepScheduler(VersionScheduler):
         ):
             return
         match event:
+            case MaintenanceControl():
+                self.current_frame.maintenance = self.maintenance = event
             case WorkerUpdate():
                 apply_update(self, event)
             case WorkerSnapshot():
@@ -257,6 +271,10 @@ class StepScheduler(VersionScheduler):
             assert task.active_id is not None
             pending = self.executions[task.active_id]
             eid = pending.execution_id
+            if not pending.dispatch_seq:
+                self.current_frame.observations[eid] = observe_candidates(
+                    task, self.tasks, self.switching
+                )
             inputs: tuple[DependencyEvidence, ...] = ()
             if pending.dispatch_seq:
                 inputs = pending.inputs
