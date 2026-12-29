@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { verifyHeader } from './compact_headers.mjs'
+import { verifyRelease } from './browser_dispatch.mjs'
 import { chromium } from 'playwright-core'
 
 const browser = await chromium.launch({
@@ -186,6 +187,7 @@ try {
   const ratio = afterZoom.scale / afterDrag.scale
   assert.ok(Math.abs((x + 60 - box.x - afterDrag.x) * ratio - (x + 60 - box.x - afterZoom.x)) < 2)
   assert.ok(Math.abs((y + 35 - box.y - afterDrag.y) * ratio - (y + 35 - box.y - afterZoom.y)) < 2)
+  await verifyRelease(page, dag)
   await button('关闭任务 DAG').click()
   await page.goto(
     process.argv[2] +
@@ -228,6 +230,21 @@ try {
   await page.waitForFunction((n) => document.querySelectorAll('.matrixCell').length > n, before)
   await carry.click()
   await button('查看实例详情').click()
+  await page.getByText('首次放行证据').waitFor()
+  await button('复盘本次派发').click()
+  await dag.getByRole('button', { name: '首次派发时', pressed: true }).waitFor()
+  await dag
+    .getByText(/首次派发 .*帧/)
+    .first()
+    .waitFor()
+  const prior = dag.locator('.dagNode').filter({ hasText: 'publish_nav' }).filter({ hasText: '2026-12-11' })
+  await dag.getByRole('button', { name: '放大', exact: true }).click()
+  const original = await matrix()
+  await prior.click()
+  await dag.getByRole('button', { name: '返回上一步' }).click()
+  await dag.getByRole('button', { name: '首次派发时', pressed: true }).waitFor()
+  assert.deepEqual(await matrix(), original)
+  await button('关闭任务 DAG').click()
   await page.getByText('首次放行证据').waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
   await button('收起详情').click()

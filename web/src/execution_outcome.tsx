@@ -40,8 +40,26 @@ export function ExecutionOutcome({ run }: { run: ExecutionFact }) {
   )
 }
 
+export function DispatchSummary({ run }: { run: ExecutionFact }) {
+  return (
+    <>
+      <p>
+        开始 {showTime(run.started_at)}　结束 {showTime(run.finished_at)}
+      </p>
+      {run.assignments.length > 0 && (
+        <p>派发记录　{run.assignments.map((a) => a.dispatch_seq + ' / ' + a.worker).join(' → ')}</p>
+      )}
+      {!run.inputs.length && !run.restricted && (
+        <small>{!run.assignments.length ? '尚未派发' : run.manual_action ? '人工绕过依赖' : '无依赖'}</small>
+      )}
+    </>
+  )
+}
+
 export function ExecutionOutput({ run, source }: { run: ExecutionFact; source: string }) {
-  if (!run.worker && !run.dispatched_at) {
+  if (!run.worker) {
+    // Withdrawing a refused assignment clears its binding, but not its dispatch history.
+    if (run.assignments.length) return <p className="muted">已派发，未受理 · 暂无命令日志</p>
     return <p className="muted">{run.finished_at ? '未派发，没有命令日志' : '派发后可查看命令日志'}</p>
   }
   return <ExecutionLog key={run.execution_id} id={run.execution_id} source={source} />

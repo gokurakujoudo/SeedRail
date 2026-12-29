@@ -3,25 +3,51 @@ import { GitFork } from 'lucide-react'
 import { useSnapshot, ViewPage } from '../desk_client'
 import { getQuery, getId, GridCell } from './grid_order'
 import { TaskDag } from './task_dag'
+import { DispatchReview } from './dispatch_review'
+import type { TraceTarget } from './dispatch_records'
 import { showGridState } from './grid_status'
 import { showTime } from '../desk_client'
 import type { GridForecast } from './grid_forecast'
+import { PlanDag, type PlanCells } from './plan_dag'
 
 type InspectorProps = {
   selected: Pick<GridCell, 'key'>
   source: string
   expand?: string
+  limit?: string
   onClose: () => void
 }
 
-export function InstanceDag({ selected, source, expand = '', onClose }: InspectorProps) {
+export function InstanceDag({ selected, source, expand = '', limit = '600', onClose }: InspectorProps) {
+  const [review, setReview] = useState<TraceTarget>()
+  const [bookmark] = useState({})
   const { task_instance_id: target, as_of_date: day } = selected.key
-  const query = getQuery({ grid: 'anchor', target, start: day, end: day, limit: '2000', expand })
-  const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean }>('grid?' + query, source)
+  const query = getQuery({ grid: 'anchor', target, start: day, end: day, limit, expand })
+  const { data, error } = useSnapshot<ViewPage<GridCell> & { truncated: boolean; access_stamp: string }>(
+    'grid?' + query,
+    source,
+  )
   const current = data?.items.find((t) => getId(t.key) === getId(selected.key) && !t.masked)
   if (!error && current && data)
-    return (
-      <TaskDag source={source} cells={data.items} selected={current} onClose={onClose} truncated={data.truncated} />
+    return review ? (
+      <DispatchReview
+        initial={review}
+        source={source}
+        stamp={data.access_stamp}
+        cells={limit}
+        onReturn={() => setReview(undefined)}
+        onClose={onClose}
+      />
+    ) : (
+      <TaskDag
+        source={source}
+        cells={data.items}
+        selected={current}
+        onClose={onClose}
+        truncated={data.truncated}
+        bookmark={bookmark}
+        review={setReview}
+      />
     )
   return (
     <>
@@ -37,11 +63,17 @@ export function GridInspector({
   selected,
   source,
   expand,
+  limit,
+  cells,
+  truncated,
   onInspect,
 }: {
   selected?: GridCell | GridForecast
   source: string
   expand: string
+  limit?: string
+  cells: PlanCells
+  truncated?: boolean
   onInspect: () => void
 }) {
   const [open, setOpen] = useState(false)
@@ -62,6 +94,10 @@ export function GridInspector({
             ? '接续中断 · ' + showGridState(selected.blocked)
             : '最早 ' + showTime(selected.expected_at || '')}
         </span>
+        <button type="button" onClick={() => setOpen(true)}>
+          <GitFork size={15} /> 计划推算
+        </button>
+        {open && <PlanDag selected={selected} cells={cells} truncated={truncated} onClose={() => setOpen(false)} />}
       </footer>
     )
   return (
@@ -87,7 +123,15 @@ export function GridInspector({
             <GitFork size={15} />
             DAG
           </button>
-          {open && <InstanceDag selected={selected} source={source} expand={expand} onClose={() => setOpen(false)} />}
+          {open && (
+            <InstanceDag
+              selected={selected}
+              source={source}
+              expand={expand}
+              limit={limit}
+              onClose={() => setOpen(false)}
+            />
+          )}
         </>
       )}
     </footer>

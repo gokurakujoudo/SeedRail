@@ -3,11 +3,20 @@ import { showTime } from '../desk_client'
 import { openInstance } from '../document_navigation'
 import { getId, type GridCell } from './grid_order'
 import { showGridState } from './grid_status'
-import { InteractiveDag, type DiagramItem } from './interactive_dag'
+import { InteractiveDag, type DiagramItem, type DiagramBookmark } from './interactive_dag'
+import type { TraceTarget } from './dispatch_records'
 
-type DiagramProps = { cells: GridCell[]; selected: GridCell; onClose: () => void; truncated?: boolean; source?: string }
+type DiagramProps = {
+  cells: GridCell[]
+  selected: GridCell
+  onClose: () => void
+  truncated?: boolean
+  source?: string
+  bookmark?: DiagramBookmark
+  review?: (target: TraceTarget) => void
+}
 
-export function TaskDag({ cells, selected, onClose, truncated, source }: DiagramProps) {
+export function TaskDag({ cells, selected, onClose, truncated, source, bookmark, review }: DiagramProps) {
   const nodes: DiagramItem[] = cells.map((cell) => {
     const name = cell.key.task_instance_id
     const updated = cell.masked ? undefined : (cell.state_changed_at ?? undefined)
@@ -48,6 +57,16 @@ export function TaskDag({ cells, selected, onClose, truncated, source }: Diagram
     <InteractiveDag
       nodes={nodes}
       anchor={selected.key}
+      bookmark={bookmark}
+      toolbar={(key) => {
+        const id = cells.find((cell) => cell.key === key && !cell.masked && !cell.limited)?.latest_id
+        return id && review ? (
+          <div className="decisionModes">
+            <button onClick={() => review({ id, mode: 'current' })}>当前判定</button>
+            <button onClick={() => review({ id, mode: 'dispatch' })}>首次派发时</button>
+          </div>
+        ) : null
+      }}
       label="任务依赖画布"
       onClose={onClose}
       truncated={truncated}

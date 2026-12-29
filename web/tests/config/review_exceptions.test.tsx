@@ -30,7 +30,7 @@ const round: ReviewRound = {
     {
       attempt: 2,
       status: 'skipped',
-      checker: '0.0.13',
+      checker: '0.0.14',
       finished: '2026-12-14T09:00:00Z',
       results: [
         { sample, before: latest, after: { ...failed, skipped: true } },

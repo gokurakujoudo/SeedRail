@@ -89,6 +89,9 @@ export const actions: RouteState = {
   temporary: '新建临时任务',
 }
 export const meanings: RouteState = {
+  source_changed: '运行库已更换，请返回列表重新选择',
+  execution_changed: '当前执行已变化，请重新选择执行',
+  unknown_execution: '指定执行不存在或已无权查看',
   repair_in_flight: '原任务仍在派发、运行或换版，请先确认已停止',
   repair_changed: '原任务或执行权限已变化，请回原任务重新核对',
   history_changed: '原任务或派发已变化，请返回重新预览',

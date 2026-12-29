@@ -22,10 +22,11 @@ import {
 import { RepairLinks } from './repair_links'
 import { TaskDefinition, usePinnedRun } from './task_definition'
 import { VersionComparison } from './version_comparison'
+import { DispatchLauncher } from './grid/dispatch_review'
 import { StatusBadge } from './desk_labels'
 import { ControlPanel } from './execution_panel'
 import { CascadeLauncher } from './recovery/cascade_workspace'
-import { ExecutionOutcome, ExecutionOutput } from './execution_outcome'
+import { ExecutionOutcome, ExecutionOutput, DispatchSummary } from './execution_outcome'
 import './execution_history.css'
 
 function DependencyList({
@@ -261,18 +262,13 @@ export function TaskDetail({
               </div>
               {run && (
                 <>
+                  {!error && !stale && (
+                    <DispatchLauncher key={source + '/' + run.execution_id} source={source} id={run.execution_id} />
+                  )}
                   <RepairLinks run={run} source={source} disabled={stale || !!error} />
                   <TaskDefinition run={run} source={source} />
                   <ExecutionOutcome run={run} />
-                  <p>
-                    开始 {showTime(run.started_at)}　结束 {showTime(run.finished_at)}
-                  </p>
-                  {run.assignments.length > 0 && (
-                    <p>派发记录　{run.assignments.map((a) => a.dispatch_seq + ' / ' + a.worker).join(' → ')}</p>
-                  )}
-                  {!run.inputs.length && !run.restricted && (
-                    <small>{run.manual_action ? '人工绕过依赖' : run.dispatched_at ? '无依赖' : '尚未派发'}</small>
-                  )}
+                  <DispatchSummary run={run} />
                   {run.inputs.length > 0 && (
                     <>
                       <h3>首次放行证据</h3>

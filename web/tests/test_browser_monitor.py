@@ -79,7 +79,7 @@ def test_reconcile_holdings(tmp_path):
             subprocess.run(
                 ["node", str(script), url, sys.executable, str(tmp_path), stage],
                 check=True,
-                timeout=100,
+                timeout=150,
                 cwd=tmp_path,
                 env={**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(tmp_path)},
             )

@@ -2,8 +2,7 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from '
 import { createPortal } from 'react-dom'
 import { Crosshair, Maximize, Minus, Network, Plus, X } from 'lucide-react'
 import type { TaskKey } from '../desk_client'
-import { getId } from './grid_order'
-import { layoutTasks } from './dag_layout'
+import { getVertexId, layoutTasks } from './dag_layout'
 import { DiagramDrawing, colors, measureCards, type DiagramItem } from './diagram_drawing'
 import './grid_links.css'
 import './task_dag.css'
@@ -18,7 +17,12 @@ type DiagramProps = {
   fitInitially?: boolean
   legend?: React.ReactNode
   anchor?: TaskKey
+  bookmark?: DiagramBookmark
+  toolbar?: (key: TaskKey) => React.ReactNode
+  inspector?: React.ReactNode
+  locate?: string
 }
+export type DiagramBookmark = { view?: CameraView; chosen?: string; locate?: string }
 type CameraView = { x: number; y: number; scale: number }
 type DragPoint = { id: number; x: number; y: number; moved: boolean }
 
@@ -43,6 +47,10 @@ export function InteractiveDag({
   legend,
   anchor,
   fitInitially,
+  bookmark,
+  toolbar,
+  inspector,
+  locate,
 }: DiagramProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
@@ -64,8 +72,9 @@ export function InteractiveDag({
   const { cardWidth: nodeWidth, cardHeight: nodeHeight } = plan
   const [view, setView] = useState({ x: 0, y: 0, scale: 100 })
   const { scale } = view
-  const home = anchor ? (plan.lookup.get(getId(anchor)) ?? plan.nodes[0]) : plan.nodes[0]
-  const [chosen, setChosen] = useState('')
+  const home = anchor ? (plan.lookup.get(getVertexId(anchor)) ?? plan.nodes[0]) : plan.nodes[0]
+  const [chosen, setChosen] = useState(bookmark?.chosen ?? '')
+  const lastLocation = useRef(bookmark?.locate)
   const focus = plan.lookup.get(chosen) ?? home
   const hasBack = plan.edges.some((e) => e.back)
   useLayoutEffect(() => {
@@ -77,11 +86,13 @@ export function InteractiveDag({
         ? Math.max(55, Math.floor(100 * Math.min(1, el.clientWidth / plan.width, el.clientHeight / plan.height)))
         : 100
     const ratio = fit / 100
-    setView({
-      x: initialPosition(el.clientWidth, plan.width * ratio, home ? (home.x + nodeWidth / 2) * ratio : 0),
-      y: initialPosition(el.clientHeight, plan.height * ratio, home ? (home.y + nodeHeight / 2) * ratio : 0),
-      scale: fit,
-    })
+    setView(
+      bookmark?.view ?? {
+        x: initialPosition(el.clientWidth, plan.width * ratio, home ? (home.x + nodeWidth / 2) * ratio : 0),
+        y: initialPosition(el.clientHeight, plan.height * ratio, home ? (home.y + nodeHeight / 2) * ratio : 0),
+        scale: fit,
+      },
+    )
     function zoomWheel(event: WheelEvent) {
       event.preventDefault()
       if (!event.deltaY) return
@@ -97,10 +108,13 @@ export function InteractiveDag({
       modal?.close?.()
     }
   }, [])
+  useLayoutEffect(() => {
+    if (bookmark) Object.assign(bookmark, { view, chosen, locate })
+  }, [bookmark, view, chosen, locate])
 
   function startDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || drag.current) return
-    const target = (event.target as Element).closest('button, .dagCard') ?? event.currentTarget
+    const target = (event.target as Element).closest('button, .dagCard, .dagHit') ?? event.currentTarget
     target.setPointerCapture?.(event.pointerId)
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
     suppressClick.current = false
@@ -147,6 +161,13 @@ export function InteractiveDag({
     },
     [nodeWidth, nodeHeight],
   )
+  useLayoutEffect(() => {
+    const previous = lastLocation.current
+    lastLocation.current = locate
+    if (!locate || previous === locate) return
+    const peer = plan.lookup.get(locate)!
+    selectNode(home.id, (home.x + peer.x) / 2, (home.y + peer.y) / 2)
+  }, [locate])
   const controls = (
     <div className="dagTools">
       <button type="button" aria-label="缩小" disabled={scale <= 10} onClick={() => zoomCenter(-20)}>
@@ -211,8 +232,9 @@ export function InteractiveDag({
       <div className="dagHeader">
         <Network size={19} />
         <h2>任务 DAG</h2>
+        {toolbar?.(focus.cell.key)}
         <span>
-          {plan.nodes.length} 个实例 · {plan.edges.length} 条依赖
+          {plan.nodes.length} 个{inspector ? '节点' : '实例'} · {plan.edges.length} 条依赖
         </span>
         {truncated && <span style={{ color: colors.history }}>已达查询上限，仅部分展示</span>}
         {controls}
@@ -226,7 +248,10 @@ export function InteractiveDag({
         {legend}
         {hasBack && <span style={{ color: colors.history }}>历史回边</span>}
       </div>
-      {canvas}
+      <div className="dagContent">
+        {canvas}
+        {inspector}
+      </div>
     </dialog>,
     document.body,
   )

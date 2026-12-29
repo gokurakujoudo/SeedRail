@@ -1,0 +1,168 @@
+.decisionModes,
+.decisionPages,
+.decisionStatus[open],
+.decisionResult {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.decisionModes {
+  gap: 0;
+}
+.decisionModes button {
+  border-radius: 0;
+}
+.decisionModes button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.decisionModes button:last-child {
+  border-radius: 0 4px 4px 0;
+  margin-left: -1px;
+}
+.decisionModes button[aria-pressed='true'] {
+  color: white;
+  background: var(--pine);
+  border-color: var(--pine);
+  opacity: 1;
+  cursor: default;
+  z-index: 1;
+}
+.decisionStatus[open] {
+  gap: var(--space-4);
+}
+.decisionPanel {
+  background: #fff;
+  border-left: 1px solid var(--line);
+  width: clamp(332px, 28%, 450px);
+  display: flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.decisionSummary {
+  padding: 8px 10px;
+  background: #f6faf8;
+  border-bottom: 1px solid var(--line);
+}
+.decisionSummary .line {
+  margin-bottom: 4px;
+}
+.decisionSummary b {
+  color: var(--pine);
+}
+.decisionSummary p {
+  margin-block: 2px;
+  color: var(--ink);
+}
+.decisionList {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.decisionEntry {
+  display: grid;
+  grid-template-columns: minmax(28px, max-content) minmax(0, 1fr);
+  background: #fff;
+  border-bottom: 1px solid #e3ebe8;
+}
+.decisionEntry > span {
+  min-width: 32px;
+  max-width: 65px;
+  text-align: right;
+  padding: 9px 2px 0 4px;
+  font:
+    11px/14px Consolas,
+    monospace;
+  color: var(--sub);
+}
+.decisionGroup {
+  padding: 6px 8px;
+}
+.decisionGroup b {
+  font-weight: 500;
+  color: var(--pine);
+}
+.decisionEntry:has(.decisionGroup) {
+  background: #f0f5f3;
+}
+.decisionLeaf {
+  display: grid;
+  align-content: center;
+  justify-content: stretch;
+  gap: 2px;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  font-weight: 400;
+  padding: 6px 7px;
+  margin: 2px;
+}
+.decisionLeaf:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.decisionLeaf[aria-pressed='true'] {
+  background: #eef5ff;
+  border-color: #82a6d1;
+}
+.decisionLeaf .line {
+  min-width: 0;
+  font:
+    600 13px/17px Consolas,
+    monospace;
+}
+.decisionLeaf .line svg {
+  flex: none;
+  color: #52786b;
+}
+.decisionFollow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--pine);
+  font:
+    550 12px/17px 'Microsoft YaHei',
+    sans-serif;
+}
+.dagNode .stateSwatch[data-state='多次观察不同'] {
+  background: linear-gradient(135deg, #527fbd 46%, #fff 46% 54%, #719481 54%);
+}
+.decisionResult i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
+.decisionResult strong {
+  font-weight: 550;
+  color: var(--sub);
+  margin-left: auto;
+}
+.decisionResult strong[data-used='true'] {
+  color: #175897;
+}
+.decisionCorrection {
+  color: #974f18;
+}
+.decisionPages {
+  justify-content: center;
+  gap: var(--space-4);
+  border-top: 1px solid var(--line);
+  padding: var(--space-2);
+}
+@media (max-width: 760px) {
+  .dagContent {
+    flex-direction: column;
+  }
+  .decisionPanel {
+    width: 100%;
+    height: 48%;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .decisionSummary {
+    padding-block: 4px;
+  }
+}
